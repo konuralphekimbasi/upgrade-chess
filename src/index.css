@@ -14,13 +14,9 @@
 
   body {
     font-family: 'Pixelify Sans', 'VT323', ui-monospace, SFMono-Regular, Menlo, monospace;
-    background-color: #0d0a1a;
+    background-color: #1c1917;
     background-image:
-      radial-gradient(circle at 20% 15%, rgba(124, 58, 237, 0.14) 0%, transparent 45%),
-      radial-gradient(circle at 85% 85%, rgba(16, 185, 129, 0.1) 0%, transparent 45%),
-      linear-gradient(rgba(255, 255, 255, 0.025) 1px, transparent 1px),
-      linear-gradient(90deg, rgba(255, 255, 255, 0.025) 1px, transparent 1px);
-    background-size: 100% 100%, 100% 100%, 24px 24px, 24px 24px;
+      radial-gradient(ellipse at 50% 42%, rgba(185, 28, 28, 0.14) 0%, rgba(38, 33, 30, 0.85) 55%, #161311 100%);
     image-rendering: pixelated;
   }
 }
@@ -43,7 +39,155 @@
   image-rendering: crisp-edges;
 }
 
-/* Subtle retro CRT scanlines */
+/* ============================================================
+   VINTAGE 1980s/90s BIG-RED ARCADE CABINET (NEO GEO / CAPCOM)
+   Warm Red Body, Charcoal T-Molding, Aged Cream & Gold Pinstripes
+   ============================================================ */
+
+/* Outer physical Vintage Red arcade cabinet body with black T-molding */
+.arcade-cabinet {
+  background: linear-gradient(180deg, #dc2626 0%, #b91c1c 38%, #991b1b 100%);
+  border: 6px solid #1c1917;
+  box-shadow:
+    0 0 0 2px #44403c,
+    0 24px 56px rgba(0, 0, 0, 0.72),
+    0 0 42px rgba(234, 179, 8, 0.08),
+    inset 0 2px 0 rgba(255, 247, 237, 0.28),
+    inset 0 -4px 0 rgba(69, 10, 10, 0.85);
+}
+
+/* Illuminated Vintage Cream / Red / Gold Arcade Marquee */
+.arcade-marquee {
+  background:
+    linear-gradient(
+      180deg,
+      rgba(255, 251, 235, 0.22) 0%,
+      rgba(255, 251, 235, 0.04) 44%,
+      rgba(0, 0, 0, 0.22) 100%
+    ),
+    repeating-linear-gradient(
+      -45deg,
+      #7f1d1d 0px,
+      #7f1d1d 12px,
+      #991b1b 12px,
+      #991b1b 24px
+    );
+  border: 3px solid #eab308;
+  box-shadow:
+    0 0 0 3px #1c1917,
+    0 0 18px rgba(234, 179, 8, 0.28),
+    inset 0 0 18px rgba(254, 243, 199, 0.2),
+    inset 0 2px 0 rgba(255, 251, 235, 0.45);
+}
+
+.arcade-marquee-title {
+  text-shadow:
+    0 3px 0 #1c1917,
+    0 0 10px rgba(254, 240, 138, 0.78),
+    0 0 20px rgba(234, 179, 8, 0.42);
+}
+
+/* Thick Matte Charcoal CRT Monitor Bezel with Gold Pinstripe */
+.arcade-crt-bezel {
+  background: linear-gradient(165deg, #2d2926 0%, #211d1a 40%, #171412 100%);
+  border: 3px solid #1c1917;
+  box-shadow:
+    0 0 0 2px #eab308,
+    inset 0 3px 8px rgba(0, 0, 0, 0.8),
+    inset 0 1px 0 rgba(245, 240, 225, 0.1),
+    0 5px 0 #7f1d1d;
+}
+
+/* Recessed CRT Screen Glass Viewport */
+.arcade-crt-screen {
+  background: radial-gradient(ellipse at 50% 45%, #231e1b 0%, #181412 75%, #120f0d 100%);
+  border: 3px solid #0c0a09;
+  box-shadow:
+    inset 0 0 0 2px #3b3530,
+    inset 0 0 22px rgba(0, 0, 0, 0.65);
+}
+
+/* Ultra-light CRT Scanlines (opacity 0.06 so pieces and colors stay crystal clear) */
+.arcade-crt-scanlines {
+  background: repeating-linear-gradient(
+    to bottom,
+    rgba(0, 0, 0, 0) 0px,
+    rgba(0, 0, 0, 0) 2px,
+    rgba(0, 0, 0, 0.42) 3px,
+    rgba(0, 0, 0, 0.42) 4px
+  );
+  opacity: 0.06;
+}
+
+/* Soft edge-only CRT Vignette + subtle glass reflection (strictly pointer-events-none) */
+.arcade-crt-vignette {
+  background:
+    linear-gradient(180deg, rgba(255, 250, 240, 0.03) 0%, transparent 14%),
+    radial-gradient(ellipse at 50% 50%, transparent 68%, rgba(12, 10, 9, 0.3) 100%);
+}
+
+/* Bottom Vintage Control Deck (Warm Charcoal + Aged Cream Pinstripe) */
+.arcade-control-deck {
+  background: linear-gradient(180deg, #2d2926 0%, #211d1a 60%, #181512 100%);
+  border-top: 3px solid #eab308;
+  border-bottom: 3px solid #0c0a09;
+  box-shadow:
+    inset 0 2px 0 rgba(245, 240, 225, 0.14),
+    inset 0 -3px 0 rgba(0, 0, 0, 0.72);
+}
+
+/* Convex 3D Vintage Arcade Push Button (glossy dome highlight + thick rim + tactile press-down) */
+.arcade-btn {
+  position: relative;
+  box-shadow:
+    inset 0 3px 0 rgba(255, 255, 255, 0.38),
+    inset 0 -3px 0 rgba(0, 0, 0, 0.28),
+    0 4px 0 #1c1917,
+    0 5px 0 rgba(0, 0, 0, 0.55);
+  transition: transform 55ms steps(2), box-shadow 55ms steps(2), filter 75ms ease;
+}
+
+.arcade-btn:hover:not([aria-disabled='true']):not(:disabled) {
+  filter: brightness(1.07);
+  transform: translateY(-1px);
+  box-shadow:
+    inset 0 3px 0 rgba(255, 255, 255, 0.45),
+    inset 0 -3px 0 rgba(0, 0, 0, 0.28),
+    0 5px 0 #1c1917,
+    0 6px 0 rgba(0, 0, 0, 0.55);
+}
+
+.arcade-btn:active:not([aria-disabled='true']):not(:disabled) {
+  transform: translateY(3px);
+  box-shadow:
+    inset 0 2px 0 rgba(0, 0, 0, 0.3),
+    0 1px 0 #1c1917,
+    0 2px 0 rgba(0, 0, 0, 0.45);
+}
+
+/* Classic Red/Orange Retro LED Credit Display & Coin Slot */
+.arcade-led-box {
+  background: #0c0a09;
+  border: 2px solid #44403c;
+  box-shadow: inset 0 2px 6px rgba(0, 0, 0, 0.92);
+}
+
+.arcade-led-text {
+  color: #fb923c;
+  text-shadow:
+    0 0 8px rgba(249, 115, 22, 0.78),
+    0 0 14px rgba(220, 38, 38, 0.45);
+}
+
+.arcade-coin-slot {
+  background: linear-gradient(180deg, #ef4444 0%, #b91c1c 100%);
+  border: 2px solid #1c1917;
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.45),
+    0 0 8px rgba(239, 68, 68, 0.45);
+}
+
+/* Subtle retro CRT scanlines (legacy helper preserved) */
 .crt-scanlines {
   background: repeating-linear-gradient(
     to bottom,
@@ -68,18 +212,24 @@
 }
 
 .pixel-btn {
-  box-shadow: 4px 4px 0px #06040d;
+  box-shadow:
+    inset 0 2px 0 rgba(255, 255, 255, 0.22),
+    0 4px 0 #06040d;
   transition: transform 60ms steps(2), box-shadow 60ms steps(2), background-color 80ms steps(2);
 }
 
 .pixel-btn:hover:not([aria-disabled='true']) {
-  transform: translate(-1px, -1px);
-  box-shadow: 5px 5px 0px #06040d;
+  transform: translateY(-1px);
+  box-shadow:
+    inset 0 2px 0 rgba(255, 255, 255, 0.3),
+    0 5px 0 #06040d;
 }
 
 .pixel-btn:active:not([aria-disabled='true']) {
-  transform: translate(3px, 3px);
-  box-shadow: 1px 1px 0px #06040d;
+  transform: translateY(2px);
+  box-shadow:
+    inset 0 1px 0 rgba(0, 0, 0, 0.2),
+    0 1px 0 #06040d;
 }
 
 /* ============================================================
@@ -1235,19 +1385,19 @@
   animation: promoEyeLaser 0.36s steps(4) infinite;
 }
 
-/* Retro square scrollbar */
+/* Retro square scrollbar (vintage warm charcoal) */
 ::-webkit-scrollbar {
   width: 8px;
   height: 8px;
 }
 ::-webkit-scrollbar-track {
-  background: #0d0a1a;
-  border-left: 2px solid #2b2247;
+  background: #171412;
+  border-left: 2px solid #292524;
 }
 ::-webkit-scrollbar-thumb {
-  background: #4c3d7a;
-  border: 2px solid #0d0a1a;
+  background: #57534e;
+  border: 2px solid #171412;
 }
 ::-webkit-scrollbar-thumb:hover {
-  background: #7c66c4;
+  background: #eab308;
 }

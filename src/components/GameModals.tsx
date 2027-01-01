@@ -35,9 +35,9 @@ export const PromotionModal: React.FC<PromotionModalProps> = ({
   return (
     <div
       data-testid="promotion-modal"
-      className="fixed inset-0 z-50 flex items-center justify-center bg-[#06040d]/80 p-4"
+      className="fixed inset-0 z-50 flex items-center justify-center bg-[#0c0a09]/80 p-4"
     >
-      <div className="w-full max-w-md rounded-none bg-[#17122b] border-4 border-[#facc15] p-5 pixel-shadow-lg">
+      <div className="w-full max-w-md rounded-md bg-[#211d1a] border-4 border-[#eab308] p-5 pixel-shadow-lg">
         <div className="flex items-center justify-between mb-2">
           <h3 className="font-pixel-title text-xs text-[#fef08a]">
             PİYON TERFİSİ
@@ -45,12 +45,12 @@ export const PromotionModal: React.FC<PromotionModalProps> = ({
           <button
             type="button"
             onClick={onCancel}
-            className="p-1 bg-[#261e47] border-2 border-[#06040d] text-[#c4b5fd] hover:text-white cursor-pointer"
+            className="p-1 bg-[#44403c] border-2 border-[#1c1917] text-[#f5f0e1] hover:text-white cursor-pointer"
           >
             <X className="w-4 h-4" />
           </button>
         </div>
-        <p className="text-xs text-[#c4b5fd] mb-4">
+        <p className="text-xs text-[#d6cfc2] mb-4">
           Dönüşeceğin taşı seç — alt terfi (down-promotion) daha fazla Coin kazandırır!
         </p>
         <div className="grid grid-cols-4 gap-2.5">
@@ -62,15 +62,15 @@ export const PromotionModal: React.FC<PromotionModalProps> = ({
                 type="button"
                 data-testid={`promo-choice-${piece}`}
                 onClick={() => onSelect(piece)}
-                className="flex flex-col items-center gap-1.5 p-2.5 rounded-none bg-[#110d21] hover:bg-[#08291b] border-4 border-[#3c2f66] hover:border-[#4ade80] pixel-btn cursor-pointer"
+                className="flex flex-col items-center gap-1.5 p-2.5 rounded-md bg-[#171412] hover:bg-[#052e16] border-4 border-[#57534e] hover:border-[#22c55e] arcade-btn cursor-pointer"
               >
                 <div className="w-11 h-11">
                   <PixelPieceSvg type={piece} color={color} />
                 </div>
-                <span className="font-pixel-title text-[8px] text-[#fef9c3]">
+                <span className="font-pixel-title text-[8px] text-[#f5f0e1]">
                   {PIECE_NAMES_TR[piece].toUpperCase()}
                 </span>
-                <span className="inline-flex items-center gap-1 px-1.5 py-0.5 bg-[#291b07] border-2 border-[#facc15] text-[#facc15] font-pixel-title text-[8px]">
+                <span className="inline-flex items-center gap-1 px-1.5 py-0.5 bg-[#422006] border-2 border-[#eab308] text-[#facc15] font-pixel-title text-[8px]">
                   <span>+{bonus}</span>
                   <PixelCoinIcon className="w-3 h-3" />
                 </span>
@@ -109,20 +109,20 @@ export const GameOverModal: React.FC<GameOverModalProps> = ({
   return (
     <div
       data-testid="game-over-modal"
-      className="fixed inset-0 z-50 flex items-center justify-center bg-[#06040d]/55 p-4 animate-pixel-toast"
+      className="fixed inset-0 z-50 flex items-center justify-center bg-[#0c0a09]/60 p-4 animate-pixel-toast"
     >
-      <div className="w-full max-w-md rounded-none bg-[#17122b]/95 border-4 border-[#facc15] p-6 pixel-shadow-lg relative">
+      <div className="w-full max-w-md rounded-md bg-[#211d1a]/95 border-4 border-[#eab308] p-6 pixel-shadow-lg relative">
         <button
           type="button"
           onClick={onClose}
-          className="absolute top-4 right-4 p-1.5 bg-[#261e47] border-2 border-[#06040d] text-[#c4b5fd] hover:text-white cursor-pointer"
+          className="absolute top-4 right-4 p-1.5 bg-[#44403c] border-2 border-[#1c1917] text-[#f5f0e1] hover:text-white cursor-pointer"
           aria-label="Kapat"
         >
           <X className="w-4 h-4" />
         </button>
 
         <div className="flex flex-col items-center text-center mb-5">
-          <div className="w-16 h-14 bg-[#2b1c07] border-4 border-[#facc15] flex items-center justify-center mb-3 pixel-shadow-sm">
+          <div className="w-16 h-14 bg-[#450a0a] border-4 border-[#eab308] flex items-center justify-center mb-3 pixel-shadow-sm">
             <PixelCrownIcon className="w-10 h-8" />
           </div>
           {gameOver.reason === 'checkmate' && (
@@ -136,25 +136,25 @@ export const GameOverModal: React.FC<GameOverModalProps> = ({
           <p className="text-xs font-bold text-[#4ade80] mt-1">
             {gameOver.headline}
           </p>
-          <p className="text-xs text-[#d9d2f5] mt-1">{gameOver.detail}</p>
+          <p className="text-xs text-[#e7e0d2] mt-1">{gameOver.detail}</p>
         </div>
 
         <div className="grid grid-cols-2 gap-2.5 mb-5">
-          <div className="bg-[#110d21] border-2 border-[#3c2f66] p-3 text-center">
-            <div className="text-[11px] text-[#a599d4]">Toplam Tur</div>
-            <div className="font-pixel-title text-sm text-[#f4f1ff] mt-1">
+          <div className="bg-[#171412] border-2 border-[#44403c] p-3 text-center">
+            <div className="text-[11px] text-[#a8a29e]">Toplam Tur</div>
+            <div className="font-pixel-title text-sm text-[#f5f0e1] mt-1">
               {turnNumber}
             </div>
           </div>
-          <div className="bg-[#110d21] border-2 border-[#3c2f66] p-3 text-center">
-            <div className="text-[11px] text-[#a599d4]">Toplam Coin</div>
+          <div className="bg-[#171412] border-2 border-[#44403c] p-3 text-center">
+            <div className="text-[11px] text-[#a8a29e]">Toplam Coin</div>
             <div className="font-pixel-title text-sm text-[#facc15] mt-1 inline-flex items-center gap-1.5">
               <PixelCoinIcon className="w-4 h-4" />
               <span>{totalCoinsEarned}</span>
             </div>
           </div>
-          <div className="bg-[#110d21] border-2 border-[#3c2f66] p-3 text-center">
-            <div className="text-[11px] text-[#a599d4]">Beyaz Coin (+ / -)</div>
+          <div className="bg-[#171412] border-2 border-[#44403c] p-3 text-center">
+            <div className="text-[11px] text-[#a8a29e]">Beyaz Coin (+ / -)</div>
             <div className="font-pixel-title text-[10px] text-[#facc15] mt-1.5 inline-flex items-center gap-1">
               <PixelCoinIcon className="w-3.5 h-3.5" />
               <span>
@@ -162,8 +162,8 @@ export const GameOverModal: React.FC<GameOverModalProps> = ({
               </span>
             </div>
           </div>
-          <div className="bg-[#110d21] border-2 border-[#3c2f66] p-3 text-center">
-            <div className="text-[11px] text-[#a599d4]">Siyah Coin (+ / -)</div>
+          <div className="bg-[#171412] border-2 border-[#44403c] p-3 text-center">
+            <div className="text-[11px] text-[#a8a29e]">Siyah Coin (+ / -)</div>
             <div className="font-pixel-title text-[10px] text-[#facc15] mt-1.5 inline-flex items-center gap-1">
               <PixelCoinIcon className="w-3.5 h-3.5" />
               <span>
@@ -178,7 +178,7 @@ export const GameOverModal: React.FC<GameOverModalProps> = ({
             type="button"
             data-testid="rematch-btn"
             onClick={onNewGame}
-            className="flex-1 inline-flex items-center justify-center gap-2 px-4 py-3 rounded-none bg-[#4ade80] hover:bg-[#86efac] border-4 border-[#06040d] text-[#06040d] font-pixel-title text-[9px] sm:text-[10px] pixel-btn cursor-pointer"
+            className="flex-1 inline-flex items-center justify-center gap-2 px-4 py-3 rounded-full bg-[#16a34a] hover:bg-[#22c55e] border-2 border-[#1c1917] text-[#fefce8] font-pixel-title text-[9px] sm:text-[10px] arcade-btn cursor-pointer"
           >
             <RotateCcw className="w-4 h-4" />
             REMATCH / YENİ OYUN
@@ -186,7 +186,7 @@ export const GameOverModal: React.FC<GameOverModalProps> = ({
           <button
             type="button"
             onClick={onClose}
-            className="px-3.5 py-3 rounded-none bg-[#231b42] hover:bg-[#31265c] border-4 border-[#06040d] text-[#f4f1ff] font-pixel-title text-[9px] pixel-btn cursor-pointer"
+            className="px-4 py-3 rounded-full bg-[#44403c] hover:bg-[#57534e] border-2 border-[#1c1917] text-[#f5f0e1] font-pixel-title text-[9px] arcade-btn cursor-pointer"
           >
             TAHTA
           </button>
@@ -202,9 +202,9 @@ interface RulesModalProps {
 
 export const RulesModal: React.FC<RulesModalProps> = ({ onClose }) => {
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-[#06040d]/85 p-4">
-      <div className="w-full max-w-lg rounded-none bg-[#17122b] border-4 border-[#5a468c] p-5 sm:p-6 pixel-shadow-lg max-h-[88vh] overflow-y-auto">
-        <div className="flex items-center justify-between mb-4 pb-3 border-b-2 border-[#2f2552]">
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-[#0c0a09]/85 p-4">
+      <div className="w-full max-w-lg rounded-md bg-[#211d1a] border-4 border-[#eab308] p-5 sm:p-6 pixel-shadow-lg max-h-[88vh] overflow-y-auto">
+        <div className="flex items-center justify-between mb-4 pb-3 border-b-2 border-[#3b3530]">
           <div className="flex items-center gap-2.5">
             <PixelCoinIcon className="w-5 h-5" />
             <h2 className="font-pixel-title text-xs sm:text-sm text-[#fef08a]">
@@ -214,35 +214,35 @@ export const RulesModal: React.FC<RulesModalProps> = ({ onClose }) => {
           <button
             type="button"
             onClick={onClose}
-            className="p-1.5 bg-[#261e47] border-2 border-[#06040d] text-[#c4b5fd] hover:text-white cursor-pointer"
+            className="p-1.5 bg-[#44403c] border-2 border-[#1c1917] text-[#f5f0e1] hover:text-white cursor-pointer"
           >
             <X className="w-4 h-4" />
           </button>
         </div>
 
-        <div className="space-y-4 text-xs sm:text-sm text-[#d9d2f5]">
-          <div className="bg-[#110d21] border-2 border-[#facc15] p-3.5">
+        <div className="space-y-4 text-xs sm:text-sm text-[#e7e0d2]">
+          <div className="bg-[#171412] border-2 border-[#eab308] p-3.5">
             <h3 className="font-pixel-title text-[10px] text-[#facc15] mb-2 flex items-center gap-2">
               <PixelCoinIcon className="w-4 h-4" />
               COIN EKONOMİSİ
             </h3>
-            <p className="text-xs text-[#d9d2f5] leading-relaxed mb-3">
+            <p className="text-xs text-[#e7e0d2] leading-relaxed mb-3">
               Rakip taşları ele geçirdikçe hazinene Coin eklenir. Kendi sıran geldiğinde hamle yapmadan önce Marketten taşlarına güçlendirme alabilirsin.
             </p>
             <div className="grid grid-cols-4 gap-1.5 text-center font-pixel-title text-[8px]">
-              <div className="bg-[#17122b] border-2 border-[#3c2f66] py-2">
+              <div className="bg-[#211d1a] border-2 border-[#44403c] py-2">
                 PİYON
                 <div className="text-[#facc15] mt-1">+1 COIN</div>
               </div>
-              <div className="bg-[#17122b] border-2 border-[#3c2f66] py-2">
+              <div className="bg-[#211d1a] border-2 border-[#44403c] py-2">
                 AT / FİL
                 <div className="text-[#facc15] mt-1">+3 COIN</div>
               </div>
-              <div className="bg-[#17122b] border-2 border-[#3c2f66] py-2">
+              <div className="bg-[#211d1a] border-2 border-[#44403c] py-2">
                 KALE
                 <div className="text-[#facc15] mt-1">+5 COIN</div>
               </div>
-              <div className="bg-[#17122b] border-2 border-[#3c2f66] py-2">
+              <div className="bg-[#211d1a] border-2 border-[#44403c] py-2">
                 VEZİR
                 <div className="text-[#facc15] mt-1">+9 COIN</div>
               </div>
@@ -250,19 +250,19 @@ export const RulesModal: React.FC<RulesModalProps> = ({ onClose }) => {
             <p className="text-[11px] text-[#4ade80] mt-2.5 font-bold">
               ★ En Passant (Geçerken Alma) özel bonusu: +2 COIN!
             </p>
-            <p className="text-[11px] text-[#38bdf8] mt-1">
+            <p className="text-[11px] text-[#facc15] mt-1">
               ★ Blöf Kuralı: Kalkan ve Zırh Delici yalnızca taş sahibinin sırası geldiğinde görünür.
             </p>
           </div>
 
           <div className="space-y-2">
-            <h3 className="font-pixel-title text-[10px] text-[#fef9c3]">
+            <h3 className="font-pixel-title text-[10px] text-[#f5f0e1]">
               MARKET GÜÇLENDİRMELERİ
             </h3>
             {UPGRADE_LIST.map((u) => (
               <div
                 key={u.type}
-                className="bg-[#110d21] border-2 border-[#3c2f66] p-3 flex items-start gap-2.5"
+                className="bg-[#171412] border-2 border-[#44403c] p-3 flex items-start gap-2.5"
               >
                 <div className="mt-0.5 shrink-0">
                   {u.type === 'shield' && <PixelShieldIcon className="w-5 h-5" />}
@@ -272,16 +272,16 @@ export const RulesModal: React.FC<RulesModalProps> = ({ onClose }) => {
                 </div>
                 <div>
                   <div className="flex flex-wrap items-center gap-2">
-                    <span className="font-pixel-title text-[9px] text-[#f4f1ff]">
+                    <span className="font-pixel-title text-[9px] text-[#f5f0e1]">
                       {u.name.toUpperCase()}
                     </span>
-                    <span className="inline-flex items-center gap-1 px-1.5 py-0.5 bg-[#291b07] border border-[#facc15] text-[#fef08a] font-pixel-title text-[8px]">
+                    <span className="inline-flex items-center gap-1 px-1.5 py-0.5 bg-[#422006] border border-[#eab308] text-[#fef08a] font-pixel-title text-[8px]">
                       <PixelCoinIcon className="w-2.5 h-2.5" />
                       {u.cost} COIN
                     </span>
-                    <span className="text-[11px] text-[#a599d4]">({u.eligibleLabel})</span>
+                    <span className="text-[11px] text-[#a8a29e]">({u.eligibleLabel})</span>
                   </div>
-                  <p className="text-xs text-[#d9d2f5] mt-1 leading-snug">
+                  <p className="text-xs text-[#e7e0d2] mt-1 leading-snug">
                     {u.detailedDesc}
                   </p>
                 </div>
@@ -293,7 +293,7 @@ export const RulesModal: React.FC<RulesModalProps> = ({ onClose }) => {
         <button
           type="button"
           onClick={onClose}
-          className="mt-5 w-full py-3 rounded-none bg-[#4ade80] hover:bg-[#86efac] border-4 border-[#06040d] text-[#06040d] font-pixel-title text-[10px] pixel-btn cursor-pointer"
+          className="mt-5 w-full py-3 rounded-full bg-[#16a34a] hover:bg-[#22c55e] border-2 border-[#1c1917] text-[#fefce8] font-pixel-title text-[10px] arcade-btn cursor-pointer"
         >
           ANLAŞILDI, OYUNA DÖN ▶
         </button>

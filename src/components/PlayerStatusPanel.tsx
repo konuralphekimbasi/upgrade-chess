@@ -32,31 +32,31 @@ interface PlayerStatusPanelProps {
 
 const ALERT_STYLES: Record<ToastVariant, { box: string; icon: React.ReactNode }> = {
   info: {
-    box: 'bg-[#1b1536] border-[#a78bfa] text-[#f4f1ff]',
+    box: 'bg-[#292524] border-[#eab308] text-[#f5f0e1]',
     icon: <PixelBoltIcon className="w-4 h-4" />,
   },
   success: {
-    box: 'bg-[#08291b] border-[#4ade80] text-[#dcfce7]',
+    box: 'bg-[#052e16] border-[#22c55e] text-[#dcfce7]',
     icon: <PixelCoinIcon className="w-4 h-4" />,
   },
   shield: {
-    box: 'bg-[#0b233d] border-[#38bdf8] text-[#e0f2fe]',
+    box: 'bg-[#0c2744] border-[#38bdf8] text-[#e0f2fe]',
     icon: <PixelShieldIcon className="w-4 h-4" />,
   },
   pierce: {
-    box: 'bg-[#310a18] border-[#fb7185] text-[#ffe4e6]',
+    box: 'bg-[#450a0a] border-[#ef4444] text-[#fee2e2]',
     icon: <PixelSwordIcon className="w-4 h-4" />,
   },
   gold: {
-    box: 'bg-[#2b1c07] border-[#facc15] text-[#fef9c3]',
+    box: 'bg-[#422006] border-[#eab308] text-[#fef9c3]',
     icon: <PixelCoinIcon className="w-4 h-4" />,
   },
   warning: {
-    box: 'bg-[#2b1c07] border-[#f59e0b] text-[#fef3c7]',
+    box: 'bg-[#422006] border-[#f59e0b] text-[#fef3c7]',
     icon: <PixelBoltIcon className="w-4 h-4" />,
   },
   danger: {
-    box: 'bg-[#380b12] border-[#ef4444] text-[#fee2e2]',
+    box: 'bg-[#450a0a] border-[#ef4444] text-[#fee2e2]',
     icon: <PixelSwordIcon className="w-4 h-4" />,
   },
 };
@@ -88,25 +88,25 @@ export const PlayerStatusPanel: React.FC<PlayerStatusPanelProps> = ({
   ];
 
   return (
-    <section className="rounded-none bg-[#17122b] border-4 border-[#5a468c] p-3.5 sm:p-4 pixel-shadow space-y-3">
-      {/* Arcade Turn Indicator Bar */}
-      <div className="flex items-center justify-between gap-2 pb-2.5 border-b-2 border-[#2f2552]">
-        <div className="flex items-center gap-2.5">
+    <section className="shrink-0 rounded-sm bg-[#211d1a] border-[3px] border-[#57534e] p-2 pixel-shadow space-y-2">
+      {/* Vintage Turn Indicator & Coin-Op Header */}
+      <div className="flex items-center justify-between gap-2 pb-1.5 border-b-2 border-[#3b3530]">
+        <div className="flex items-center gap-2">
           <span
-            className={`w-4 h-4 border-2 border-[#06040d] ${
+            className={`w-3.5 h-3.5 border-2 border-[#0c0a09] ${
               state.turn === 'w'
-                ? 'bg-[#f7d98b] shadow-[0_0_0_2px_#4ade80]'
-                : 'bg-[#2d2952] shadow-[0_0_0_2px_#facc15]'
+                ? 'bg-[#f5f0e1] shadow-[0_0_0_2px_#eab308]'
+                : 'bg-[#292524] shadow-[0_0_0_2px_#ef4444]'
             }`}
           />
           <div>
-            <div className="font-pixel-title text-[8px] text-[#a599d4] tracking-wider">
-              TUR #{state.turnNumber}
+            <div className="font-pixel-title text-[7px] text-[#eab308] tracking-wider">
+              TUR #{state.turnNumber} • 2P COIN-OP
             </div>
-            <div className="font-pixel-title text-[10px] sm:text-xs text-[#fef9c3] mt-1 flex items-center gap-2">
+            <div className="font-pixel-title text-[9px] sm:text-[10px] text-[#f5f0e1] mt-0.5 flex items-center gap-2">
               <span>SIRA: {COLOR_NAMES_TR[state.turn].toUpperCase()}</span>
               {state.inCheck && !state.gameOver && (
-                <span className="px-1.5 py-0.5 bg-[#dc2626] border-2 border-[#fef2f2] text-[#fef2f2] text-[8px] animate-pixel-target">
+                <span className="px-1.5 py-0.5 bg-[#dc2626] border-2 border-[#fef2f2] text-[#fef2f2] text-[7px] animate-pixel-target">
                   ŞAH!
                 </span>
               )}
@@ -114,39 +114,46 @@ export const PlayerStatusPanel: React.FC<PlayerStatusPanelProps> = ({
           </div>
         </div>
 
-        <span className="px-2 py-1 bg-[#231b42] border-2 border-[#5a468c] font-pixel-title text-[8px] text-[#c4b5fd]">
-          2P ARCADE
-        </span>
+        {/* Classic Illuminated Red INSERT COIN Slot Badge */}
+        <div
+          data-testid="insert-coin-badge"
+          className="arcade-coin-slot px-2 py-1 flex items-center gap-1.5 shrink-0"
+        >
+          <span className="w-1 h-3.5 bg-[#0c0a09] border border-[#fecaca]/60 inline-block" />
+          <span className="font-pixel-title text-[7px] text-[#fef9c3] tracking-tight">
+            INSERT COIN
+          </span>
+        </div>
       </div>
 
       {/* Double Step Active Callout */}
       {state.doubleStep && (
-        <div className="p-3 bg-[#2b1c07] border-4 border-[#facc15] flex flex-wrap items-center justify-between gap-2">
+        <div className="p-2 bg-[#422006] border-4 border-[#eab308] flex flex-wrap items-center justify-between gap-2">
           <div className="flex items-center gap-2 text-xs text-[#fef9c3]">
-            <PixelBoltIcon className="w-5 h-5 animate-pixel-bounce" />
+            <PixelBoltIcon className="w-4 h-4 animate-pixel-bounce" />
             <span>
-              <strong className="font-pixel-title text-[9px] text-[#facc15]">
+              <strong className="font-pixel-title text-[8px] text-[#facc15]">
                 ÇİFT ADIM 2/2!
               </strong>{' '}
               <span className="uppercase font-bold text-[#fde047]">
                 {state.doubleStep.activeSquare}
               </span>{' '}
-              taşıyla 2. hamleni yap!
+              taşıyla 2. hamle!
             </span>
           </div>
           <button
             type="button"
             onClick={onSkipDoubleStep}
-            className="inline-flex items-center gap-1.5 px-2.5 py-1.5 bg-[#facc15] hover:bg-[#fde047] border-2 border-[#06040d] text-[#06040d] font-pixel-title text-[8px] pixel-btn cursor-pointer"
+            className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-[#eab308] hover:bg-[#facc15] border-2 border-[#1c1917] text-[#1c1917] font-pixel-title text-[7px] arcade-btn cursor-pointer"
           >
-            <FastForward className="w-3.5 h-3.5" />
+            <FastForward className="w-3 h-3" />
             PAS GEÇ
           </button>
         </div>
       )}
 
-      {/* White & Black Arcade Coin Cards */}
-      <div className="grid grid-cols-2 gap-3">
+      {/* White & Black Classic Red/Orange LED CREDIT Cards */}
+      <div className="grid grid-cols-2 gap-2.5">
         {players.map(({ color, mines }) => {
           const isActive = state.turn === color && !state.gameOver;
           const captured = state.capturedBy[color];
@@ -160,64 +167,63 @@ export const PlayerStatusPanel: React.FC<PlayerStatusPanelProps> = ({
             <div
               key={color}
               className={[
-                'rounded-none p-3 border-4',
+                'rounded-sm p-2 border-[3px]',
                 isActive
-                  ? 'bg-[#20183d] border-[#4ade80] pixel-shadow-sm'
-                  : 'bg-[#110d21] border-[#2e2450]',
+                  ? 'bg-[#2b2521] border-[#eab308] pixel-shadow-sm'
+                  : 'bg-[#171412] border-[#3b3530]',
               ].join(' ')}
             >
-              <div className="flex items-center justify-between gap-1 mb-2">
+              <div className="flex items-center justify-between gap-1 mb-1.5">
                 <div className="flex items-center gap-1.5">
                   <span
-                    className={`w-3 h-3 border-2 border-[#06040d] ${
-                      color === 'w' ? 'bg-[#f7d98b]' : 'bg-[#2d2952] ring-1 ring-[#c4b5fd]'
+                    className={`w-2.5 h-2.5 border-2 border-[#0c0a09] ${
+                      color === 'w' ? 'bg-[#f5f0e1]' : 'bg-[#292524] ring-1 ring-[#a8a29e]'
                     }`}
                   />
-                  <span className="font-pixel-title text-[9px] text-[#f4f1ff]">
-                    {COLOR_NAMES_TR[color].toUpperCase()}
+                  <span className="font-pixel-title text-[8px] text-[#f5f0e1]">
+                    {color === 'w' ? 'P1' : 'P2'} {COLOR_NAMES_TR[color].toUpperCase()}
                   </span>
                 </div>
-                {state.gameOver?.winner === color && (
-                  <PixelCrownIcon className="w-5 h-4" />
-                )}
-              </div>
-
-              <div className="flex items-center justify-between gap-1 flex-wrap">
-                <div className="flex items-center gap-1.5 text-[#facc15] font-pixel-title text-sm leading-none">
-                  <PixelCoinIcon className="w-4 h-4" />
-                  <span>{state.scores[color]}</span>
-                  <span className="text-[8px] text-[#fde047]">COIN</span>
-
-                  {/* Non-occluding inline Coin gain flash right beside the player's Coin counter */}
-                  {coinGain && (
-                    <span
-                      key={coinGain.id}
-                      data-testid={`coin-gain-flash-${color}`}
-                      className="inline-flex items-center gap-0.5 px-1.5 py-0.5 bg-[#08291b] border-2 border-[#4ade80] text-[#4ade80] font-pixel-title text-[8px] animate-pixel-toast"
-                    >
-                      <span>+{coinGain.amount}</span>
-                      <PixelCoinIcon className="w-2.5 h-2.5" />
-                    </span>
-                  )}
-                </div>
-
-                {mines > 0 && (
+                {state.gameOver?.winner === color ? (
+                  <PixelCrownIcon className="w-4 h-3" />
+                ) : mines > 0 ? (
                   <span
                     title={`${mines} aktif Altın Madeni piyonu`}
-                    className="px-1.5 py-0.5 bg-[#08291b] border-2 border-[#4ade80] text-[#4ade80] font-pixel-title text-[7px]"
+                    className="px-1 py-0.5 bg-[#052e16] border border-[#22c55e] text-[#4ade80] font-pixel-title text-[7px]"
                   >
                     +{mines}M
+                  </span>
+                ) : null}
+              </div>
+
+              {/* Classic Red/Orange Retro LED CREDIT: X Readout Box */}
+              <div className="arcade-led-box px-2 py-1.5 flex items-center justify-between gap-1 flex-wrap">
+                <div className="flex items-center gap-1.5 font-pixel-title text-xs leading-none arcade-led-text">
+                  <PixelCoinIcon className="w-3.5 h-3.5 shrink-0" />
+                  <span className="text-[7px] text-[#f87171]">CREDIT:</span>
+                  <span>{state.scores[color]}</span>
+                </div>
+
+                {/* Non-occluding inline Coin gain flash right beside the player's LED CREDIT counter */}
+                {coinGain && (
+                  <span
+                    key={coinGain.id}
+                    data-testid={`coin-gain-flash-${color}`}
+                    className="inline-flex items-center gap-0.5 px-1 py-0.5 bg-[#052e16] border-2 border-[#22c55e] text-[#4ade80] font-pixel-title text-[7px] animate-pixel-toast"
+                  >
+                    <span>+{coinGain.amount}</span>
+                    <PixelCoinIcon className="w-2.5 h-2.5" />
                   </span>
                 )}
               </div>
 
               {/* Captured pieces pixel mini-tray */}
-              <div className="mt-2.5 pt-2 border-t-2 border-[#2a2147] min-h-[24px] flex flex-wrap items-center gap-0.5">
+              <div className="mt-1.5 pt-1.5 border-t-2 border-[#332e2a] min-h-[20px] flex flex-wrap items-center gap-0.5">
                 {sortedCaptured.length === 0 ? (
-                  <span className="text-[11px] text-[#7c719e]">Alınan taş yok</span>
+                  <span className="text-[10px] text-[#a8a29e]">Alınan taş yok</span>
                 ) : (
                   sortedCaptured.map((piece, idx) => (
-                    <span key={`${piece}-${idx}`} className="w-4 h-4 inline-block">
+                    <span key={`${piece}-${idx}`} className="w-3.5 h-3.5 inline-block">
                       <PixelPieceSvg type={piece} color={capturedColor} />
                     </span>
                   ))
@@ -233,7 +239,7 @@ export const PlayerStatusPanel: React.FC<PlayerStatusPanelProps> = ({
         <div
           key={inlineAlert.id}
           data-testid="sidebar-status-alert"
-          className={`px-2.5 py-2 border-2 flex items-start gap-2 animate-pixel-toast ${ALERT_STYLES[inlineAlert.variant].box}`}
+          className={`px-2.5 py-1.5 border-2 flex items-start gap-2 animate-pixel-toast ${ALERT_STYLES[inlineAlert.variant].box}`}
         >
           <span className="mt-0.5 shrink-0">{ALERT_STYLES[inlineAlert.variant].icon}</span>
           <div className="min-w-0 flex-1">

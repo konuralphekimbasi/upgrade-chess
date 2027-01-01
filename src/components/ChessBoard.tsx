@@ -278,7 +278,7 @@ export const ChessBoard: React.FC<ChessBoardProps> = ({
 
   return (
     <div
-      className="relative w-full max-w-[660px] mx-auto select-none"
+      className="relative w-full max-w-[min(540px,calc(100vh-308px))] mx-auto select-none"
       data-sniper-phase={sniperSequence?.phase ?? 'idle'}
       data-castling-phase={castlingSequence?.phase ?? 'idle'}
       data-promotion-phase={
@@ -290,7 +290,7 @@ export const ChessBoard: React.FC<ChessBoardProps> = ({
       {/* Arcade Cabinet Outer Bezel with Screen Shake (Mega-shake on Checkmate!) */}
       <div
         key={showCheckmateSequence ? `mate-shake-${shakeKey}` : shakeKey}
-        className={`rounded-none p-2 sm:p-3 bg-[#17122b] border-4 border-[#5a468c] pixel-shadow-lg ${
+        className={`rounded-sm p-1.5 sm:p-2 bg-[#24201d] border-4 border-[#44403c] pixel-shadow-lg ${
           showCheckmateSequence
             ? 'animate-board-mega-shake'
             : shakeKey > 0
@@ -300,14 +300,14 @@ export const ChessBoard: React.FC<ChessBoardProps> = ({
       >
         {/* Targeting Mode Banner */}
         {targetingUpgrade && (
-          <div className="mb-2 px-3 py-2 rounded-none bg-[#231b42] border-2 border-[#facc15] flex items-center justify-between gap-2 text-xs">
-            <span className="font-pixel-body font-bold text-[#fef9c3]">
+          <div className="mb-2 px-3 py-1.5 rounded-none bg-[#292524] border-2 border-[#eab308] flex items-center justify-between gap-2 text-xs">
+            <span className="font-pixel-body font-bold text-[#f5f0e1]">
               <span className="text-[#4ade80] uppercase">
                 [{UPGRADE_CATALOG[targetingUpgrade].name}]
               </span>{' '}
               uygulanacak parlayan taşını seç!
             </span>
-            <span className="text-[#a599d4] text-[11px]">İptal: boş kare</span>
+            <span className="text-[#d6cfc2] text-[11px]">İptal: boş kare</span>
           </div>
         )}
 
@@ -1401,12 +1401,9 @@ export const ChessBoard: React.FC<ChessBoardProps> = ({
               data-testid="check-alert-banner"
               className="absolute left-1/2 top-1/2 z-40 pointer-events-none animate-check-banner"
             >
-              <div className="px-5 py-2.5 bg-[#2a070f] border-4 border-[#ef4444] pixel-shadow-lg flex flex-col items-center gap-1">
+              <div className="px-5 py-2.5 bg-[#2a070f] border-4 border-[#ef4444] pixel-shadow-lg flex flex-col items-center">
                 <span className="font-pixel-title text-lg sm:text-2xl text-[#fef08a] tracking-widest drop-shadow-[0_4px_0_#dc2626] whitespace-nowrap">
                   CHECK!!!
-                </span>
-                <span className="font-pixel-title text-[8px] sm:text-[9px] text-[#fb7185] whitespace-nowrap">
-                  {activeCheckFx.bishopLaserFrom ? 'FİL LAZERİ • ŞAH!' : 'ŞAH TEHDİT ALTINDA!'}
                 </span>
               </div>
             </div>

@@ -956,34 +956,226 @@ export function App() {
     <div
       onPointerDown={() => soundEngine.unlock()}
       onClick={() => soundEngine.unlock()}
-      className="min-h-screen bg-[#0d0a1a] text-[#f4f1ff] flex flex-col relative"
+      className="min-h-screen text-[#f5f0e1] flex flex-col items-center justify-center py-1.5 px-2 sm:px-4 relative"
     >
-      {/* Subtle CRT Scanlines Overlay */}
-      <div className="crt-scanlines fixed inset-0 pointer-events-none z-30 opacity-30" />
-
-      {/* Retro Arcade Top Bar */}
-      <header className="relative z-20 border-b-4 border-[#5a468c] bg-[#140f26]">
-        <div className="max-w-7xl mx-auto px-4 sm:px-6 py-3 flex flex-wrap items-center justify-between gap-3">
-          <div className="flex items-center gap-3">
-            <div className="w-10 h-10 bg-[#231b42] border-4 border-[#facc15] flex items-center justify-center pixel-shadow-sm">
-              <PixelSwordIcon className="w-6 h-6" />
+      {/* ==============================================================
+          VINTAGE 1980s/90s BIG-RED ARCADE CABINET (NEO GEO / CAPCOM STYLE)
+          ============================================================== */}
+      <div
+        data-testid="arcade-cabinet"
+        className="arcade-cabinet rounded-2xl w-full max-w-[1220px] flex flex-col overflow-hidden relative z-10"
+      >
+        {/* 1. ILLUMINATED VINTAGE MARQUEE HEADER (Cream / Red / Gold) */}
+        <header
+          data-testid="arcade-marquee"
+          className="px-3 sm:px-4 pt-2 pb-1.5 bg-[#991b1b] border-b-[3px] border-[#1c1917]"
+        >
+          <div className="arcade-marquee rounded-lg px-3 sm:px-5 py-1.5 flex items-center justify-between gap-3">
+            {/* Left Vintage Marquee Lamp & Crest */}
+            <div className="flex items-center gap-2 shrink-0">
+              <span className="w-2.5 h-2.5 rounded-full bg-[#fef08a] shadow-[0_0_8px_#eab308] border border-[#1c1917]" />
+              <div className="w-7 h-7 sm:w-8 sm:h-8 bg-[#f5f0e1] border-2 border-[#1c1917] flex items-center justify-center pixel-shadow-sm">
+                <PixelSwordIcon className="w-5 h-5" />
+              </div>
             </div>
-            <div>
-              <h1 className="font-pixel-title text-xs sm:text-sm text-[#fef08a] tracking-wide leading-snug">
+
+            {/* Center Glowing Vintage Marquee Title */}
+            <div className="text-center min-w-0 flex-1">
+              <h1 className="font-pixel-title text-[11px] sm:text-sm md:text-base text-[#fef9c3] tracking-wider leading-tight arcade-marquee-title truncate">
                 TACTICAL UPGRADE CHESS
               </h1>
-              <p className="text-xs text-[#a599d4] mt-0.5">
-                8-BIT COIN • GİZLİ BLÖF • FİL SNIPER • EN PASSANT +2
+              <p className="font-pixel-title text-[7px] sm:text-[8px] text-[#fde68a] tracking-widest mt-0.5 truncate">
+                1988 COIN-OP • GİZLİ BLÖF • FİL SNIPER • EN PASSANT +2
               </p>
+            </div>
+
+            {/* Right Vintage Marquee Badge & Lamp */}
+            <div className="flex items-center gap-2 shrink-0">
+              <span className="hidden sm:inline-flex items-center px-2 py-1 bg-[#f5f0e1] border-2 border-[#1c1917] font-pixel-title text-[7px] text-[#991b1b]">
+                MVS-88
+              </span>
+              <span className="w-2.5 h-2.5 rounded-full bg-[#fef08a] shadow-[0_0_8px_#eab308] border border-[#1c1917]" />
+            </div>
+          </div>
+        </header>
+
+        {/* 2. THICK CHARCOAL CRT MONITOR BEZEL & RECESSED PLAYABLE SCREEN */}
+        <div className="px-2.5 sm:px-4 py-1.5 bg-[#b91c1c]">
+          <div
+            data-testid="arcade-crt-bezel"
+            className="arcade-crt-bezel rounded-xl p-1.5 sm:p-2 relative"
+          >
+            {/* Corner metal bezel screws */}
+            <span aria-hidden="true" className="hidden sm:block absolute top-1.5 left-1.5 w-1.5 h-1.5 rounded-full bg-[#78716c] border border-[#0c0a09]" />
+            <span aria-hidden="true" className="hidden sm:block absolute top-1.5 right-1.5 w-1.5 h-1.5 rounded-full bg-[#78716c] border border-[#0c0a09]" />
+            <span aria-hidden="true" className="hidden sm:block absolute bottom-1.5 left-1.5 w-1.5 h-1.5 rounded-full bg-[#78716c] border border-[#0c0a09]" />
+            <span aria-hidden="true" className="hidden sm:block absolute bottom-1.5 right-1.5 w-1.5 h-1.5 rounded-full bg-[#78716c] border border-[#0c0a09]" />
+
+            {/* Recessed CRT Screen Glass Viewport */}
+            <main
+              data-testid="arcade-crt-screen"
+              className="arcade-crt-screen rounded-lg relative overflow-hidden p-2 sm:p-2.5"
+            >
+              {/* Ultra-light CRT Scanlines (0.06) + Soft Edge Vignette (strictly pointer-events-none!) */}
+              <div
+                data-testid="crt-scanlines-overlay"
+                aria-hidden="true"
+                className="arcade-crt-scanlines absolute inset-0 pointer-events-none z-40"
+              />
+              <div
+                data-testid="crt-vignette-overlay"
+                aria-hidden="true"
+                className="arcade-crt-vignette absolute inset-0 pointer-events-none z-40"
+              />
+
+              {/* Main Game Grid inside CRT Screen */}
+              <div className="relative z-10 grid grid-cols-1 lg:grid-cols-12 gap-3.5 items-start">
+                {/* Left / Center: Fork Taunt Button + Chessboard + In-Flow Quick Market + Legend */}
+                <div className="lg:col-span-7 flex flex-col items-center gap-1.5">
+                  {showForkTauntButton && state.forkAlert && (
+                    <div className="w-full max-w-[min(540px,calc(100vh-308px))] flex items-center justify-between gap-2 px-2.5 py-1 bg-[#450a0a] border-4 border-[#eab308] pixel-shadow-sm animate-pixel-toast">
+                      <div className="flex items-center gap-1.5 text-xs text-[#fef08a] min-w-0">
+                        <PixelForkIcon className="w-4 h-4 shrink-0" />
+                        <span className="truncate">
+                          <strong className="font-pixel-title text-[8px] text-[#fb923c]">
+                            {COLOR_NAMES_TR[state.forkAlert.color].toUpperCase()} ÇATAL ATTI!
+                          </strong>{' '}
+                          ({state.forkAlert.knightSquare.toUpperCase()} →{' '}
+                          {state.forkAlert.targets.map((s) => s.toUpperCase()).join(', ')})
+                        </span>
+                      </div>
+                      <button
+                        type="button"
+                        data-testid="fork-taunt-btn"
+                        onClick={handleTriggerForkTaunt}
+                        className="shrink-0 inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full border-2 text-[#fef9c3] font-pixel-title text-[8px] arcade-btn animate-fork-btn cursor-pointer"
+                      >
+                        <PixelForkIcon className="w-3.5 h-3.5" />
+                        <span>FORK TAUNT!</span>
+                      </button>
+                    </div>
+                  )}
+
+                  <ChessBoard
+                    state={state}
+                    selectedSquare={selectedSquare}
+                    legalMoves={legalMoves}
+                    targetingUpgrade={targetingUpgrade}
+                    eligibleTargetSquares={eligibleTargetSquares}
+                    activeEffects={activeEffects}
+                    sniperSequence={sniperSequence}
+                    castlingSequence={castlingSequence}
+                    promotionSequence={promotionSequence}
+                    activeForkTaunt={activeForkTaunt}
+                    activeCheckFx={activeCheckFx}
+                    showCheckmateSequence={showCheckmateSequence}
+                    frozenSquares={frozenSquares}
+                    isAnimating={isAnimating}
+                    shakeKey={shakeKey}
+                    flipped={flipped}
+                    theme={theme}
+                    onSquareClick={handleSquareClick}
+                  />
+
+                  {/* In-flow Fixed-Height Quick Market Bar (directly below board, zero overlap & zero jump) */}
+                  <QuickMarketBar
+                    turn={state.turn}
+                    coins={activeCoins}
+                    affordableUpgrades={affordableUpgrades}
+                    targetingUpgrade={targetingUpgrade}
+                    doubleStepActive={Boolean(state.doubleStep)}
+                    gameOver={Boolean(state.gameOver)}
+                    dismissedForTurn={quickBarDismissedKey === quickBarTurnKey}
+                    onPickUpgrade={handlePickFromQuickBar}
+                    onCancelTargeting={() => setTargetingUpgrade(null)}
+                    onDismiss={() => setQuickBarDismissedKey(quickBarTurnKey)}
+                    onReopen={() => setQuickBarDismissedKey(null)}
+                  />
+
+                  {/* Compact Vintage Cream-Trimmed Buff Instruction Strip */}
+                  <div className="w-full max-w-[min(540px,calc(100vh-308px))] rounded-sm bg-[#211d1a] border-2 border-[#44403c] px-2.5 py-1 flex flex-wrap items-center justify-center sm:justify-between gap-2 text-[11px] text-[#f5f0e1]">
+                    <span className="inline-flex items-center gap-1">
+                      <span className="w-4 h-4 bg-[#1e3a5f] border border-[#38bdf8] inline-flex items-center justify-center p-0.5">
+                        <PixelShieldIcon className="w-full h-full" />
+                      </span>
+                      Kalkan (Gizli)
+                    </span>
+                    <span className="inline-flex items-center gap-1">
+                      <span className="w-4 h-4 bg-[#422006] border border-[#eab308] inline-flex items-center justify-center p-0.5">
+                        <PixelBoltIcon className="w-full h-full" />
+                      </span>
+                      Çift Adım (2x)
+                    </span>
+                    <span className="inline-flex items-center gap-1">
+                      <span className="w-4 h-4 bg-[#450a0a] border border-[#f87171] inline-flex items-center justify-center p-0.5">
+                        <PixelSwordIcon className="w-full h-full" />
+                      </span>
+                      Zırh Delici (Gizli)
+                    </span>
+                    <span className="inline-flex items-center gap-1">
+                      <span className="w-4 h-4 bg-[#052e16] border border-[#4ade80] inline-flex items-center justify-center p-0.5">
+                        <PixelCoinIcon className="w-full h-full" />
+                      </span>
+                      Maden (4T → +4c)
+                    </span>
+                  </div>
+                </div>
+
+                {/* Right Sidebar: Vintage LED Credits, Upgrade Shop, Combat Log (height-bounded to keep 100vh zero-scroll!) */}
+                <aside className="lg:col-span-5 flex flex-col gap-2 lg:h-[min(636px,calc(100vh-208px))] lg:overflow-hidden">
+                  <PlayerStatusPanel
+                    state={state}
+                    coinGainByColor={coinGainByColor}
+                    inlineAlert={safeInlineAlert}
+                    onSkipDoubleStep={handleSkipDoubleStep}
+                  />
+
+                  <MarketPanel
+                    state={state}
+                    selectedSquare={selectedSquare}
+                    targetingUpgrade={targetingUpgrade}
+                    onSelectUpgrade={handleSelectUpgrade}
+                    onCancelTargeting={() => setTargetingUpgrade(null)}
+                    onRejectedClick={handleRejectedMarketClick}
+                  />
+
+                  <EventLogPanel logs={state.logs} />
+                </aside>
+              </div>
+            </main>
+          </div>
+        </div>
+
+        {/* 3. VINTAGE ARCADE CONTROL DECK (Red Ball-Top Joystick + Convex Red/Yellow/Green/Blue Push Buttons) */}
+        <footer
+          data-testid="arcade-control-deck"
+          className="arcade-control-deck px-3 sm:px-5 py-2 flex flex-wrap items-center justify-between gap-2.5"
+        >
+          {/* Decorative Retro Red Ball-Top Joystick + Cream Instruction Plate */}
+          <div className="hidden md:flex items-center gap-2.5">
+            <div
+              aria-hidden="true"
+              className="w-8 h-8 rounded-full bg-[#12100e] border-2 border-[#57534e] flex items-center justify-center shadow-inner relative"
+            >
+              <span className="w-4 h-4 rounded-full bg-gradient-to-b from-[#f87171] via-[#dc2626] to-[#7f1d1d] border border-[#1c1917] shadow-[inset_0_2px_2px_rgba(255,255,255,0.5),0_2px_3px_#000]" />
+            </div>
+            <div className="px-2 py-0.5 bg-[#f5f0e1] border-2 border-[#1c1917] pixel-shadow-sm">
+              <div className="font-pixel-title text-[7px] text-[#991b1b] tracking-wider">
+                CONTROL DECK
+              </div>
+              <div className="font-pixel-title text-[6px] text-[#292524] mt-0.5">
+                2P PASS &amp; PLAY
+              </div>
             </div>
           </div>
 
-          <div className="flex flex-wrap items-center gap-2">
+          {/* Convex Vintage Arcade Push Buttons (Classic Red / Yellow / Green / Blue / Cream) */}
+          <div className="flex flex-wrap items-center justify-center sm:justify-end gap-2 flex-1">
             {state.gameOver && gameOverDismissed && (
               <button
                 type="button"
                 onClick={() => setGameOverDismissed(false)}
-                className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-[#2b1c07] hover:bg-[#3d280a] border-2 border-[#facc15] text-[#fef08a] font-pixel-title text-[8px] pixel-btn cursor-pointer"
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-[#eab308] hover:bg-[#facc15] border-2 border-[#1c1917] text-[#1c1917] font-pixel-title text-[8px] arcade-btn cursor-pointer"
               >
                 <PixelCrownIcon className="w-4 h-3" />
                 SONUÇ
@@ -994,9 +1186,9 @@ export function App() {
               type="button"
               onClick={() => setTheme((t) => (t === 'emerald' ? 'slate' : 'emerald'))}
               title="Tahta temasını değiştir"
-              className="inline-flex items-center gap-1.5 px-2.5 py-1.5 bg-[#231b42] hover:bg-[#31265c] border-2 border-[#5a468c] text-[#f4f1ff] text-xs font-bold pixel-btn cursor-pointer"
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-[#44403c] hover:bg-[#57534e] border-2 border-[#1c1917] text-[#f5f0e1] text-xs font-bold arcade-btn cursor-pointer"
             >
-              <Palette className="w-3.5 h-3.5 text-[#4ade80]" />
+              <Palette className="w-3.5 h-3.5 text-[#facc15]" />
               <span className="hidden sm:inline">
                 {theme === 'emerald' ? 'Zümrüt Tahta' : 'Arduvaz Tahta'}
               </span>
@@ -1006,9 +1198,9 @@ export function App() {
               type="button"
               onClick={() => setFlipped((f) => !f)}
               title="Tahtayı 180° çevir"
-              className="inline-flex items-center gap-1.5 px-2.5 py-1.5 bg-[#231b42] hover:bg-[#31265c] border-2 border-[#5a468c] text-[#f4f1ff] text-xs font-bold pixel-btn cursor-pointer"
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-[#2563eb] hover:bg-[#3b82f6] border-2 border-[#1c1917] text-[#fefce8] text-xs font-bold arcade-btn cursor-pointer"
             >
-              <ArrowUpDown className="w-3.5 h-3.5 text-[#38bdf8]" />
+              <ArrowUpDown className="w-3.5 h-3.5 text-[#fef08a]" />
               <span className="hidden sm:inline">Çevir</span>
             </button>
 
@@ -1018,16 +1210,16 @@ export function App() {
               title={soundEnabled ? '8-Bit sesleri kapat' : '8-Bit sesleri aç'}
               aria-label={soundEnabled ? 'Sesleri kapat' : 'Sesleri aç'}
               aria-pressed={!soundEnabled}
-              className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 border-2 font-pixel-title text-[8px] pixel-btn cursor-pointer ${
+              className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full border-2 border-[#1c1917] font-pixel-title text-[8px] arcade-btn cursor-pointer ${
                 soundEnabled
-                  ? 'bg-[#08291b] hover:bg-[#0d3a27] border-[#4ade80] text-[#4ade80]'
-                  : 'bg-[#2b0f18] hover:bg-[#3d1522] border-[#fb7185] text-[#fb7185]'
+                  ? 'bg-[#dc2626] hover:bg-[#ef4444] text-[#fef9c3]'
+                  : 'bg-[#57534e] hover:bg-[#78716c] text-[#e7e5e4]'
               }`}
             >
               {soundEnabled ? (
-                <PixelSoundOnIcon className="w-4 h-4" />
+                <PixelSoundOnIcon className="w-3.5 h-3.5" />
               ) : (
-                <PixelSoundOffIcon className="w-4 h-4" />
+                <PixelSoundOffIcon className="w-3.5 h-3.5" />
               )}
               <span className="hidden md:inline">
                 {soundEnabled ? 'SES: AÇIK' : 'SES: KAPALI'}
@@ -1046,7 +1238,7 @@ export function App() {
                 soundEngine.playTestSfx();
               }}
               title="8-bit test sesi çal"
-              className="inline-flex items-center gap-1.5 px-2.5 py-1.5 bg-[#2b1c07] hover:bg-[#3f290a] border-2 border-[#facc15] text-[#fef08a] font-pixel-title text-[8px] pixel-btn cursor-pointer"
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-[#eab308] hover:bg-[#facc15] border-2 border-[#1c1917] text-[#1c1917] font-pixel-title text-[8px] arcade-btn cursor-pointer"
             >
               <span>TEST SFX</span>
             </button>
@@ -1054,140 +1246,23 @@ export function App() {
             <button
               type="button"
               onClick={() => setShowRules(true)}
-              className="inline-flex items-center gap-1.5 px-2.5 py-1.5 bg-[#231b42] hover:bg-[#31265c] border-2 border-[#5a468c] text-[#fef08a] text-xs font-bold pixel-btn cursor-pointer"
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-[#f5f0e1] hover:bg-[#fffbeb] border-2 border-[#1c1917] text-[#1c1917] text-xs font-bold arcade-btn cursor-pointer"
             >
-              <BookOpen className="w-3.5 h-3.5 text-[#facc15]" />
+              <BookOpen className="w-3.5 h-3.5 text-[#b91c1c]" />
               <span>Kurallar</span>
             </button>
 
             <button
               type="button"
               onClick={handleResetGame}
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-[#4ade80] hover:bg-[#86efac] border-2 border-[#06040d] text-[#06040d] font-pixel-title text-[9px] pixel-btn cursor-pointer"
+              className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full bg-[#16a34a] hover:bg-[#22c55e] border-2 border-[#1c1917] text-[#fefce8] font-pixel-title text-[8px] sm:text-[9px] arcade-btn cursor-pointer"
             >
               <RotateCcw className="w-3.5 h-3.5" />
               <span>YENİ OYUN</span>
             </button>
           </div>
-        </div>
-      </header>
-
-      {/* Main Arcade Layout */}
-      <main className="relative z-10 flex-1 max-w-7xl w-full mx-auto px-3 sm:px-6 py-4 sm:py-6">
-        <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
-          {/* Left / Center: Fork Taunt Button + Quick Market Bar + Chessboard + Legend */}
-          <div className="lg:col-span-7 xl:col-span-7 flex flex-col items-center gap-3.5">
-            {showForkTauntButton && state.forkAlert && (
-              <div className="w-full max-w-[660px] flex items-center justify-between gap-3 px-3 py-2 bg-[#2a0810] border-4 border-[#facc15] pixel-shadow animate-pixel-toast">
-                <div className="flex items-center gap-2 text-xs text-[#fef08a] min-w-0">
-                  <PixelForkIcon className="w-5 h-5 shrink-0" />
-                  <span className="truncate">
-                    <strong className="font-pixel-title text-[9px] text-[#fb923c]">
-                      {COLOR_NAMES_TR[state.forkAlert.color].toUpperCase()} ÇATAL ATTI!
-                    </strong>{' '}
-                    ({state.forkAlert.knightSquare.toUpperCase()} →{' '}
-                    {state.forkAlert.targets.map((s) => s.toUpperCase()).join(', ')})
-                  </span>
-                </div>
-                <button
-                  type="button"
-                  data-testid="fork-taunt-btn"
-                  onClick={handleTriggerForkTaunt}
-                  className="shrink-0 inline-flex items-center gap-1.5 px-3 py-1.5 border-4 text-[#fef9c3] font-pixel-title text-[9px] sm:text-[10px] pixel-btn animate-fork-btn cursor-pointer"
-                >
-                  <PixelForkIcon className="w-4 h-4" />
-                  <span>FORK TAUNT!</span>
-                </button>
-              </div>
-            )}
-
-            <ChessBoard
-              state={state}
-              selectedSquare={selectedSquare}
-              legalMoves={legalMoves}
-              targetingUpgrade={targetingUpgrade}
-              eligibleTargetSquares={eligibleTargetSquares}
-              activeEffects={activeEffects}
-              sniperSequence={sniperSequence}
-              castlingSequence={castlingSequence}
-              promotionSequence={promotionSequence}
-              activeForkTaunt={activeForkTaunt}
-              activeCheckFx={activeCheckFx}
-              showCheckmateSequence={showCheckmateSequence}
-              frozenSquares={frozenSquares}
-              isAnimating={isAnimating}
-              shakeKey={shakeKey}
-              flipped={flipped}
-              theme={theme}
-              onSquareClick={handleSquareClick}
-            />
-
-            {/* In-flow Fixed-Height Quick Market Bar (directly below board, zero overlap & zero jump) */}
-            <QuickMarketBar
-              turn={state.turn}
-              coins={activeCoins}
-              affordableUpgrades={affordableUpgrades}
-              targetingUpgrade={targetingUpgrade}
-              doubleStepActive={Boolean(state.doubleStep)}
-              gameOver={Boolean(state.gameOver)}
-              dismissedForTurn={quickBarDismissedKey === quickBarTurnKey}
-              onPickUpgrade={handlePickFromQuickBar}
-              onCancelTargeting={() => setTargetingUpgrade(null)}
-              onDismiss={() => setQuickBarDismissedKey(quickBarTurnKey)}
-              onReopen={() => setQuickBarDismissedKey(null)}
-            />
-
-            {/* Retro Pixel Buff Legend */}
-            <div className="w-full max-w-[660px] rounded-none bg-[#17122b] border-4 border-[#5a468c] pixel-shadow px-3.5 py-2.5 flex flex-wrap items-center justify-center sm:justify-between gap-2.5 text-xs text-[#d9d2f5]">
-              <span className="inline-flex items-center gap-1.5">
-                <span className="w-5 h-5 bg-[#0b233d] border-2 border-[#38bdf8] inline-flex items-center justify-center p-0.5">
-                  <PixelShieldIcon className="w-full h-full" />
-                </span>
-                Kalkan (Gizli)
-              </span>
-              <span className="inline-flex items-center gap-1.5">
-                <span className="w-5 h-5 bg-[#2b1c07] border-2 border-[#facc15] inline-flex items-center justify-center p-0.5">
-                  <PixelBoltIcon className="w-full h-full" />
-                </span>
-                Çift Adım (2x)
-              </span>
-              <span className="inline-flex items-center gap-1.5">
-                <span className="w-5 h-5 bg-[#310a18] border-2 border-[#fb7185] inline-flex items-center justify-center p-0.5">
-                  <PixelSwordIcon className="w-full h-full" />
-                </span>
-                Zırh Delici (Gizli)
-              </span>
-              <span className="inline-flex items-center gap-1.5">
-                <span className="w-5 h-5 bg-[#08291b] border-2 border-[#4ade80] inline-flex items-center justify-center p-0.5">
-                  <PixelCoinIcon className="w-full h-full" />
-                </span>
-                Altın Madeni (4 Tur → +4 Coin)
-              </span>
-            </div>
-          </div>
-
-          {/* Right Sidebar: Turn & Coins, Market, Combat Log */}
-          <aside className="lg:col-span-5 xl:col-span-5 flex flex-col gap-4">
-            <PlayerStatusPanel
-              state={state}
-              coinGainByColor={coinGainByColor}
-              inlineAlert={safeInlineAlert}
-              onSkipDoubleStep={handleSkipDoubleStep}
-            />
-
-            <MarketPanel
-              state={state}
-              selectedSquare={selectedSquare}
-              targetingUpgrade={targetingUpgrade}
-              onSelectUpgrade={handleSelectUpgrade}
-              onCancelTargeting={() => setTargetingUpgrade(null)}
-              onRejectedClick={handleRejectedMarketClick}
-            />
-
-            <EventLogPanel logs={state.logs} />
-          </aside>
-        </div>
-      </main>
+        </footer>
+      </div>
 
       {/* Modals */}
       {pendingPromotion && (

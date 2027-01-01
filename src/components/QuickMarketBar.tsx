@@ -36,10 +36,10 @@ const ICONS: Record<UpgradeType, React.ReactNode> = {
 };
 
 const PILL_ACCENT: Record<UpgradeDefinition['accent'], string> = {
-  sky: 'bg-[#0b233d] hover:bg-[#103459] border-[#38bdf8] text-[#e0f2fe]',
-  amber: 'bg-[#2b1c07] hover:bg-[#3f290a] border-[#facc15] text-[#fef9c3]',
-  rose: 'bg-[#310a18] hover:bg-[#491024] border-[#fb7185] text-[#ffe4e6]',
-  emerald: 'bg-[#08291b] hover:bg-[#0e3f2a] border-[#4ade80] text-[#dcfce7]',
+  sky: 'bg-[#2563eb] hover:bg-[#3b82f6] border-[#1c1917] text-[#fefce8]',
+  amber: 'bg-[#eab308] hover:bg-[#facc15] border-[#1c1917] text-[#1c1917]',
+  rose: 'bg-[#dc2626] hover:bg-[#ef4444] border-[#1c1917] text-[#fefce8]',
+  emerald: 'bg-[#16a34a] hover:bg-[#22c55e] border-[#1c1917] text-[#fefce8]',
 };
 
 /**
@@ -67,22 +67,22 @@ export const QuickMarketBar: React.FC<QuickMarketBarProps> = ({
       <div
         data-testid="quick-market-bar"
         data-qm-state="targeting"
-        className="w-full max-w-[660px] min-h-[62px] rounded-none bg-[#0a261b] border-4 border-[#4ade80] pixel-shadow px-3 py-2 flex flex-wrap items-center justify-between gap-2"
+        className="w-full max-w-[min(540px,calc(100vh-308px))] min-h-[44px] rounded-sm bg-[#052e16] border-[3px] border-[#22c55e] pixel-shadow-sm px-2.5 py-1 flex flex-wrap items-center justify-between gap-2"
       >
         <div className="flex items-center gap-2 text-xs text-[#dcfce7]">
           {ICONS[targetingUpgrade]}
-          <span className="font-pixel-title text-[9px] text-[#4ade80]">
+          <span className="font-pixel-title text-[8px] sm:text-[9px] text-[#4ade80]">
             {def.name.toUpperCase()} SEÇİLDİ
           </span>
-          <span className="text-[#fef9c3]">
-            — Tahtada parlayan taşını seç (veya boş kareye tıkla)
+          <span className="text-[#f5f0e1] text-[11px]">
+            — Tahtada parlayan taşını seç
           </span>
         </div>
 
         <button
           type="button"
           onClick={onCancelTargeting}
-          className="inline-flex items-center gap-1 px-2.5 py-1 bg-[#1b3a2d] hover:bg-[#244f3d] border-2 border-[#06040d] text-[#fef9c3] text-[11px] font-bold pixel-btn cursor-pointer"
+          className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-[#dc2626] hover:bg-[#ef4444] border-2 border-[#1c1917] text-[#fef9c3] text-[11px] font-bold arcade-btn cursor-pointer"
         >
           <X className="w-3 h-3" />
           <span>İptal</span>
@@ -97,15 +97,15 @@ export const QuickMarketBar: React.FC<QuickMarketBarProps> = ({
       <div
         data-testid="quick-market-bar"
         data-qm-state="active"
-        className="w-full max-w-[660px] min-h-[62px] rounded-none bg-[#1e153d] border-4 border-[#facc15] pixel-shadow px-3 py-2 flex flex-wrap items-center justify-between gap-2"
+        className="w-full max-w-[min(540px,calc(100vh-308px))] min-h-[44px] rounded-sm bg-[#2b2521] border-[3px] border-[#eab308] pixel-shadow-sm px-2.5 py-1 flex flex-wrap items-center justify-between gap-1.5"
       >
-        <div className="flex flex-wrap items-center gap-2">
-          <div className="flex items-center gap-1.5 mr-1">
+        <div className="flex flex-wrap items-center gap-1.5">
+          <div className="flex items-center gap-1 mr-1">
             <span className="inline-block animate-pixel-coin-spin">
-              <PixelCoinIcon className="w-4 h-4" />
+              <PixelCoinIcon className="w-3.5 h-3.5" />
             </span>
-            <span className="font-pixel-title text-[8px] sm:text-[9px] text-[#fef08a] whitespace-nowrap">
-              QUICK MARKET ({coins} COIN):
+            <span className="font-pixel-title text-[8px] text-[#fef08a] whitespace-nowrap">
+              QUICK ({coins}):
             </span>
           </div>
 
@@ -114,11 +114,11 @@ export const QuickMarketBar: React.FC<QuickMarketBarProps> = ({
               key={def.type}
               type="button"
               onClick={() => onPickUpgrade(def.type)}
-              className={`inline-flex items-center gap-1.5 px-2.5 py-1 border-2 font-pixel-body text-xs font-bold pixel-btn cursor-pointer ${PILL_ACCENT[def.accent]}`}
+              className={`inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full border-2 font-pixel-body text-xs font-bold arcade-btn cursor-pointer ${PILL_ACCENT[def.accent]}`}
             >
               {ICONS[def.type]}
               <span>{def.name}</span>
-              <span className="inline-flex items-center gap-0.5 px-1 py-0.5 bg-[#06040d]/60 text-[#facc15] font-pixel-title text-[8px]">
+              <span className="inline-flex items-center gap-0.5 px-1 py-0.5 rounded-full bg-[#1c1917]/80 text-[#facc15] font-pixel-title text-[7px]">
                 {def.cost}
                 <PixelCoinIcon className="w-2.5 h-2.5" />
               </span>
@@ -129,10 +129,10 @@ export const QuickMarketBar: React.FC<QuickMarketBarProps> = ({
         <button
           type="button"
           onClick={onDismiss}
-          className="inline-flex items-center gap-1 px-2 py-1 bg-[#2b224f] hover:bg-[#3c306e] border-2 border-[#06040d] text-[#d9d2f5] text-[11px] font-bold pixel-btn cursor-pointer shrink-0"
+          className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-[#44403c] hover:bg-[#57534e] border-2 border-[#1c1917] text-[#f5f0e1] text-[11px] font-bold arcade-btn cursor-pointer shrink-0"
         >
           <X className="w-3 h-3" />
-          <span>Kapat / Geç</span>
+          <span>Geç</span>
         </button>
       </div>
     );
@@ -143,19 +143,19 @@ export const QuickMarketBar: React.FC<QuickMarketBarProps> = ({
     <div
       data-testid="quick-market-bar"
       data-qm-state="passive"
-      className="w-full max-w-[660px] min-h-[62px] rounded-none bg-[#130e24] border-4 border-[#322757] px-3 py-2 flex flex-wrap items-center justify-between gap-2 text-xs text-[#8e82b8]"
+      className="w-full max-w-[min(540px,calc(100vh-308px))] min-h-[44px] rounded-sm bg-[#1c1816] border-[3px] border-[#3b3530] px-2.5 py-1 flex flex-wrap items-center justify-between gap-2 text-xs text-[#a8a29e]"
     >
       <div className="flex items-center gap-2">
-        <PixelCoinIcon className="w-4 h-4 opacity-70" />
-        <span className="font-pixel-title text-[8px] text-[#a599d4]">QUICK MARKET</span>
-        <span className="text-xs">
+        <PixelCoinIcon className="w-3.5 h-3.5 opacity-75" />
+        <span className="font-pixel-title text-[8px] text-[#eab308]">QUICK MARKET</span>
+        <span className="text-[11px]">
           {gameOver
             ? 'Maç sona erdi.'
             : doubleStepActive
               ? 'Çift Adım 2/2 devam ediyor — hamleni tamamla.'
               : dismissedForTurn && affordableUpgrades.length > 0
                 ? `${COLOR_NAMES_TR[turn]} için bu tur gizlendi.`
-                : `${COLOR_NAMES_TR[turn]} (${coins} Coin) — 2+ Coin olunca yükseltmeler burada parlar.`}
+                : `${COLOR_NAMES_TR[turn]} (${coins} Coin) — 2+ Coin olunca hızlı butonlar açılır.`}
         </span>
       </div>
 
@@ -163,7 +163,7 @@ export const QuickMarketBar: React.FC<QuickMarketBarProps> = ({
         <button
           type="button"
           onClick={onReopen}
-          className="px-2.5 py-1 bg-[#231b42] hover:bg-[#32275c] border-2 border-[#facc15] text-[#fef08a] font-pixel-title text-[8px] pixel-btn cursor-pointer"
+          className="px-2.5 py-0.5 rounded-full bg-[#eab308] hover:bg-[#facc15] border-2 border-[#1c1917] text-[#1c1917] font-pixel-title text-[8px] arcade-btn cursor-pointer"
         >
           AÇ ({affordableUpgrades.length})
         </button>
