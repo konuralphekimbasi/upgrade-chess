@@ -3,6 +3,13 @@ import {
   getEligibleSquaresForUpgrade,
   getLegalMovesForSquare,
 } from '../logic/upgradeEngine';
+import {
+  getTopMoves as defaultGetTopMoves,
+  STOCKFISH_MOVETIME_MS,
+  STOCKFISH_TIMEOUT_MS,
+  type StockfishCandidate,
+  type TopMovesProvider,
+} from './stockfishEngine';
 import type {
   CheckmateDangerState,
   Color,
@@ -100,6 +107,8 @@ export interface BotDecisionOptions {
   alreadyBoughtThisTurn?: boolean;
   memory?: BotMemory;
   rng?: () => number;
+  /** Optional Stockfish MultiPV provider override (used for unit tests) */
+  topMovesProvider?: TopMovesProvider;
 }
 
 const PIECE_VALUES: Record<PieceSymbol, number> = {
@@ -210,11 +219,11 @@ const KNIGHT_OFFSETS: ReadonlyArray<readonly [number, number]> = [
 ];
 
 /**
- * Returns whether `mode` has an active bot implementation in this milestone.
- * Step 1/4: `bot-easy`; Step 2/4: `bot-medium`; Step 3/4: `bot-hard`; Step 4/4: `bot-extra-hard`.
+ * Returns whether `mode` has an active bot implementation.
+ * All 4 bot tiers (`bot-easy`, `bot-medium`, `bot-hard`, `bot-extra-hard`) are active.
  */
 export function isBotModeActive(mode: GameMode): boolean {
-  return mode === 'bot-easy' || mode === 'bot-medium' || mode === 'bot-hard';
+  return mode !== '2p';
 }
 
 /** Natural thinking delay (650ms – 1150ms) so prior animations and SFX finish cleanly. */
@@ -1127,37 +1136,22 @@ export function chooseMediumBotAction(
 }
 
 /**
- * BOT: ZOR (3-Ply Alpha-Beta Minimax + Piece-Square Tables + Tactical Radar Memory)
- * - Fair-play: ONLY remembers information discovered via its own Radar scans (stored in `memory`).
- * - Market:
- *   1) HEROIC MOVE! rescue (`armor_piercing`, 2c) when in checkmateDanger OR piercing Radar-known shielded high-value targets.
- *   2) `radar` (1c): scans unscanned enemy mines (to distinguish real vs decoy) and suspicious Q/R.
- *   3) `shield` (5c): equips most critical piece (Q/R/threatened minor).
- *   4) `freeze` (3c): locks down the most dangerous attacking enemy piece.
- *   5) `landmine` (2c): lays hidden mines directly along enemy attack lanes.
- *   6) `gold_mine` (1c) on safe pawns + tactical `decoyGoldMine` (1c) bluffs.
- * - Chess: 3-ply Alpha-Beta Minimax with full PST, open-file rooks, king safety, and fork/mate detection.
+ * Shared full tactical market intelligence + checkmateDanger rescue used by
+ * both `BOT: ZOR` and `BOT: EKSTRA ZOR`. Returns a market/rescue `BotAction` or `null`
+ * when ready to proceed to chess move selection.
  */
-export function chooseHardBotAction(
+function chooseHardPreMoveAction(
   view: BotVisibleView,
-  options: BotDecisionOptions = {},
+  chess: Chess,
+  candidates: Move[],
+  memory: BotMemory,
+  alreadyBought: boolean,
+  rng: () => number,
 ): BotAction | null {
-  const rng = options.rng ?? Math.random;
-  const alreadyBought = Boolean(options.alreadyBoughtThisTurn);
-  const memory = options.memory ?? createInitialBotMemory();
   const botColor = view.botColor;
   const enemyColor: Color = botColor === 'w' ? 'b' : 'w';
 
-  if (view.turn !== botColor) return null;
-
-  syncBotMemoryFromView(memory, view);
-
-  const chess = new Chess(view.fen);
-  const candidates = deduplicatePromotionMoves(view.legalMoves);
-
-  // -------------------------------------------------------------------------
   // 1) HEROIC MOVE! CHECKMATE DANGER RESCUE (`armor_piercing`, 2c)
-  // -------------------------------------------------------------------------
   if (view.checkmateDanger?.defenderColor === botColor) {
     const targetSq = view.checkmateDanger.targetSquare;
     const captureAttackers = candidates.filter((m) => m.to === targetSq);
@@ -1203,9 +1197,7 @@ export function chooseHardBotAction(
     return { type: 'CONCEDE_CHECKMATE_DANGER' };
   }
 
-  // -------------------------------------------------------------------------
   // 2) TACTICAL MARKET INTELLIGENCE (Max 1 purchase per turn before moving)
-  // -------------------------------------------------------------------------
   if (!alreadyBought && !view.doubleStep && !view.inCheck) {
     const enemyAttacked = getAttackedSquaresBy(chess, enemyColor);
 
@@ -1237,7 +1229,6 @@ export function chooseHardBotAction(
 
     // 2B) RADAR (1c): Scan unscanned enemy public mines (to detect decoys!) or suspicious enemy Q/R!
     if (view.botCoins >= 1 && view.eligibleRadarTargets.length > 0) {
-      // Priority 1: Any unscanned enemy mine (crucial before deciding whether to raid it!)
       const unscannedMine = view.enemyPublicGoldMines.find(
         (sq) =>
           !memory.scannedEnemySquares.has(sq) &&
@@ -1251,7 +1242,6 @@ export function chooseHardBotAction(
         };
       }
 
-      // Priority 2: Suspicious high-value enemy piece (Queen/Rook) when bot has surplus coins
       if (view.botCoins >= 2 && rng() < 0.45) {
         const suspiciousHighValue = view.eligibleRadarTargets
           .filter((sq) => {
@@ -1310,7 +1300,7 @@ export function chooseHardBotAction(
           if (!p || p.type === 'p') return { sq, priority: -1 };
           let priority = PIECE_VALUES[p.type];
           const rank = Number(sq[1]);
-          if (rank >= 5) priority += 180; // invading bot's half!
+          if (rank >= 5) priority += 180;
           else if (rank >= 4) priority += 110;
           if (INNER_CENTER.has(sq)) priority += 75;
           return { sq, priority };
@@ -1342,7 +1332,7 @@ export function chooseHardBotAction(
       );
       const pool =
         attackLaneSquares.length > 0
-          ? attackLaneSquares.sort((a, b) => Number(a[1]) - Number(b[1])) // front-most attack lane (rank 5/6)
+          ? attackLaneSquares.sort((a, b) => Number(a[1]) - Number(b[1]))
           : strategicFallback.length > 0
             ? strategicFallback
             : view.eligibleLandmineSquares;
@@ -1365,7 +1355,6 @@ export function chooseHardBotAction(
       ).length;
       const safePawns = view.eligibleGoldMinePawns.filter((sq) => !enemyAttacked.has(sq));
 
-      // Tactical bluff (~30% or when already running 2 real mines): bait with decoyGoldMine on tempting forward pawn
       if (
         view.eligibleDecoyGoldMinePawns.length > 0 &&
         (ownRealMinesCount >= 2 || rng() < 0.32) &&
@@ -1395,9 +1384,37 @@ export function chooseHardBotAction(
     }
   }
 
-  // -------------------------------------------------------------------------
-  // 3) 3-PLY ALPHA-BETA MINIMAX CHESS MOVE SELECTION
-  // -------------------------------------------------------------------------
+  return null;
+}
+
+/**
+ * BOT: ZOR (3-Ply Alpha-Beta Minimax + Piece-Square Tables + Tactical Radar Memory)
+ */
+export function chooseHardBotAction(
+  view: BotVisibleView,
+  options: BotDecisionOptions = {},
+): BotAction | null {
+  const rng = options.rng ?? Math.random;
+  const alreadyBought = Boolean(options.alreadyBoughtThisTurn);
+  const memory = options.memory ?? createInitialBotMemory();
+
+  if (view.turn !== view.botColor) return null;
+
+  syncBotMemoryFromView(memory, view);
+
+  const chess = new Chess(view.fen);
+  const candidates = deduplicatePromotionMoves(view.legalMoves);
+
+  const preMoveAction = chooseHardPreMoveAction(
+    view,
+    chess,
+    candidates,
+    memory,
+    alreadyBought,
+    rng,
+  );
+  if (preMoveAction) return preMoveAction;
+
   const bestMove = findBestMoveMinimax3Ply(view, candidates, memory, rng);
   if (!bestMove) return null;
 
@@ -1409,7 +1426,97 @@ export function chooseHardBotAction(
   };
 }
 
-/** Main entry point for choosing the next bot action based on the active `GameMode`. */
+/**
+ * Hybrid Stockfish Candidate Reranker for `BOT: EKSTRA ZOR`:
+ *  1) Strictly eliminates any candidate move whose piece is frozen, mine-stunned,
+ *     a Gold Mine / Decoy Gold Mine, or otherwise disallowed by `view.legalMoves`.
+ *  2) Applies fair-play custom rule bonuses/penalties using ONLY visible state +
+ *     the bot's own Radar memory:
+ *      - Heavy penalty (-450cp) for raiding a Radar-known `decoyGoldMine`
+ *      - Strong bonus (+165cp) for safely raiding a Radar-confirmed real `gold_mine`
+ *      - Heavy penalty (-320cp) for stepping onto a Radar-known `landmine`
+ *      - Penalty (-280cp) for attacking a Radar-known `shield` without `armor_piercing`
+ *        (+120cp bonus when equipped with `armor_piercing`)
+ */
+export function selectBestStockfishCandidate(
+  view: BotVisibleView,
+  sfCandidates: StockfishCandidate[],
+  memory: BotMemory,
+): BotAction | null {
+  if (sfCandidates.length === 0 || view.legalMoves.length === 0) return null;
+
+  let bestCandidate: { move: Move; promotion?: PromotionPiece; adjustedScore: number } | null =
+    null;
+
+  for (const cand of sfCandidates) {
+    // Strict custom-rule legality filter (blocks frozen, mine-stunned, gold_mine, decoyGoldMine)
+    const matchingLegal = view.legalMoves.find(
+      (m) =>
+        m.from === cand.from &&
+        m.to === cand.to &&
+        (!m.promotion || !cand.promotion || m.promotion === cand.promotion),
+    );
+    if (!matchingLegal) continue;
+
+    let adjustedScore = cand.scoreCp;
+
+    // Avoid stepping onto a Radar-known enemy landmine (non-King)
+    if (matchingLegal.piece !== 'k' && memory.knownEnemyLandmines.has(matchingLegal.to)) {
+      adjustedScore -= 320;
+    }
+
+    if (matchingLegal.captured) {
+      if (memory.knownFakeEnemyDecoys.has(matchingLegal.to)) {
+        // Known decoyGoldMine -> heavily penalize raiding it!
+        adjustedScore -= 450;
+      } else if (memory.knownRealEnemyGoldMines.has(matchingLegal.to)) {
+        // Confirmed real gold_mine -> boost safe raid!
+        if (cand.scoreCp > -150) {
+          adjustedScore += 165;
+        }
+      } else if (view.enemyPublicGoldMines.includes(matchingLegal.to)) {
+        if (cand.scoreCp > -120) {
+          adjustedScore += 35;
+        }
+      }
+
+      // Radar-known enemy Shield awareness
+      const hasKnownShield =
+        memory.knownEnemyShields.has(matchingLegal.to) ||
+        (view.radarRevealedEnemyModifiers[matchingLegal.to] ?? []).some(
+          (u) => u.type === 'shield',
+        );
+      const botHasAP = (view.ownModifiers[matchingLegal.from] ?? []).some(
+        (u) => u.type === 'armor_piercing',
+      );
+      if (hasKnownShield) {
+        adjustedScore += botHasAP ? 120 : -280;
+      }
+    }
+
+    if (!bestCandidate || adjustedScore > bestCandidate.adjustedScore) {
+      const promo: PromotionPiece | undefined = matchingLegal.promotion
+        ? (cand.promotion ?? 'q')
+        : undefined;
+      bestCandidate = {
+        move: matchingLegal,
+        ...(promo ? { promotion: promo } : {}),
+        adjustedScore,
+      };
+    }
+  }
+
+  if (!bestCandidate) return null;
+
+  return {
+    type: 'MAKE_MOVE',
+    from: bestCandidate.move.from,
+    to: bestCandidate.move.to,
+    ...(bestCandidate.promotion ? { promotion: bestCandidate.promotion } : {}),
+  };
+}
+
+/** Main synchronous entry point for Easy, Medium, and Hard bot decisions. */
 export function chooseBotAction(
   state: GameState,
   mode: GameMode,
@@ -1430,4 +1537,66 @@ export function chooseBotAction(
     return chooseHardBotAction(visibleView, options);
   }
   return null;
+}
+
+/**
+ * Asynchronous entry point supporting all 4 bot tiers, including hybrid
+ * `BOT: EKSTRA ZOR` (Stockfish MultiPV=5 Web Worker + custom fair-play reranker,
+ * with automatic fallback to `BOT: ZOR` 3-ply Minimax on worker error or 1500ms timeout).
+ */
+export async function chooseBotActionAsync(
+  state: GameState,
+  mode: GameMode,
+  options: BotDecisionOptions = {},
+): Promise<BotAction | null> {
+  if (state.gameOver || !isBotModeActive(mode)) return null;
+  if (state.turn !== 'b') return null;
+
+  if (mode !== 'bot-extra-hard') {
+    return chooseBotAction(state, mode, options);
+  }
+
+  const rng = options.rng ?? Math.random;
+  const alreadyBought = Boolean(options.alreadyBoughtThisTurn);
+  const memory = options.memory ?? createInitialBotMemory();
+  const topMovesProvider = options.topMovesProvider ?? defaultGetTopMoves;
+
+  const view = buildBotVisibleView(state, 'b');
+  syncBotMemoryFromView(memory, view);
+
+  const chess = new Chess(view.fen);
+  const candidates = deduplicatePromotionMoves(view.legalMoves);
+
+  // 1) Run full tactical market intelligence + HEROIC MOVE! rescue first (same as BOT: ZOR)
+  const preMoveAction = chooseHardPreMoveAction(
+    view,
+    chess,
+    candidates,
+    memory,
+    alreadyBought,
+    rng,
+  );
+  if (preMoveAction) return preMoveAction;
+
+  // 2) Query Stockfish Web Worker (MultiPV=5, Skill Level=17, movetime=600ms, timeout=1500ms)
+  try {
+    const sfCandidates = await topMovesProvider(
+      view.fen,
+      STOCKFISH_MOVETIME_MS,
+      STOCKFISH_TIMEOUT_MS,
+    );
+    const hybridChoice = selectBestStockfishCandidate(view, sfCandidates, memory);
+    if (hybridChoice) {
+      return hybridChoice;
+    }
+  } catch {
+    // Graceful fallback below
+  }
+
+  // 3) Safe automatic fallback to BOT: ZOR (3-ply Alpha-Beta Minimax) if Stockfish failed/timed out
+  return chooseHardBotAction(view, {
+    alreadyBoughtThisTurn: true,
+    memory,
+    rng,
+  });
 }

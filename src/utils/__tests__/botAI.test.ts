@@ -7,12 +7,15 @@ import {
 import {
   buildBotVisibleView,
   chooseBotAction,
+  chooseBotActionAsync,
   chooseEasyBotAction,
   chooseHardBotAction,
   chooseMediumBotAction,
   createInitialBotMemory,
   getBotThinkDelayMs,
+  selectBestStockfishCandidate,
 } from '../botAI';
+import { parseStockfishInfoLine, type StockfishCandidate } from '../stockfishEngine';
 
 describe('Bot AI Foundation & BOT: KOLAY (Step 1/4)', () => {
   it('enforces fair-play visibility: strips unrevealed enemy shield, armor_piercing, landmine, and decoyGoldMine', () => {
@@ -396,5 +399,109 @@ describe('BOT: ZOR (3-Ply Alpha-Beta Minimax + PST + Radar Memory — Step 3/4)'
       // Must target an empty square on White's attack lane in Black's half (ranks 5-6)
       expect(['b5', 'd5', 'e6']).toContain(mineAction.square);
     }
+  });
+});
+
+describe('BOT: EKSTRA ZOR (Hybrid Stockfish MultiPV=5 + Fair-Play Reranker — Step 4/4)', () => {
+  it('parses Stockfish MultiPV UCI info lines (centipawn, mate, and promotions)', () => {
+    const cpLine =
+      'info depth 14 seldepth 19 multipv 2 score cp 68 nodes 12345 pv g8f6 d2d4 d7d5';
+    const cpParsed = parseStockfishInfoLine(cpLine);
+    expect(cpParsed).toEqual({
+      uci: 'g8f6',
+      from: 'g8',
+      to: 'f6',
+      scoreCp: 68,
+      depth: 14,
+      multipv: 2,
+    });
+
+    const mateLine = 'info depth 10 multipv 1 score mate 2 pv e2e1 c1e1 e8e1';
+    const mateParsed = parseStockfishInfoLine(mateLine);
+    expect(mateParsed?.mateIn).toBe(2);
+    expect(mateParsed?.scoreCp).toBe(99800);
+    expect(mateParsed?.from).toBe('e2');
+    expect(mateParsed?.to).toBe('e1');
+
+    const promoLine = 'info depth 11 multipv 1 score cp 850 pv a2a1q';
+    const promoParsed = parseStockfishInfoLine(promoLine);
+    expect(promoParsed?.promotion).toBe('q');
+  });
+
+  it('filters frozen/illegal Stockfish candidates and avoids Radar-known decoyGoldMine while boosting confirmed real gold_mine raids', () => {
+    // Black Knight on f6 is FROZEN! Black Queen on d5 can raid fake decoy on d4 OR real mine on f3 OR play safe d5->e6.
+    let state = createInitialGameState({
+      fen: '4k3/7p/5n2/3q4/3P4/5P2/8/4K3 w - - 0 1',
+      startingScores: { w: 5, b: 2 },
+    });
+    state = purchaseUpgrade(state, 'd4', 'decoyGoldMine');
+    state = purchaseUpgrade(state, 'f3', 'gold_mine');
+    state = purchaseUpgrade(state, 'f6', 'freeze'); // freezes Black Knight f6!
+    state = applyMove(state, 'e1', 'd1');
+    // Black scans both d4 (FAKE decoy!) and f3 (REAL gold_mine!) with Radar
+    state = purchaseUpgrade(state, 'd4', 'radar');
+    state = purchaseUpgrade(state, 'f3', 'radar');
+
+    const view = buildBotVisibleView(state, 'b');
+    const memory = createInitialBotMemory();
+
+    // Sync via chooseBotActionAsync with mocked MultiPV=5 candidates:
+    // #1: f6->e4 (+300cp) -> MUST BE REJECTED because f6 is frozen!
+    // #2: d5->d4 (+120cp) -> MUST BE PENALIZED (-450cp) because Radar exposed d4 as decoyGoldMine!
+    // #3: d5->f3 (+40cp)  -> BOOSTED (+165cp) because Radar confirmed f3 is a REAL gold_mine!
+    // #4: d5->e6 (+90cp)  -> solid normal move (+90cp < 40+165 = 205cp)
+    const mockTopMoves: StockfishCandidate[] = [
+      { uci: 'f6e4', from: 'f6', to: 'e4', scoreCp: 300, depth: 12, multipv: 1 },
+      { uci: 'd5d4', from: 'd5', to: 'd4', scoreCp: 120, depth: 12, multipv: 2 },
+      { uci: 'd5e6', from: 'd5', to: 'e6', scoreCp: 90, depth: 12, multipv: 3 },
+      { uci: 'd5f3', from: 'd5', to: 'f3', scoreCp: 40, depth: 12, multipv: 4 },
+    ];
+
+    // Manually sync memory from view
+    memory.scannedEnemySquares.add('d4');
+    memory.scannedEnemySquares.add('f3');
+    memory.knownFakeEnemyDecoys.add('d4');
+    memory.knownRealEnemyGoldMines.add('f3');
+
+    const chosen = selectBestStockfishCandidate(view, mockTopMoves, memory);
+    expect(chosen).toEqual({
+      type: 'MAKE_MOVE',
+      from: 'd5',
+      to: 'f3',
+    });
+  });
+
+  it('safely falls back to BOT: ZOR (3-ply Minimax) when Stockfish worker returns empty or throws', async () => {
+    // Forced 2-move checkmate position (Re2->e1+ then Rxe1#)
+    const mateIn2State = createInitialGameState({
+      fen: '4r1k1/5ppp/8/8/8/8/4rPPP/2R3K1 b - - 0 1',
+      startingScores: { w: 0, b: 0 },
+    });
+
+    // Case 1: Worker times out / unavailable -> returns []
+    const fallbackEmpty = await chooseBotActionAsync(mateIn2State, 'bot-extra-hard', {
+      alreadyBoughtThisTurn: true,
+      topMovesProvider: async () => [],
+      rng: () => 0.5,
+    });
+    expect(fallbackEmpty).toEqual({
+      type: 'MAKE_MOVE',
+      from: 'e2',
+      to: 'e1',
+    });
+
+    // Case 2: Worker throws error -> still cleanly falls back to BOT: ZOR!
+    const fallbackError = await chooseBotActionAsync(mateIn2State, 'bot-extra-hard', {
+      alreadyBoughtThisTurn: true,
+      topMovesProvider: async () => {
+        throw new Error('Worker blocked');
+      },
+      rng: () => 0.5,
+    });
+    expect(fallbackError).toEqual({
+      type: 'MAKE_MOVE',
+      from: 'e2',
+      to: 'e1',
+    });
   });
 });

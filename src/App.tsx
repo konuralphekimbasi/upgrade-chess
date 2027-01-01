@@ -28,12 +28,14 @@ import {
 } from './logic/upgradeEngine';
 import { soundEngine } from './utils/soundEngine';
 import {
-  chooseBotAction,
+  chooseBotActionAsync,
   createInitialBotMemory,
   getBotThinkDelayMs,
   isBotModeActive,
+  type BotAction,
   type BotMemory,
 } from './utils/botAI';
+import { stockfishEngine } from './utils/stockfishEngine';
 import {
   COLOR_NAMES_TR,
   GAME_MODE_OPTIONS,
@@ -198,6 +200,7 @@ export function App() {
   const freezeTimersRef = useRef<Record<string, number>>({});
   const freezeSeqRef = useRef(0);
   const botTimerRef = useRef<number | null>(null);
+  const botRequestSeqRef = useRef(0);
   const botBoughtThisTurnRef = useRef(false);
   const botMemoryRef = useRef<BotMemory>(createInitialBotMemory());
   const lastMoveWasSniperRef = useRef<{ blocked: boolean; pierced: boolean } | null>(null);
@@ -767,16 +770,19 @@ export function App() {
   }, []);
 
   const clearBotTimer = useCallback(() => {
+    botRequestSeqRef.current += 1;
     if (botTimerRef.current !== null) {
       window.clearTimeout(botTimerRef.current);
       botTimerRef.current = null;
     }
+    stockfishEngine.cancelSearch();
   }, []);
 
   const resetForMode = useCallback(
     (targetMode: GameMode) => {
       soundEngine.unlock();
       clearBotTimer();
+      stockfishEngine.resetGame();
       botBoughtThisTurnRef.current = false;
       botMemoryRef.current = createInitialBotMemory();
       clearSniperTimers();
@@ -1582,9 +1588,9 @@ export function App() {
   }, [affordableUpgrades.length, isBotControllingTurn]);
 
   // =========================================================================
-  // BOT AI TURN SCHEDULER (Active for implemented bot difficulties, e.g. bot-easy)
-  // Uses strictly fair-play visible state, natural 650–1150ms thinking delay,
-  // and routes every bot move & purchase through the full animation/SFX pipeline.
+  // BOT AI TURN SCHEDULER (All 4 tiers: Easy, Medium, Hard, Extra-Hard Hybrid Stockfish)
+  // Uses strictly fair-play visible state, natural 650–1150ms delay, worker cancellation
+  // on reset/mode switch, and routes every bot move & purchase through full animations/SFX.
   // =========================================================================
   useEffect(() => {
     if (state.turn !== 'b') {
@@ -1596,15 +1602,11 @@ export function App() {
     }
 
     clearBotTimer();
+    const myReqSeq = botRequestSeqRef.current;
     const delayMs = getBotThinkDelayMs(gameMode);
 
-    botTimerRef.current = window.setTimeout(() => {
-      botTimerRef.current = null;
-      const action = chooseBotAction(state, gameMode, {
-        alreadyBoughtThisTurn: botBoughtThisTurnRef.current,
-        memory: botMemoryRef.current,
-      });
-      if (!action) return;
+    const executeBotAction = (action: BotAction | null) => {
+      if (botRequestSeqRef.current !== myReqSeq || !action) return;
 
       if (action.type === 'CONCEDE_CHECKMATE_DANGER') {
         botBoughtThisTurnRef.current = false;
@@ -1668,7 +1670,36 @@ export function App() {
         from: action.from,
         to: action.to,
       });
-    }, delayMs);
+    };
+
+    if (gameMode === 'bot-extra-hard') {
+      // Run Stockfish MultiPV=5 search in parallel with the 650–1150ms minimum natural delay!
+      const waitDelay = new Promise<void>((resolve) => {
+        botTimerRef.current = window.setTimeout(() => {
+          botTimerRef.current = null;
+          resolve();
+        }, delayMs);
+      });
+
+      const decisionPromise = chooseBotActionAsync(state, gameMode, {
+        alreadyBoughtThisTurn: botBoughtThisTurnRef.current,
+        memory: botMemoryRef.current,
+      });
+
+      void Promise.all([waitDelay, decisionPromise]).then(([, action]) => {
+        executeBotAction(action);
+      });
+    } else {
+      botTimerRef.current = window.setTimeout(() => {
+        botTimerRef.current = null;
+        void chooseBotActionAsync(state, gameMode, {
+          alreadyBoughtThisTurn: botBoughtThisTurnRef.current,
+          memory: botMemoryRef.current,
+        }).then((action) => {
+          executeBotAction(action);
+        });
+      }, delayMs);
+    }
 
     return clearBotTimer;
   }, [
