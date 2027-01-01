@@ -576,6 +576,92 @@ export function playCheckmate(): void {
   });
 }
 
+/** Short, punchy, funny 8-bit cartoon footstep ("tık-tık") for King castling walk. */
+export function playKingStep(): void {
+  if (muted) return;
+  const ctx = getAudioContext();
+  if (!ctx) return;
+
+  // Low funny footstep thump
+  playOsc(ctx, {
+    type: 'triangle',
+    startFreq: 250,
+    endFreq: 105,
+    duration: 0.075,
+    delay: 0,
+    volume: 0.1,
+  });
+  // Crisp cartoon heel-toe "tık"
+  playOsc(ctx, {
+    type: 'square',
+    startFreq: 540,
+    endFreq: 290,
+    duration: 0.042,
+    delay: 0.02,
+    volume: 0.045,
+    rampMode: 'step',
+  });
+}
+
+/**
+ * Retro 8-bit wheeled Rook rolling sound:
+ * - Mechanical wheel deploy + rising/hum rolling motor buzz (~380ms)
+ * - Crisp mechanical "klik!" brake stop at the end
+ */
+export function playRookRoll(): void {
+  if (muted) return;
+  const ctx = getAudioContext();
+  if (!ctx) return;
+
+  // Rising/rolling wheel motor whir (triangle + quiet square)
+  playOsc(ctx, {
+    type: 'triangle',
+    startFreq: 135,
+    endFreq: 260,
+    duration: 0.36,
+    delay: 0,
+    volume: 0.085,
+    rampMode: 'linear',
+  });
+  playOsc(ctx, {
+    type: 'square',
+    startFreq: 110,
+    endFreq: 195,
+    duration: 0.34,
+    delay: 0.02,
+    volume: 0.032,
+    rampMode: 'linear',
+  });
+  // Friction rumble while rolling across the squares
+  playNoiseBurst(ctx, {
+    duration: 0.36,
+    delay: 0.01,
+    volume: 0.06,
+    filterType: 'bandpass',
+    filterFreq: 700,
+    filterEndFreq: 1200,
+  });
+
+  // Crisp mechanical brake "klik!" when Rook stops at target square
+  playOsc(ctx, {
+    type: 'square',
+    startFreq: 980,
+    endFreq: 420,
+    duration: 0.055,
+    delay: 0.37,
+    volume: 0.075,
+    rampMode: 'step',
+  });
+  playOsc(ctx, {
+    type: 'triangle',
+    startFreq: 310,
+    endFreq: 140,
+    duration: 0.065,
+    delay: 0.38,
+    volume: 0.08,
+  });
+}
+
 export function playGameOver(): void {
   if (muted) return;
   const ctx = getAudioContext();
@@ -844,6 +930,8 @@ export const soundEngine = {
   playCheck,
   playBishopLaser,
   playCheckmate,
+  playKingStep,
+  playRookRoll,
   playReject,
   playGameOver,
 };

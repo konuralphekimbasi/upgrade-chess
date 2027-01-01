@@ -10,12 +10,14 @@ import {
   PixelPieceSvg,
   PixelShieldIcon,
   PixelSwordIcon,
+  PixelWheelSvg,
 } from './PixelPieces';
 import {
   GOLD_MINE_MAX_COINS,
   UPGRADE_CATALOG,
   type BoardEffect,
   type BoardTheme,
+  type CastlingAnimationState,
   type CheckAlert,
   type ForkAlert,
   type GameState,
@@ -37,6 +39,7 @@ interface ChessBoardProps {
   eligibleTargetSquares: Square[];
   activeEffects: BoardEffect[];
   sniperSequence: SniperAnimationState | null;
+  castlingSequence: CastlingAnimationState | null;
   activeForkTaunt: ForkAlert | null;
   activeCheckFx: CheckAlert | null;
   showCheckmateSequence: boolean;
@@ -125,12 +128,19 @@ const CHECKMATE_PARTICLES: ReadonlyArray<{
   { mx: '6px', my: '-52px', color: 'bg-[#ef4444]', size: 'w-2 h-2' },
 ];
 
-/** Returns exact square center in 800x800 SVG overlay space. */
-function getSquareCenter(square: Square, flipped: boolean): { x: number; y: number } {
+/** Returns grid column & row (0..7) for a square, respecting board flip. */
+function getSquareGridPos(square: Square, flipped: boolean): { col: number; row: number } {
   const fileIdx = FILES.indexOf(square[0] as (typeof FILES)[number]);
   const rankIdx = RANKS.indexOf(square[1] as (typeof RANKS)[number]);
-  const col = flipped ? 7 - fileIdx : fileIdx;
-  const row = flipped ? 7 - rankIdx : rankIdx;
+  return {
+    col: flipped ? 7 - fileIdx : fileIdx,
+    row: flipped ? 7 - rankIdx : rankIdx,
+  };
+}
+
+/** Returns exact square center in 800x800 SVG overlay space. */
+function getSquareCenter(square: Square, flipped: boolean): { x: number; y: number } {
+  const { col, row } = getSquareGridPos(square, flipped);
   return { x: col * 100 + 50, y: row * 100 + 50 };
 }
 
@@ -142,6 +152,7 @@ export const ChessBoard: React.FC<ChessBoardProps> = ({
   eligibleTargetSquares,
   activeEffects,
   sniperSequence,
+  castlingSequence,
   activeForkTaunt,
   activeCheckFx,
   showCheckmateSequence,
@@ -222,6 +233,34 @@ export const ChessBoard: React.FC<ChessBoardProps> = ({
     };
   }, [sniperSequence, flipped]);
 
+  // Compute Castling 2-stage overlay coordinates (King walk + Wheeled Rook roll)
+  const castlingOverlay = useMemo(() => {
+    if (!castlingSequence) return null;
+    const kFrom = getSquareGridPos(castlingSequence.kingFrom, flipped);
+    const kMid = getSquareGridPos(castlingSequence.kingMid, flipped);
+    const kTo = getSquareGridPos(castlingSequence.kingTo, flipped);
+    const rFrom = getSquareGridPos(castlingSequence.rookFrom, flipped);
+    const rTo = getSquareGridPos(castlingSequence.rookTo, flipped);
+
+    const kingStep1Dx = `${(kMid.col - kFrom.col) * 100}%`;
+    const kingStep2Dx = `${(kTo.col - kMid.col) * 100}%`;
+    const rookRollDx = `${(rTo.col - rFrom.col) * 100}%`;
+    // Dust trails BEHIND the rolling Rook (opposite sign of movement)
+    const dustDirSign = rTo.col > rFrom.col ? -1 : 1;
+
+    return {
+      kFrom,
+      kMid,
+      kTo,
+      rFrom,
+      rTo,
+      kingStep1Dx,
+      kingStep2Dx,
+      rookRollDx,
+      dustDirSign,
+    };
+  }, [castlingSequence, flipped]);
+
   const displayRanks = flipped ? [...RANKS].reverse() : RANKS;
   const displayFiles = flipped ? [...FILES].reverse() : FILES;
   const palette = THEME_CLASSES[theme];
@@ -230,6 +269,7 @@ export const ChessBoard: React.FC<ChessBoardProps> = ({
     <div
       className="relative w-full max-w-[660px] mx-auto select-none"
       data-sniper-phase={sniperSequence?.phase ?? 'idle'}
+      data-castling-phase={castlingSequence?.phase ?? 'idle'}
     >
       {/* Arcade Cabinet Outer Bezel with Screen Shake (Mega-shake on Checkmate!) */}
       <div
@@ -346,6 +386,9 @@ export const ChessBoard: React.FC<ChessBoardProps> = ({
                 const isCheckmatedKing =
                   state.gameOver?.reason === 'checkmate' &&
                   state.gameOver.checkmatedKingSquare === sq;
+                const isHiddenForCastling =
+                  castlingSequence !== null &&
+                  (castlingSequence.kingFrom === sq || castlingSequence.rookFrom === sq);
                 const frozenEntry = piece ? frozenSquares[sq] : undefined;
 
                 return (
@@ -433,7 +476,7 @@ export const ChessBoard: React.FC<ChessBoardProps> = ({
                     )}
 
                     {/* 16x16 Pixel Art Piece OR Transformed Gold Mine Sprite (+ Ice Statue / Fallen King Overlays) */}
-                    {piece && (
+                    {piece && !isHiddenForCastling && (
                       <div
                         key={frozenEntry ? `piece-frozen-${frozenEntry.seq}` : 'piece-normal'}
                         data-checkmated-king={isCheckmatedKing ? 'true' : undefined}
@@ -831,6 +874,158 @@ export const ChessBoard: React.FC<ChessBoardProps> = ({
                   {activeForkTaunt.targets.length} TAŞ ÇATALDA!
                 </span>
               </div>
+            </div>
+          )}
+
+          {/* ==============================================================
+              RETRO 2-STAGE CASTLING OVERLAY (Walking King + Wheeled Rook)
+              Separate pointer-events-none layer so piece colors stay pure
+              ============================================================== */}
+          {castlingSequence && castlingOverlay && (
+            <div
+              data-testid="castling-overlay"
+              aria-hidden="true"
+              className="absolute inset-0 z-35 pointer-events-none overflow-visible"
+            >
+              {/* Animated Walking King (Step 1 -> Step 2 -> Resting on kingTo) */}
+              {(() => {
+                const { phase, color } = castlingSequence;
+                const anchor =
+                  phase === 'king_step_1'
+                    ? castlingOverlay.kFrom
+                    : phase === 'king_step_2'
+                      ? castlingOverlay.kMid
+                      : castlingOverlay.kTo;
+                const kdx =
+                  phase === 'king_step_1'
+                    ? castlingOverlay.kingStep1Dx
+                    : phase === 'king_step_2'
+                      ? castlingOverlay.kingStep2Dx
+                      : '0%';
+
+                return (
+                  <div
+                    key={`castle-king-${castlingSequence.id}-${phase === 'king_step_1' || phase === 'king_step_2' ? phase : 'done'}`}
+                    data-testid="castling-king"
+                    style={
+                      {
+                        left: `${anchor.col * 12.5}%`,
+                        top: `${anchor.row * 12.5}%`,
+                        width: '12.5%',
+                        height: '12.5%',
+                        '--kdx': kdx,
+                      } as React.CSSProperties
+                    }
+                    className={`absolute flex items-center justify-center z-10 ${
+                      phase === 'king_step_1' || phase === 'king_step_2'
+                        ? 'animate-king-step'
+                        : ''
+                    }`}
+                  >
+                    <div className="w-[82%] h-[82%]">
+                      <PixelPieceSvg type="k" color={color} />
+                    </div>
+                  </div>
+                );
+              })()}
+
+              {/* Animated Wheeled Rook (Waiting -> Wheels Pop Out -> Roll + Dust -> Retract) */}
+              {(() => {
+                const { phase, color } = castlingSequence;
+                const anchor =
+                  phase === 'rook_retract' ? castlingOverlay.rTo : castlingOverlay.rFrom;
+                const showWheels =
+                  phase === 'rook_wheels' || phase === 'rook_roll' || phase === 'rook_retract';
+                const isRolling = phase === 'rook_roll';
+                const isLifted = phase === 'rook_wheels' || phase === 'rook_roll';
+                const dustSign = castlingOverlay.dustDirSign;
+
+                return (
+                  <div
+                    key={`castle-rook-${castlingSequence.id}-${phase === 'rook_roll' ? 'roll' : phase === 'rook_retract' ? 'retract' : 'wait'}`}
+                    data-testid="castling-rook"
+                    style={
+                      {
+                        left: `${anchor.col * 12.5}%`,
+                        top: `${anchor.row * 12.5}%`,
+                        width: '12.5%',
+                        height: '12.5%',
+                        '--rdx': castlingOverlay.rookRollDx,
+                      } as React.CSSProperties
+                    }
+                    className={`absolute flex items-center justify-center z-20 ${
+                      isRolling ? 'animate-rook-glide' : ''
+                    }`}
+                  >
+                    <div className="relative w-[82%] h-[82%] flex items-center justify-center">
+                      {/* Rook lifts slightly onto its deployed wheels */}
+                      <div
+                        className={`w-full h-full transition-transform duration-100 ${
+                          isLifted ? '-translate-y-[4px]' : 'translate-y-0'
+                        }`}
+                      >
+                        <PixelPieceSvg type="r" color={color} />
+                      </div>
+
+                      {/* 2 Spinning Pixel Wheels + Metal Axle Undercarriage */}
+                      {showWheels && (
+                        <div
+                          data-testid="rook-wheels"
+                          className={`absolute -bottom-1 left-[12%] right-[12%] flex items-center justify-between ${
+                            phase === 'rook_wheels'
+                              ? 'animate-wheels-deploy'
+                              : phase === 'rook_retract'
+                                ? 'animate-wheels-retract'
+                                : ''
+                          }`}
+                        >
+                          {/* Connecting horizontal steel axle bar */}
+                          <span className="absolute left-2 right-2 top-1/2 -translate-y-1/2 h-[3px] bg-[#94a3b8] border-y border-[#06040d]" />
+                          <span
+                            className={`relative z-10 w-3.5 h-3.5 sm:w-4 sm:h-4 ${
+                              isRolling ? 'animate-wheel-spin' : ''
+                            }`}
+                          >
+                            <PixelWheelSvg className="w-full h-full" />
+                          </span>
+                          <span
+                            className={`relative z-10 w-3.5 h-3.5 sm:w-4 sm:h-4 ${
+                              isRolling ? 'animate-wheel-spin' : ''
+                            }`}
+                          >
+                            <PixelWheelSvg className="w-full h-full" />
+                          </span>
+                        </div>
+                      )}
+
+                      {/* Rolling Pixel Dust Puffs trailing behind the wheels */}
+                      {isRolling && (
+                        <div
+                          data-testid="rook-dust"
+                          className={`absolute bottom-0 flex items-center gap-1 ${
+                            dustSign < 0 ? '-left-3' : '-right-3'
+                          }`}
+                        >
+                          {[0, 1, 2, 3].map((dIdx) => (
+                            <span
+                              key={dIdx}
+                              style={
+                                {
+                                  '--dust-x': `${dustSign * (14 + dIdx * 8)}px`,
+                                  animationDelay: `${dIdx * 65}ms`,
+                                } as React.CSSProperties
+                              }
+                              className={`w-1.5 h-1.5 sm:w-2 sm:h-2 border border-[#06040d] animate-rook-dust ${
+                                dIdx % 2 === 0 ? 'bg-[#e2e8f0]' : 'bg-[#fef08a]'
+                              }`}
+                            />
+                          ))}
+                        </div>
+                      )}
+                    </div>
+                  </div>
+                );
+              })()}
             </div>
           )}
 

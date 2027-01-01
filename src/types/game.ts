@@ -210,6 +210,25 @@ export interface SniperAnimationState {
   willPierce: boolean;
 }
 
+export type CastlingPhase =
+  | 'king_step_1'
+  | 'king_step_2'
+  | 'rook_wheels'
+  | 'rook_roll'
+  | 'rook_retract';
+
+export interface CastlingAnimationState {
+  id: string;
+  color: Color;
+  side: 'k' | 'q';
+  kingFrom: Square;
+  kingMid: Square;
+  kingTo: Square;
+  rookFrom: Square;
+  rookTo: Square;
+  phase: CastlingPhase;
+}
+
 export type GameOverReason =
   | 'checkmate'
   | 'stalemate'

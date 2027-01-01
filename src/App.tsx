@@ -32,6 +32,7 @@ import {
   UPGRADE_LIST,
   type BoardEffect,
   type BoardTheme,
+  type CastlingAnimationState,
   type CheckAlert,
   type Color,
   type ForkAlert,
@@ -50,6 +51,12 @@ const SNIPER_AIM_MS = 210;
 const SNIPER_TOTAL_MS = 450;
 const FREEZE_DURATION_MS = 2400;
 
+const CASTLE_KING_STEP2_MS = 270;
+const CASTLE_ROOK_WHEELS_MS = 550;
+const CASTLE_ROOK_ROLL_MS = 730;
+const CASTLE_ROOK_RETRACT_MS = 1130;
+const CASTLE_TOTAL_MS = 1270;
+
 export function App() {
   const [state, dispatch] = useReducer(gameReducer, undefined, () =>
     createInitialGameState(),
@@ -59,6 +66,7 @@ export function App() {
   const [targetingUpgrade, setTargetingUpgrade] = useState<UpgradeType | null>(null);
   const [pendingPromotion, setPendingPromotion] = useState<PendingPromotion | null>(null);
   const [sniperSequence, setSniperSequence] = useState<SniperAnimationState | null>(null);
+  const [castlingSequence, setCastlingSequence] = useState<CastlingAnimationState | null>(null);
   const [flipped, setFlipped] = useState(false);
   const [theme, setTheme] = useState<BoardTheme>('emerald');
   const [soundEnabled, setSoundEnabled] = useState(true);
@@ -78,12 +86,13 @@ export function App() {
   const [inlineAlert, setInlineAlert] = useState<ToastNotification | null>(null);
   const [activeEffects, setActiveEffects] = useState<BoardEffect[]>([]);
 
-  const isAnimating = sniperSequence !== null;
+  const isAnimating = sniperSequence !== null || castlingSequence !== null;
   const lastLogIdRef = useRef<string | null>(state.logs[0]?.id ?? null);
   const lastCheckAlertIdRef = useRef<string | null>(null);
   const prevTurnRef = useRef(state.turn);
   const prevScoresRef = useRef(state.scores);
   const sniperTimersRef = useRef<number[]>([]);
+  const castlingTimersRef = useRef<number[]>([]);
   const forkTauntTimerRef = useRef<number | null>(null);
   const checkFxTimerRef = useRef<number | null>(null);
   const checkmateModalTimerRef = useRef<number | null>(null);
@@ -92,12 +101,20 @@ export function App() {
   const freezeTimersRef = useRef<Record<string, number>>({});
   const freezeSeqRef = useRef(0);
   const lastMoveWasSniperRef = useRef<{ blocked: boolean; pierced: boolean } | null>(null);
+  const lastMoveWasCastlingRef = useRef(false);
 
   const clearSniperTimers = useCallback(() => {
     for (const id of sniperTimersRef.current) {
       window.clearTimeout(id);
     }
     sniperTimersRef.current = [];
+  }, []);
+
+  const clearCastlingTimers = useCallback(() => {
+    for (const id of castlingTimersRef.current) {
+      window.clearTimeout(id);
+    }
+    castlingTimersRef.current = [];
   }, []);
 
   const clearAllFreezeTimers = useCallback(() => {
@@ -162,6 +179,7 @@ export function App() {
   useEffect(() => {
     return () => {
       clearSniperTimers();
+      clearCastlingTimers();
       clearAllFreezeTimers();
       if (forkTauntTimerRef.current !== null) {
         window.clearTimeout(forkTauntTimerRef.current);
@@ -179,7 +197,7 @@ export function App() {
         if (timerId !== undefined) window.clearTimeout(timerId);
       }
     };
-  }, [clearSniperTimers, clearAllFreezeTimers]);
+  }, [clearSniperTimers, clearCastlingTimers, clearAllFreezeTimers]);
 
   // Trigger non-blocking CHECK!!! banner + optional Bishop neon laser (1.15s)
   useEffect(() => {
@@ -331,6 +349,8 @@ export function App() {
 
     const sniperMeta = lastMoveWasSniperRef.current;
     lastMoveWasSniperRef.current = null;
+    const wasCastling = lastMoveWasCastlingRef.current;
+    lastMoveWasCastlingRef.current = false;
 
     if (state.gameOver) {
       if (state.gameOver.reason === 'checkmate') {
@@ -394,7 +414,7 @@ export function App() {
       soundEngine.playMineComplete();
     } else if (kinds.has('gold_mine_payout')) {
       soundEngine.playCoin();
-    } else if (!state.checkAlert) {
+    } else if (!state.checkAlert && !wasCastling) {
       soundEngine.playMove();
     }
 
@@ -506,12 +526,15 @@ export function App() {
   const handleResetGame = useCallback(() => {
     soundEngine.unlock();
     clearSniperTimers();
+    clearCastlingTimers();
     clearAllFreezeTimers();
     setSniperSequence(null);
+    setCastlingSequence(null);
     setFrozenSquares({});
     setCoinGainByColor({});
     setInlineAlert(null);
     lastMoveWasSniperRef.current = null;
+    lastMoveWasCastlingRef.current = false;
     dispatch({ type: 'RESET_GAME' });
     setSelectedSquare(null);
     setTargetingUpgrade(null);
@@ -546,7 +569,7 @@ export function App() {
     }
     coinGainTimersRef.current = {};
     setShakeKey(0);
-  }, [clearSniperTimers, clearAllFreezeTimers]);
+  }, [clearSniperTimers, clearCastlingTimers, clearAllFreezeTimers]);
 
   const handleRejectedMarketClick = useCallback(() => {
     soundEngine.unlock();
@@ -625,6 +648,64 @@ export function App() {
     [clearSniperTimers, state.pieceModifiers],
   );
 
+  /** Triggers the 1.27s 2-stage Castling animation (Walking King + Wheeled Rook). */
+  const triggerCastlingAnimation = useCallback(
+    (color: Color, side: 'k' | 'q') => {
+      clearCastlingTimers();
+
+      const rank = color === 'w' ? '1' : '8';
+      const kingFrom = `e${rank}` as Square;
+      const kingMid = (side === 'k' ? `f${rank}` : `d${rank}`) as Square;
+      const kingTo = (side === 'k' ? `g${rank}` : `c${rank}`) as Square;
+      const rookFrom = (side === 'k' ? `h${rank}` : `a${rank}`) as Square;
+      const rookTo = (side === 'k' ? `f${rank}` : `d${rank}`) as Square;
+
+      clearFreezeForSquares(kingFrom, rookFrom, kingTo, rookTo);
+      setSelectedSquare(null);
+      setTargetingUpgrade(null);
+
+      setCastlingSequence({
+        id: `castle_${Date.now()}`,
+        color,
+        side,
+        kingFrom,
+        kingMid,
+        kingTo,
+        rookFrom,
+        rookTo,
+        phase: 'king_step_1',
+      });
+      soundEngine.playKingStep();
+
+      const tStep2 = window.setTimeout(() => {
+        setCastlingSequence((prev) => (prev ? { ...prev, phase: 'king_step_2' } : null));
+        soundEngine.playKingStep();
+      }, CASTLE_KING_STEP2_MS);
+
+      const tWheels = window.setTimeout(() => {
+        setCastlingSequence((prev) => (prev ? { ...prev, phase: 'rook_wheels' } : null));
+      }, CASTLE_ROOK_WHEELS_MS);
+
+      const tRoll = window.setTimeout(() => {
+        setCastlingSequence((prev) => (prev ? { ...prev, phase: 'rook_roll' } : null));
+        soundEngine.playRookRoll();
+      }, CASTLE_ROOK_ROLL_MS);
+
+      const tRetract = window.setTimeout(() => {
+        setCastlingSequence((prev) => (prev ? { ...prev, phase: 'rook_retract' } : null));
+      }, CASTLE_ROOK_RETRACT_MS);
+
+      const tCommit = window.setTimeout(() => {
+        lastMoveWasCastlingRef.current = true;
+        setCastlingSequence(null);
+        dispatch({ type: 'MAKE_MOVE', from: kingFrom, to: kingTo });
+      }, CASTLE_TOTAL_MS);
+
+      castlingTimersRef.current = [tStep2, tWheels, tRoll, tRetract, tCommit];
+    },
+    [clearCastlingTimers, clearFreezeForSquares],
+  );
+
   const handleSquareClick = useCallback(
     (square: Square) => {
       soundEngine.unlock();
@@ -675,6 +756,11 @@ export function App() {
             return;
           }
 
+          if (matchingMove.flags.includes('k') || matchingMove.flags.includes('q')) {
+            triggerCastlingAnimation(state.turn, matchingMove.flags.includes('k') ? 'k' : 'q');
+            return;
+          }
+
           if (matchingMove.piece === 'b' && Boolean(matchingMove.captured)) {
             triggerBishopSniperAttack(selectedSquare, square);
             return;
@@ -713,6 +799,7 @@ export function App() {
       legalMoves,
       pushLocalAlert,
       triggerBishopSniperAttack,
+      triggerCastlingAnimation,
       triggerFreeze,
       clearFreezeForSquares,
     ],
@@ -892,6 +979,7 @@ export function App() {
               eligibleTargetSquares={eligibleTargetSquares}
               activeEffects={activeEffects}
               sniperSequence={sniperSequence}
+              castlingSequence={castlingSequence}
               activeForkTaunt={activeForkTaunt}
               activeCheckFx={activeCheckFx}
               showCheckmateSequence={showCheckmateSequence}

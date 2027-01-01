@@ -503,6 +503,28 @@ export const PixelForkIcon: React.FC<PixelIconProps> = ({ className = 'w-4 h-4' 
   renderPixelIcon(FORK_SPRITE, FORK_PALETTE, 12, 12, className);
 
 /* ============================================================================
+ * 6x6 RETRO PIXEL-ART WHEEL & AXLE UNDERCARRIAGE (For Wheeled Castling Rook)
+ * ============================================================================ */
+const WHEEL_SPRITE = [
+  '.OOOO.',
+  'OOTTOO',
+  'OTHATO',
+  'OTAHTO',
+  'OOTTOO',
+  '.OOOO.',
+];
+
+const WHEEL_PALETTE: Record<string, string> = {
+  O: '#06040d', // dark rubber outer rim
+  T: '#334155', // dark grey tire
+  A: '#94a3b8', // steel axle hub
+  H: '#f8fafc', // shiny spoke highlight (makes spin super visible!)
+};
+
+export const PixelWheelSvg: React.FC<PixelIconProps> = ({ className = 'w-3 h-3' }) =>
+  renderPixelIcon(WHEEL_SPRITE, WHEEL_PALETTE, 6, 6, className);
+
+/* ============================================================================
  * 16x16 PIXEL-ART GOLD MINE SPRITE (Replaces Pawn when upgraded to Altın Madeni)
  * Features glowing gold ingots, a crossed pixel pickaxe, and team-colored cart/base
  * ============================================================================ */
