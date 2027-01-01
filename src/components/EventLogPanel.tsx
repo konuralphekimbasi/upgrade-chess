@@ -3,6 +3,9 @@ import {
   PixelBoltIcon,
   PixelCoinIcon,
   PixelCrownIcon,
+  PixelFreezeIcon,
+  PixelMineIcon,
+  PixelRadarIcon,
   PixelShieldIcon,
   PixelSwordIcon,
 } from './PixelPieces';
@@ -50,6 +53,21 @@ const KIND_META: Record<
     border: 'border-l-[#f59e0b]',
     bg: 'bg-[#362008] text-[#fef08a]',
     icon: <PixelBoltIcon className="w-3.5 h-3.5" />,
+  },
+  mine: {
+    border: 'border-l-[#f97316]',
+    bg: 'bg-[#431407] text-[#ffedd5]',
+    icon: <PixelMineIcon className="w-3.5 h-3.5" />,
+  },
+  freeze: {
+    border: 'border-l-[#22d3ee]',
+    bg: 'bg-[#083344] text-[#cffafe]',
+    icon: <PixelFreezeIcon className="w-3.5 h-3.5" />,
+  },
+  radar: {
+    border: 'border-l-[#84cc16]',
+    bg: 'bg-[#1a2e05] text-[#ecfccb]',
+    icon: <PixelRadarIcon className="w-3.5 h-3.5" />,
   },
   check: {
     border: 'border-l-[#ef4444]',

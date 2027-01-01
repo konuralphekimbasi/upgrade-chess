@@ -3,6 +3,9 @@ import { X } from 'lucide-react';
 import {
   PixelBoltIcon,
   PixelCoinIcon,
+  PixelFreezeIcon,
+  PixelMineIcon,
+  PixelRadarIcon,
   PixelShieldIcon,
   PixelSwordIcon,
 } from './PixelPieces';
@@ -28,10 +31,13 @@ interface QuickMarketBarProps {
 }
 
 const ICONS: Record<UpgradeType, React.ReactNode> = {
-  shield: <PixelShieldIcon className="w-4 h-4" />,
-  double_step: <PixelBoltIcon className="w-4 h-4" />,
-  armor_piercing: <PixelSwordIcon className="w-4 h-4" />,
-  gold_mine: <PixelCoinIcon className="w-4 h-4" />,
+  shield: <PixelShieldIcon className="w-3.5 h-3.5" />,
+  double_step: <PixelBoltIcon className="w-3.5 h-3.5" />,
+  armor_piercing: <PixelSwordIcon className="w-3.5 h-3.5" />,
+  gold_mine: <PixelCoinIcon className="w-3.5 h-3.5" />,
+  mine: <PixelMineIcon className="w-3.5 h-3.5" />,
+  freeze: <PixelFreezeIcon className="w-3.5 h-3.5" />,
+  radar: <PixelRadarIcon className="w-3.5 h-3.5" />,
 };
 
 const PILL_ACCENT: Record<UpgradeDefinition['accent'], string> = {
@@ -39,6 +45,9 @@ const PILL_ACCENT: Record<UpgradeDefinition['accent'], string> = {
   amber: 'bg-[#eab308] hover:bg-[#facc15] border-[#1c1917] text-[#1c1917]',
   rose: 'bg-[#dc2626] hover:bg-[#ef4444] border-[#1c1917] text-[#fefce8]',
   emerald: 'bg-[#16a34a] hover:bg-[#22c55e] border-[#1c1917] text-[#fefce8]',
+  orange: 'bg-[#ea580c] hover:bg-[#f97316] border-[#1c1917] text-[#fefce8]',
+  cyan: 'bg-[#0891b2] hover:bg-[#06b6d4] border-[#1c1917] text-[#fefce8]',
+  lime: 'bg-[#4d7c0f] hover:bg-[#65a30d] border-[#1c1917] text-[#fefce8]',
 };
 
 /**
@@ -108,14 +117,14 @@ export const QuickMarketBar: React.FC<QuickMarketBarProps> = ({
             <button
               key={def.type}
               type="button"
+              data-testid={`quick-market-${def.type}`}
               onClick={() => onPickUpgrade(def.type)}
-              className={`inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full border-2 font-pixel-body text-xs font-bold arcade-btn cursor-pointer ${PILL_ACCENT[def.accent]}`}
+              className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full border-2 font-pixel-body text-[11px] font-bold arcade-btn cursor-pointer ${PILL_ACCENT[def.accent]}`}
             >
               {ICONS[def.type]}
               <span>{def.name}</span>
               <span className="inline-flex items-center gap-0.5 px-1 py-0.5 rounded-full bg-[#1c1917]/80 text-[#facc15] font-pixel-title text-[7px]">
-                {def.cost}
-                <PixelCoinIcon className="w-2.5 h-2.5" />
+                {def.cost}c
               </span>
             </button>
           ))}

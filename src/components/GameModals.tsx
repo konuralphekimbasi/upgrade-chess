@@ -4,7 +4,10 @@ import {
   PixelBoltIcon,
   PixelCoinIcon,
   PixelCrownIcon,
+  PixelFreezeIcon,
+  PixelMineIcon,
   PixelPieceSvg,
+  PixelRadarIcon,
   PixelShieldIcon,
   PixelSwordIcon,
 } from './PixelPieces';
@@ -269,6 +272,9 @@ export const RulesModal: React.FC<RulesModalProps> = ({ onClose }) => {
                   {u.type === 'double_step' && <PixelBoltIcon className="w-5 h-5" />}
                   {u.type === 'armor_piercing' && <PixelSwordIcon className="w-5 h-5" />}
                   {u.type === 'gold_mine' && <PixelCoinIcon className="w-5 h-5" />}
+                  {u.type === 'mine' && <PixelMineIcon className="w-5 h-5" />}
+                  {u.type === 'freeze' && <PixelFreezeIcon className="w-5 h-5" />}
+                  {u.type === 'radar' && <PixelRadarIcon className="w-5 h-5" />}
                 </div>
                 <div>
                   <div className="flex flex-wrap items-center gap-2">

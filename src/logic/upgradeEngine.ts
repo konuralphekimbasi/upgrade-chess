@@ -13,13 +13,16 @@ import {
   type Color,
   type CreateGameOptions,
   type ForkAlert,
+  type FrozenTrapEntry,
   type GameEventLog,
   type GameOverState,
   type GameState,
   type HeroicMoveAlert,
+  type LandmineEntry,
   type PieceModifiersMap,
   type PieceUpgrade,
   type PromotionPiece,
+  type RadarRevealState,
   type ToastNotification,
   type UpgradeType,
 } from '../types/game';
@@ -47,6 +50,136 @@ export function hasModifier(
   type: UpgradeType,
 ): boolean {
   return (modifiers[square] ?? []).some((u) => u.type === type);
+}
+
+function cloneLandmines(
+  landmines: Record<string, LandmineEntry>,
+): Record<string, LandmineEntry> {
+  const copy: Record<string, LandmineEntry> = {};
+  for (const [sq, entry] of Object.entries(landmines)) {
+    if (entry) copy[sq] = { ...entry };
+  }
+  return copy;
+}
+
+function cloneFrozenByTrap(
+  frozen: Record<string, FrozenTrapEntry>,
+): Record<string, FrozenTrapEntry> {
+  const copy: Record<string, FrozenTrapEntry> = {};
+  for (const [sq, entry] of Object.entries(frozen)) {
+    if (entry) copy[sq] = { ...entry };
+  }
+  return copy;
+}
+
+function cloneRadarReveals(
+  reveals: Record<Color, RadarRevealState>,
+): Record<Color, RadarRevealState> {
+  return {
+    w: { squares: [...reveals.w.squares], mines: [...reveals.w.mines] },
+    b: { squares: [...reveals.b.squares], mines: [...reveals.b.mines] },
+  };
+}
+
+export function isOwnHalfSquare(color: Color, square: Square): boolean {
+  const rankNum = Number(square[1]);
+  return color === 'w' ? rankNum >= 1 && rankNum <= 4 : rankNum >= 5 && rankNum <= 8;
+}
+
+function getAdjacentSquares(square: Square): Square[] {
+  const fIdx = FILE_CHARS.indexOf(square[0]);
+  const rNum = Number(square[1]);
+  const result: Square[] = [];
+  for (let df = -1; df <= 1; df++) {
+    for (let dr = -1; dr <= 1; dr++) {
+      if (df === 0 && dr === 0) continue;
+      const nf = fIdx + df;
+      const nr = rNum + dr;
+      if (nf >= 0 && nf <= 7 && nr >= 1 && nr <= 8) {
+        result.push(`${FILE_CHARS[nf]}${nr}` as Square);
+      }
+    }
+  }
+  return result;
+}
+
+/**
+ * Checks whether a frozen/stunned piece on `square` is blocked from moving.
+ * Never deadlocks the game: if the active player has NO other legal moves
+ * (e.g. in check and only the frozen piece can save the King), movement is allowed.
+ */
+export function isFrozenMoveBlocked(state: GameState, square: Square): boolean {
+  const entry = state.frozenByTrap[square];
+  if (!entry || entry.owner !== state.turn) return false;
+
+  const chess = new Chess(state.fen);
+  const allLegal = chess.moves({ verbose: true });
+  const hasUnfrozenAlternative = allLegal.some(
+    (m) =>
+      !hasModifier(state.pieceModifiers, m.from, 'gold_mine') &&
+      !state.frozenByTrap[m.from],
+  );
+  return hasUnfrozenAlternative;
+}
+
+function thawFrozenPiecesForColor(
+  frozen: Record<string, FrozenTrapEntry>,
+  color: Color,
+): { frozen: Record<string, FrozenTrapEntry>; effects: BoardEffect[] } {
+  const next = cloneFrozenByTrap(frozen);
+  const effects: BoardEffect[] = [];
+
+  for (const [sq, entry] of Object.entries(next)) {
+    if (entry.owner !== color) continue;
+    const remaining = entry.turnsRemaining - 1;
+    if (remaining <= 0) {
+      delete next[sq];
+      effects.push({
+        id: nextId('fx'),
+        kind: 'ice_thaw',
+        square: sq as Square,
+        createdAt: Date.now(),
+      });
+    } else {
+      entry.turnsRemaining = remaining;
+    }
+  }
+
+  return { frozen: next, effects };
+}
+
+function relocateRadarRevealsAfterMove(
+  reveals: Record<Color, RadarRevealState>,
+  move: Move,
+  capturedSquare: Square | null,
+): Record<Color, RadarRevealState> {
+  const next = cloneRadarReveals(reveals);
+  const colors: Color[] = ['w', 'b'];
+
+  for (const c of colors) {
+    let squares = next[c].squares;
+    if (capturedSquare) {
+      squares = squares.filter((sq) => sq !== capturedSquare);
+    }
+    if (squares.includes(move.from)) {
+      squares = squares.map((sq) => (sq === move.from ? move.to : sq));
+    }
+    if (move.flags.includes('k') || move.flags.includes('q')) {
+      const rookMoves: Record<string, [Square, Square]> = {
+        g1: ['h1', 'f1'],
+        c1: ['a1', 'd1'],
+        g8: ['h8', 'f8'],
+        c8: ['a8', 'd8'],
+      };
+      const pair = rookMoves[move.to];
+      if (pair && squares.includes(pair[0])) {
+        squares = squares.map((sq) => (sq === pair[0] ? pair[1] : sq));
+      }
+    }
+    next[c].squares = Array.from(new Set(squares));
+  }
+
+  return next;
 }
 
 /**
@@ -416,6 +549,12 @@ export function createInitialGameState(options: CreateGameOptions = {}): GameSta
     scores: { w: startingScores.w, b: startingScores.b },
     shieldPurchasedBy: { w: false, b: false },
     pieceModifiers: options.initialModifiers ? cloneModifiers(options.initialModifiers) : {},
+    landmines: {},
+    frozenByTrap: {},
+    radarReveals: {
+      w: { squares: [], mines: [] },
+      b: { squares: [], mines: [] },
+    },
     capturedBy: { w: [], b: [] },
     lastMove: null,
     doubleStep: null,
@@ -476,6 +615,44 @@ export function canApplyUpgrade(
 
   const chess = new Chess(state.fen);
   const piece = chess.get(square);
+
+  // 1) LANDMINE (`mine`): Empty square in active player's own half
+  if (upgradeType === 'mine') {
+    if (piece) {
+      return { ok: false, reason: 'Mayın sadece boş bir kareye kurulabilir.' };
+    }
+    if (!isOwnHalfSquare(state.turn, square)) {
+      return { ok: false, reason: 'Mayın sadece kendi yarı sahana kurulabilir.' };
+    }
+    if (state.landmines[square]) {
+      return { ok: false, reason: 'Bu karede zaten bir mayın var.' };
+    }
+    return { ok: true };
+  }
+
+  // 2) FREEZE TRAP (`freeze`): Enemy piece (excluding King and Queen), not already frozen
+  if (upgradeType === 'freeze') {
+    if (!piece || piece.color === state.turn) {
+      return { ok: false, reason: 'Dondurmak için bir rakip taşı seçmelisin.' };
+    }
+    if (piece.type === 'k' || piece.type === 'q') {
+      return { ok: false, reason: 'Şah ve Vezir dondurulamaz.' };
+    }
+    if (state.frozenByTrap[square]) {
+      return { ok: false, reason: 'Bu taş zaten donmuş durumda.' };
+    }
+    return { ok: true };
+  }
+
+  // 3) SPY / RADAR (`radar`): Any enemy piece on the board
+  if (upgradeType === 'radar') {
+    if (!piece || piece.color === state.turn) {
+      return { ok: false, reason: 'Taramak için bir rakip taşı seçmelisin.' };
+    }
+    return { ok: true };
+  }
+
+  // Standard friendly-piece upgrades (shield, double_step, armor_piercing, gold_mine)
   if (!piece) {
     return { ok: false, reason: 'Bu karede taş yok.' };
   }
@@ -517,9 +694,23 @@ export function getEligibleSquaresForUpgrade(
   const def = UPGRADE_CATALOG[upgradeType];
   if (state.scores[state.turn] < def.cost) return [];
 
-  const chess = new Chess(state.fen);
   const eligible: Square[] = [];
 
+  if (upgradeType === 'mine') {
+    const startRank = state.turn === 'w' ? 1 : 5;
+    const endRank = state.turn === 'w' ? 4 : 8;
+    for (let r = startRank; r <= endRank; r++) {
+      for (let f = 0; f < 8; f++) {
+        const sq = `${FILE_CHARS[f]}${r}` as Square;
+        if (canApplyUpgrade(state, sq, 'mine').ok) {
+          eligible.push(sq);
+        }
+      }
+    }
+    return eligible;
+  }
+
+  const chess = new Chess(state.fen);
   for (const row of chess.board()) {
     for (const cell of row) {
       if (!cell) continue;
@@ -553,8 +744,214 @@ export function purchaseUpgrade(
 
   const def = UPGRADE_CATALOG[upgradeType];
   const chess = new Chess(state.fen);
-  const piece = chess.get(square)!;
   const actor = state.turn;
+  const enemy: Color = actor === 'w' ? 'b' : 'w';
+
+  // 1) LANDMINE (`mine`, 2 Coin): Secret mine on empty own-half square
+  if (upgradeType === 'mine') {
+    const nextLandmines = cloneLandmines(state.landmines);
+    nextLandmines[square] = {
+      id: nextId('mine'),
+      owner: actor,
+      square,
+      placedOnTurn: state.turnNumber,
+    };
+
+    const logEntry: GameEventLog = {
+      id: nextId('log'),
+      turnNumber: state.turnNumber,
+      actor,
+      kind: 'mine',
+      message: `${COLOR_NAMES_TR[actor]} gizli bir mayın kurdu.`,
+      timestamp: Date.now(),
+    };
+
+    const toast: ToastNotification = {
+      id: nextId('toast'),
+      title: 'GİZLİ MAYIN KURULDU!',
+      subtitle: `${square.toUpperCase()} karesine kara mayını yerleştirildi (-${def.cost} Coin).`,
+      variant: 'warning',
+      secretForColor: actor,
+    };
+
+    const effect: BoardEffect = {
+      id: nextId('fx'),
+      kind: 'upgrade_applied',
+      square,
+      upgradeType: 'mine',
+      label: def.name,
+      createdAt: Date.now(),
+    };
+
+    return {
+      ...state,
+      scores: { ...state.scores, [actor]: state.scores[actor] - def.cost },
+      landmines: nextLandmines,
+      heroicMoveAlert: null,
+      logs: [logEntry, ...state.logs].slice(0, 120),
+      toasts: [toast],
+      effects: [effect],
+      stats: {
+        ...state.stats,
+        pointsSpent: { ...state.stats.pointsSpent, [actor]: state.stats.pointsSpent[actor] + def.cost },
+        upgradesBought: { ...state.stats.upgradesBought, [actor]: state.stats.upgradesBought[actor] + 1 },
+      },
+    };
+  }
+
+  // 2) FREEZE TRAP (`freeze`, 3 Coin): Freeze enemy piece (not K/Q) for 1 turn
+  if (upgradeType === 'freeze') {
+    const targetPiece = chess.get(square)!;
+    const pieceName = PIECE_NAMES_TR[targetPiece.type];
+    const nextFrozen = cloneFrozenByTrap(state.frozenByTrap);
+    nextFrozen[square] = {
+      id: nextId('freeze'),
+      owner: enemy,
+      turnsRemaining: 1,
+      source: 'freeze',
+    };
+
+    const logEntry: GameEventLog = {
+      id: nextId('log'),
+      turnNumber: state.turnNumber,
+      actor,
+      kind: 'freeze',
+      message: `${COLOR_NAMES_TR[actor]} ${square.toUpperCase()} ${pieceName} taşını 1 tur dondurdu (-${def.cost} Coin).`,
+      pointsDelta: -def.cost,
+      timestamp: Date.now(),
+    };
+
+    const toast: ToastNotification = {
+      id: nextId('toast'),
+      title: 'DONDURMA AKTİF!',
+      subtitle: `${square.toUpperCase()} ${pieceName} 1 tur buz kalıbına hapsoldu (-${def.cost} Coin).`,
+      variant: 'shield',
+    };
+
+    const effects: BoardEffect[] = [
+      {
+        id: nextId('fx'),
+        kind: 'freeze_trap',
+        square,
+        upgradeType: 'freeze',
+        label: 'FROZEN!',
+        createdAt: Date.now(),
+      },
+      {
+        id: nextId('fx'),
+        kind: 'upgrade_applied',
+        square,
+        upgradeType: 'freeze',
+        createdAt: Date.now(),
+      },
+    ];
+
+    return {
+      ...state,
+      scores: { ...state.scores, [actor]: state.scores[actor] - def.cost },
+      frozenByTrap: nextFrozen,
+      heroicMoveAlert: null,
+      logs: [logEntry, ...state.logs].slice(0, 120),
+      toasts: [toast],
+      effects,
+      stats: {
+        ...state.stats,
+        pointsSpent: { ...state.stats.pointsSpent, [actor]: state.stats.pointsSpent[actor] + def.cost },
+        upgradesBought: { ...state.stats.upgradesBought, [actor]: state.stats.upgradesBought[actor] + 1 },
+      },
+    };
+  }
+
+  // 3) SPY / RADAR (`radar`, 1 Coin): Reveal secret buffs on target + adjacent enemy landmines
+  if (upgradeType === 'radar') {
+    const targetPiece = chess.get(square)!;
+    const pieceName = PIECE_NAMES_TR[targetPiece.type];
+    const nextReveals = cloneRadarReveals(state.radarReveals);
+
+    if (!nextReveals[actor].squares.includes(square)) {
+      nextReveals[actor].squares.push(square);
+    }
+
+    const secretMods = (state.pieceModifiers[square] ?? []).filter(
+      (u) => u.type === 'shield' || u.type === 'double_step' || u.type === 'armor_piercing',
+    );
+
+    const scanArea: Square[] = [square, ...getAdjacentSquares(square)];
+    const foundMines: Square[] = [];
+    for (const sq of scanArea) {
+      const mine = state.landmines[sq];
+      if (mine && mine.owner === enemy) {
+        foundMines.push(sq);
+        if (!nextReveals[actor].mines.includes(sq)) {
+          nextReveals[actor].mines.push(sq);
+        }
+      }
+    }
+
+    const findings: string[] = [];
+    if (secretMods.length > 0) {
+      findings.push(secretMods.map((m) => UPGRADE_CATALOG[m.type].name).join(', '));
+    }
+    if (foundMines.length > 0) {
+      findings.push(`${foundMines.length} Mayın (${foundMines.map((s) => s.toUpperCase()).join(', ')})`);
+    }
+
+    const logEntry: GameEventLog = {
+      id: nextId('log'),
+      turnNumber: state.turnNumber,
+      actor,
+      kind: 'radar',
+      message: `${COLOR_NAMES_TR[actor]} ${square.toUpperCase()} (${pieceName}) için Radar taraması yaptı (-${def.cost} Coin).`,
+      pointsDelta: -def.cost,
+      timestamp: Date.now(),
+    };
+
+    const toast: ToastNotification = {
+      id: nextId('toast'),
+      title: findings.length > 0 ? 'RADAR TESPİTİ!' : 'RADAR: TEMİZ',
+      subtitle:
+        findings.length > 0
+          ? `${square.toUpperCase()} çevresinde bulundu: ${findings.join(' + ')}`
+          : `${square.toUpperCase()} taşında gizli özellik veya komşu mayın yok.`,
+      variant: findings.length > 0 ? 'gold' : 'info',
+      secretForColor: actor,
+    };
+
+    const effects: BoardEffect[] = [
+      {
+        id: nextId('fx'),
+        kind: 'radar_scan',
+        square,
+        upgradeType: 'radar',
+        label: 'RADAR!',
+        createdAt: Date.now(),
+      },
+      {
+        id: nextId('fx'),
+        kind: 'upgrade_applied',
+        square,
+        upgradeType: 'radar',
+        createdAt: Date.now(),
+      },
+    ];
+
+    return {
+      ...state,
+      scores: { ...state.scores, [actor]: state.scores[actor] - def.cost },
+      radarReveals: nextReveals,
+      heroicMoveAlert: null,
+      logs: [logEntry, ...state.logs].slice(0, 120),
+      toasts: [toast],
+      effects,
+      stats: {
+        ...state.stats,
+        pointsSpent: { ...state.stats.pointsSpent, [actor]: state.stats.pointsSpent[actor] + def.cost },
+        upgradesBought: { ...state.stats.upgradesBought, [actor]: state.stats.upgradesBought[actor] + 1 },
+      },
+    };
+  }
+
+  const piece = chess.get(square)!;
 
   const newUpgrade: PieceUpgrade = {
     id: nextId('upg'),
@@ -650,6 +1047,10 @@ export function getLegalMovesForSquare(state: GameState, square: Square): Move[]
   if (hasModifier(state.pieceModifiers, square, 'gold_mine')) {
     return [];
   }
+  // Frozen / mine-stunned pieces cannot move for 1 turn (unless no other legal move exists)
+  if (isFrozenMoveBlocked(state, square)) {
+    return [];
+  }
   if (state.doubleStep && state.doubleStep.activeSquare !== square) {
     return [];
   }
@@ -732,6 +1133,11 @@ export function applyMove(
 
   // Gold Mine pawns cannot move or capture
   if (hasModifier(state.pieceModifiers, from, 'gold_mine')) {
+    return state;
+  }
+
+  // Frozen / mine-stunned pieces cannot move (unless no other legal move exists)
+  if (isFrozenMoveBlocked(state, from)) {
     return state;
   }
 
@@ -988,6 +1394,10 @@ export function applyMove(
       });
     }
 
+    // Thaw mover's frozen pieces since mover spent their turn breaking the shield
+    const thawedOnShield = thawFrozenPiecesForColor(state.frozenByTrap, mover);
+    newEffects.push(...thawedOnShield.effects);
+
     return {
       ...state,
       fen: nextFen,
@@ -995,6 +1405,7 @@ export function applyMove(
       turnNumber: nextTurnNumber,
       scores: state.scores,
       pieceModifiers: nextModifiers,
+      frozenByTrap: thawedOnShield.frozen,
       lastMove: { from, to, intercepted: true },
       doubleStep: null,
       checkmateDanger: null,
@@ -1045,6 +1456,21 @@ export function applyMove(
     executed,
     capturedSquare,
   );
+  const nextLandmines = cloneLandmines(state.landmines);
+  let nextFrozenByTrap = cloneFrozenByTrap(state.frozenByTrap);
+  const nextRadarReveals = relocateRadarRevealsAfterMove(
+    state.radarReveals,
+    executed,
+    capturedSquare,
+  );
+
+  // Clear frozen state on captured piece or on a frozen piece forced to move to save King
+  if (capturedSquare && nextFrozenByTrap[capturedSquare]) {
+    delete nextFrozenByTrap[capturedSquare];
+  }
+  if (nextFrozenByTrap[from]) {
+    delete nextFrozenByTrap[from];
+  }
 
   const newLogs: GameEventLog[] = [];
   const newToasts: ToastNotification[] = [];
@@ -1240,6 +1666,44 @@ export function applyMove(
 
   const totalEarnedByMover = capturePoints + promoBonus;
 
+  // =========================================================================
+  // LANDMINE DETONATION CHECK (Enemy non-King steps on an armed mine)
+  // =========================================================================
+  const triggeredMine =
+    executed.piece !== 'k' &&
+    nextLandmines[to] &&
+    nextLandmines[to].owner !== mover
+      ? nextLandmines[to]
+      : null;
+
+  if (triggeredMine) {
+    delete nextLandmines[to];
+    nextRadarReveals.w.mines = nextRadarReveals.w.mines.filter((sq) => sq !== to);
+    nextRadarReveals.b.mines = nextRadarReveals.b.mines.filter((sq) => sq !== to);
+
+    newEffects.push({
+      id: nextId('fx'),
+      kind: 'mine_explosion',
+      square: to,
+      label: 'BOOM!',
+      createdAt: Date.now(),
+    });
+    newLogs.unshift({
+      id: nextId('log'),
+      turnNumber: state.turnNumber,
+      actor: mover,
+      kind: 'mine',
+      message: `BOOM! ${COLOR_NAMES_TR[mover]} ${PIECE_NAMES_TR[executed.piece]} (${to.toUpperCase()}) gizli mayına bastı ve 1 tur sersemledi!`,
+      timestamp: Date.now(),
+    });
+    newToasts.unshift({
+      id: nextId('toast'),
+      title: 'MAYIN PATLADI!',
+      subtitle: `${to.toUpperCase()} taşı 1 tur boyunca hareket edemeyecek!`,
+      variant: 'danger',
+    });
+  }
+
   // Check if game ended right after this move
   const gameOver = detectGameOver(chess);
   if (gameOver) {
@@ -1271,6 +1735,9 @@ export function applyMove(
       turnNumber: chess.moveNumber(),
       scores: nextScores,
       pieceModifiers: nextModifiers,
+      landmines: nextLandmines,
+      frozenByTrap: nextFrozenByTrap,
+      radarReveals: nextRadarReveals,
       capturedBy: nextCapturedBy,
       lastMove: { from, to },
       doubleStep: null,
@@ -1297,7 +1764,7 @@ export function applyMove(
   }
 
   // =========================================================================
-  // DOUBLE STEP HANDLING
+  // DOUBLE STEP HANDLING (Blocked if the piece just hit a landmine!)
   // =========================================================================
   let nextDoubleStep = state.doubleStep;
   let finalFen = chess.fen();
@@ -1313,7 +1780,7 @@ export function applyMove(
     }
     nextDoubleStep = null;
     turnFinished = true;
-  } else if (hasModifier(nextModifiers, to, 'double_step')) {
+  } else if (hasModifier(nextModifiers, to, 'double_step') && !triggeredMine) {
     // Piece has Double Step! Check if 2nd step is legally possible (must not already be giving check)
     if (!chess.inCheck()) {
       const candidateDoubleFen = flipTurnInFen(chess.fen(), false);
@@ -1383,6 +1850,23 @@ export function applyMove(
   }
 
   // =========================================================================
+  // THAW MOVER'S PREVIOUSLY FROZEN PIECES & APPLY NEW LANDMINE STUN
+  // =========================================================================
+  if (turnFinished) {
+    const thawed = thawFrozenPiecesForColor(nextFrozenByTrap, mover);
+    nextFrozenByTrap = thawed.frozen;
+    newEffects.push(...thawed.effects);
+  }
+  if (triggeredMine) {
+    nextFrozenByTrap[to] = {
+      id: nextId('trap'),
+      owner: mover,
+      turnsRemaining: 1,
+      source: 'mine',
+    };
+  }
+
+  // =========================================================================
   // GOLD MINE PASSIVE INCOME TICK (only when turn passes to next player)
   // =========================================================================
   let goldEarned = 0;
@@ -1424,6 +1908,9 @@ export function applyMove(
     turnNumber: finalTurnNumber,
     scores: nextScores,
     pieceModifiers: nextModifiers,
+    landmines: nextLandmines,
+    frozenByTrap: nextFrozenByTrap,
+    radarReveals: nextRadarReveals,
     capturedBy: nextCapturedBy,
     lastMove: { from, to },
     doubleStep: nextDoubleStep,
@@ -1527,6 +2014,8 @@ export function skipDoubleStep(state: GameState): GameState {
     timestamp: Date.now(),
   };
 
+  const thawedOnSkip = thawFrozenPiecesForColor(state.frozenByTrap, actor);
+
   return {
     ...state,
     fen: nextFen,
@@ -1534,6 +2023,7 @@ export function skipDoubleStep(state: GameState): GameState {
     turnNumber: nextTurnNumber,
     scores: nextScores,
     pieceModifiers: goldTick.modifiers,
+    frozenByTrap: thawedOnSkip.frozen,
     doubleStep: null,
     logs: [...goldTick.logs, skipLog, ...state.logs].slice(0, 120),
     toasts:
@@ -1547,7 +2037,7 @@ export function skipDoubleStep(state: GameState): GameState {
               variant: 'info',
             },
           ],
-    effects: goldTick.effects,
+    effects: [...goldTick.effects, ...thawedOnSkip.effects],
     inCheck: nextChess.inCheck(),
     stats: {
       ...state.stats,

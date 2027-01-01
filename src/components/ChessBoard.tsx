@@ -6,7 +6,9 @@ import {
   PixelCrosshairIcon,
   PixelCrownIcon,
   PixelForkIcon,
+  PixelFreezeIcon,
   PixelGoldMineSvg,
+  PixelMineIcon,
   PixelPieceSvg,
   PixelShieldIcon,
   PixelSwordIcon,
@@ -91,6 +93,9 @@ const TARGET_OVERLAY_BY_ACCENT: Record<string, string> = {
   amber: 'border-[#facc15] bg-[#facc15]/25',
   rose: 'border-[#fb7185] bg-[#fb7185]/25',
   emerald: 'border-[#4ade80] bg-[#4ade80]/25',
+  orange: 'border-[#f97316] bg-[#f97316]/25',
+  cyan: 'border-[#22d3ee] bg-[#22d3ee]/25',
+  lime: 'border-[#84cc16] bg-[#84cc16]/25',
 };
 
 const PARTICLE_VECTORS: ReadonlyArray<{ px: string; py: string }> = [
@@ -381,7 +386,11 @@ export const ChessBoard: React.FC<ChessBoardProps> = ({
               <span className="text-[#4ade80] uppercase">
                 [{UPGRADE_CATALOG[targetingUpgrade].name}]
               </span>{' '}
-              uygulanacak parlayan taşını seç!
+              {targetingUpgrade === 'mine'
+                ? 'kendi yarı sahandan boş bir kare seç!'
+                : targetingUpgrade === 'freeze' || targetingUpgrade === 'radar'
+                  ? 'hedef rakip taşını seç!'
+                  : 'uygulanacak parlayan taşını seç!'}
             </span>
             <span className="text-[#d6cfc2] text-[11px]">İptal: boş kare</span>
           </div>
@@ -404,11 +413,27 @@ export const ChessBoard: React.FC<ChessBoardProps> = ({
                 const hasArmorPiercing = modifiers.some((m) => m.type === 'armor_piercing');
                 const goldMine = modifiers.find((m) => m.type === 'gold_mine');
 
-                // SECRET BLUFF RULE: Shield, Armor Piercing & Double Step are ONLY visible to the piece's owner during their own turn!
+                // SECRET BLUFF RULE: Shield, Armor Piercing & Double Step are ONLY visible to the piece's owner during their own turn,
+                // OR to the opponent if they scanned this piece with Spy/Radar!
                 const isOwnerActiveTurn = Boolean(piece && piece.color === state.turn);
-                const visibleShield = hasShield && isOwnerActiveTurn;
-                const visibleDoubleStep = hasDoubleStep && isOwnerActiveTurn;
-                const visibleArmorPiercing = hasArmorPiercing && isOwnerActiveTurn;
+                const isRadarRevealedPiece = state.radarReveals[state.turn].squares.includes(sq);
+                const isRadarRevealedMine = state.radarReveals[state.turn].mines.includes(sq);
+                const visibleShield = hasShield && (isOwnerActiveTurn || isRadarRevealedPiece);
+                const visibleDoubleStep = hasDoubleStep && (isOwnerActiveTurn || isRadarRevealedPiece);
+                const visibleArmorPiercing =
+                  hasArmorPiercing && (isOwnerActiveTurn || isRadarRevealedPiece);
+
+                // Secret landmine: visible ONLY to owner on their turn, OR to scanner via Radar
+                const landmineEntry = state.landmines[sq];
+                const visibleOwnerMine = Boolean(
+                  landmineEntry && landmineEntry.owner === state.turn,
+                );
+                const visibleRevealedEnemyMine = Boolean(
+                  landmineEntry && landmineEntry.owner !== state.turn && isRadarRevealedMine,
+                );
+
+                // Freeze Trap / Mine Stun: persistent 1-turn translucent blue ice crystal block
+                const trapFrozenEntry = piece ? state.frozenByTrap[sq] : undefined;
 
                 // Tooltip also strictly filters secret buffs so opponent hovering leaks zero info
                 const visibleModifiersForTooltip = modifiers.filter((m) => {
@@ -417,7 +442,7 @@ export const ChessBoard: React.FC<ChessBoardProps> = ({
                     m.type === 'armor_piercing' ||
                     m.type === 'double_step'
                   ) {
-                    return isOwnerActiveTurn;
+                    return isOwnerActiveTurn || isRadarRevealedPiece;
                   }
                   return true;
                 });
@@ -450,6 +475,10 @@ export const ChessBoard: React.FC<ChessBoardProps> = ({
                 const captureFx = sqEffects.find((fx) => fx.kind === 'points_gain');
                 const mineCompleteFx = sqEffects.find((fx) => fx.kind === 'gold_mine_complete');
                 const mineRaidFx = sqEffects.find((fx) => fx.kind === 'gold_mine_raid');
+                const mineExplosionFx = sqEffects.find((fx) => fx.kind === 'mine_explosion');
+                const freezeTrapFx = sqEffects.find((fx) => fx.kind === 'freeze_trap');
+                const radarScanFx = sqEffects.find((fx) => fx.kind === 'radar_scan');
+                const iceThawFx = sqEffects.find((fx) => fx.kind === 'ice_thaw');
                 const upgradeFx = sqEffects.find((fx) => {
                   if (fx.kind !== 'upgrade_applied') return false;
                   if (
@@ -459,10 +488,21 @@ export const ChessBoard: React.FC<ChessBoardProps> = ({
                   ) {
                     return isOwnerActiveTurn;
                   }
+                  if (fx.upgradeType === 'mine') {
+                    return visibleOwnerMine;
+                  }
                   return true;
                 });
                 const floatingLabelFx = sqEffects.find((fx) => {
-                  if (!fx.label || fx.kind === 'en_passant') return false;
+                  if (
+                    !fx.label ||
+                    fx.kind === 'en_passant' ||
+                    fx.kind === 'mine_explosion' ||
+                    fx.kind === 'freeze_trap' ||
+                    fx.kind === 'radar_scan'
+                  ) {
+                    return false;
+                  }
                   if (
                     fx.kind === 'upgrade_applied' &&
                     (fx.upgradeType === 'shield' ||
@@ -470,6 +510,9 @@ export const ChessBoard: React.FC<ChessBoardProps> = ({
                       fx.upgradeType === 'double_step')
                   ) {
                     return isOwnerActiveTurn;
+                  }
+                  if (fx.kind === 'upgrade_applied' && fx.upgradeType === 'mine') {
+                    return visibleOwnerMine;
                   }
                   return true;
                 });
@@ -838,6 +881,157 @@ export const ChessBoard: React.FC<ChessBoardProps> = ({
                           </span>
                         </span>
                       </>
+                    )}
+
+                    {/* Secret Owner Landmine (faint icon visible ONLY to owner on their turn) */}
+                    {visibleOwnerMine && (
+                      <span
+                        data-testid={`landmine-owner-${sq}`}
+                        title="Gizli Mayın (Sadece sen görebilirsin)"
+                        className="absolute inset-0 z-15 flex items-center justify-center pointer-events-none"
+                      >
+                        <PixelMineIcon className="w-6 h-6 sm:w-7 sm:h-7 opacity-65 drop-shadow-[0_1px_0_#06040d]" />
+                      </span>
+                    )}
+
+                    {/* Enemy Landmine Revealed via Radar (visible ONLY to scanning player on their turn) */}
+                    {visibleRevealedEnemyMine && (
+                      <span
+                        data-testid={`landmine-revealed-${sq}`}
+                        title="Radar ile Tespit Edilen Rakip Mayını!"
+                        className="absolute inset-1 z-25 flex items-center justify-center border-2 border-dashed border-[#84cc16] bg-[#84cc16]/15 pointer-events-none"
+                      >
+                        <PixelMineIcon className="w-6 h-6 sm:w-7 sm:h-7 opacity-90 drop-shadow-[0_0_4px_#84cc16]" />
+                      </span>
+                    )}
+
+                    {/* Persistent Freeze Trap / Mine Stun Translucent Pixel-Art Ice Crystal Block (1 turn) */}
+                    {piece && trapFrozenEntry && !isHiddenForMoveAnim && (
+                      <span
+                        data-testid={`trap-frozen-${sq}`}
+                        data-trap-source={trapFrozenEntry.source}
+                        aria-hidden="true"
+                        className={`absolute inset-0.5 z-25 pointer-events-none overflow-hidden ${
+                          freezeTrapFx ? 'animate-freeze-cage-snap' : ''
+                        }`}
+                      >
+                        <svg
+                          viewBox="0 0 16 16"
+                          shapeRendering="crispEdges"
+                          className="w-full h-full"
+                        >
+                          {/* Translucent blue pixel ice block */}
+                          <rect x="1" y="2" width="14" height="13" fill="#38bdf8" fillOpacity="0.32" />
+                          {/* Crisp glacial pixel border */}
+                          <rect x="1" y="2" width="14" height="1" fill="#bae6fd" fillOpacity="0.92" />
+                          <rect x="1" y="14" width="14" height="1" fill="#0284c7" fillOpacity="0.95" />
+                          <rect x="1" y="2" width="1" height="13" fill="#7dd3fc" fillOpacity="0.88" />
+                          <rect x="14" y="2" width="1" height="13" fill="#0284c7" fillOpacity="0.88" />
+                          {/* Top crystal spikes */}
+                          <rect x="3" y="0" width="2" height="2" fill="#e0f2fe" fillOpacity="0.92" />
+                          <rect x="8" y="1" width="2" height="1" fill="#bae6fd" fillOpacity="0.9" />
+                          <rect x="11" y="0" width="2" height="2" fill="#e0f2fe" fillOpacity="0.92" />
+                          {/* Diagonal icy crystal shine streaks */}
+                          <rect x="3" y="4" width="2" height="1" fill="#ffffff" fillOpacity="0.82" />
+                          <rect x="4" y="5" width="2" height="1" fill="#e0f2fe" fillOpacity="0.72" />
+                          <rect x="10" y="9" width="2" height="1" fill="#ffffff" fillOpacity="0.78" />
+                          <rect x="11" y="10" width="2" height="1" fill="#bae6fd" fillOpacity="0.7" />
+                        </svg>
+                        <span className="absolute top-0.5 right-0.5 w-3.5 h-3.5 bg-[#083344]/90 border border-[#38bdf8] flex items-center justify-center p-0.5">
+                          <PixelFreezeIcon className="w-full h-full" />
+                        </span>
+                      </span>
+                    )}
+
+                    {/* Ice Thaw Shatter Burst (when 1-turn freeze expires cleanly) */}
+                    {iceThawFx && (
+                      <span
+                        key={iceThawFx.id}
+                        data-testid={`ice-thaw-${sq}`}
+                        aria-hidden="true"
+                        className="absolute inset-0 z-30 flex items-center justify-center pointer-events-none overflow-hidden animate-ice-thaw"
+                      >
+                        <svg viewBox="0 0 16 16" shapeRendering="crispEdges" className="w-full h-full">
+                          <rect x="2" y="2" width="3" height="3" fill="#bae6fd" />
+                          <rect x="11" y="3" width="3" height="2" fill="#38bdf8" />
+                          <rect x="3" y="11" width="2" height="3" fill="#7dd3fc" />
+                          <rect x="11" y="10" width="3" height="3" fill="#e0f2fe" />
+                        </svg>
+                      </span>
+                    )}
+
+                    {/* Landmine 8-Bit Explosion & Rising Smoke Overlay (strictly pointer-events-none & overflow-hidden) */}
+                    {mineExplosionFx && (
+                      <span
+                        key={mineExplosionFx.id}
+                        data-testid={`mine-explosion-${sq}`}
+                        aria-hidden="true"
+                        className="absolute inset-0 z-35 flex items-center justify-center pointer-events-none overflow-hidden"
+                      >
+                        <svg
+                          viewBox="0 0 16 16"
+                          shapeRendering="crispEdges"
+                          className="absolute inset-0 w-full h-full animate-mine-blast"
+                        >
+                          <rect x="2" y="2" width="12" height="12" fill="#ef4444" fillOpacity="0.45" />
+                          <rect x="5" y="1" width="6" height="14" fill="#f97316" />
+                          <rect x="1" y="5" width="14" height="6" fill="#f97316" />
+                          <rect x="3" y="3" width="10" height="10" fill="#facc15" />
+                          <rect x="5" y="5" width="6" height="6" fill="#fef9c3" />
+                          <rect x="7" y="7" width="2" height="2" fill="#ffffff" />
+                        </svg>
+                        <svg
+                          viewBox="0 0 16 16"
+                          shapeRendering="crispEdges"
+                          className="absolute inset-0 w-full h-full animate-mine-smoke"
+                        >
+                          <rect x="4" y="2" width="4" height="3" fill="#d6d3d1" />
+                          <rect x="8" y="3" width="4" height="3" fill="#a8a29e" />
+                          <rect x="2" y="6" width="5" height="4" fill="#78716c" />
+                          <rect x="9" y="6" width="5" height="4" fill="#a8a29e" />
+                        </svg>
+                      </span>
+                    )}
+
+                    {/* Spy / Radar Retro Green-Yellow Sweeping Ring Overlay */}
+                    {radarScanFx && (
+                      <span
+                        key={radarScanFx.id}
+                        data-testid={`radar-scan-${sq}`}
+                        aria-hidden="true"
+                        className="absolute inset-0 z-35 flex items-center justify-center pointer-events-none overflow-hidden animate-radar-ring"
+                      >
+                        <svg
+                          viewBox="0 0 24 24"
+                          shapeRendering="crispEdges"
+                          className="w-full h-full"
+                        >
+                          <circle
+                            cx="12"
+                            cy="12"
+                            r="10"
+                            fill="#22c55e"
+                            fillOpacity="0.18"
+                            stroke="#84cc16"
+                            strokeWidth="1.6"
+                          />
+                          <circle
+                            cx="12"
+                            cy="12"
+                            r="6"
+                            fill="none"
+                            stroke="#22c55e"
+                            strokeWidth="1"
+                            strokeDasharray="2 2"
+                          />
+                          <line x1="12" y1="2" x2="12" y2="22" stroke="#22c55e" strokeWidth="0.8" strokeOpacity="0.6" />
+                          <line x1="2" y1="12" x2="22" y2="12" stroke="#22c55e" strokeWidth="0.8" strokeOpacity="0.6" />
+                          <g className="animate-radar-sweep">
+                            <line x1="12" y1="12" x2="12" y2="2" stroke="#facc15" strokeWidth="2" />
+                            <rect x="11" y="2" width="2" height="2" fill="#fef08a" />
+                          </g>
+                        </svg>
+                      </span>
                     )}
 
                     {/* Shield Break Blue Pixel Flash */}

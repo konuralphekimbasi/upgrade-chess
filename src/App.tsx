@@ -479,7 +479,8 @@ export function App() {
         e.kind === 'armor_pierce' ||
         e.kind === 'shield_break' ||
         e.kind === 'en_passant' ||
-        e.kind === 'gold_mine_raid',
+        e.kind === 'gold_mine_raid' ||
+        e.kind === 'mine_explosion',
     );
     if (hasImpact) {
       setShakeKey((k) => k + 1);
@@ -596,7 +597,15 @@ export function App() {
       setCoinDropSeq((n) => n + 1);
       // Sync metallic coin-drop "tık-çın!" right when the vertical spinning coin enters the slit
       window.setTimeout(() => soundEngine.playCoinInsert(), 190);
-      window.setTimeout(() => soundEngine.playBuy(), 360);
+      if (kinds.has('freeze_trap')) {
+        window.setTimeout(() => soundEngine.playFreezeSound(), 310);
+      } else if (kinds.has('radar_scan')) {
+        window.setTimeout(() => soundEngine.playRadarScan(), 310);
+      } else {
+        window.setTimeout(() => soundEngine.playBuy(), 360);
+      }
+    } else if (kinds.has('mine_explosion')) {
+      soundEngine.playMineExplosion();
     } else if (kinds.has('double_step_trigger')) {
       soundEngine.playDoubleStep();
     } else if (kinds.has('points_gain')) {
@@ -612,6 +621,17 @@ export function App() {
       soundEngine.playCoin();
     } else if (!state.checkAlert && !wasCastling && !wasCustomMoveAnim) {
       soundEngine.playMove();
+    }
+
+    // If a move triggered a landmine alongside a capture/raid/en_passant, layer the mine blast!
+    if (
+      kinds.has('mine_explosion') &&
+      (kinds.has('points_gain') ||
+        kinds.has('gold_mine_raid') ||
+        kinds.has('en_passant') ||
+        kinds.has('armor_pierce'))
+    ) {
+      window.setTimeout(() => soundEngine.playMineExplosion(), 60);
     }
 
     // Play Check alarm (+ Bishop laser if checking with a Bishop!) cleanly
@@ -1289,9 +1309,13 @@ export function App() {
         }
 
         if (canApplyUpgrade(state, square, targetingUpgrade).ok) {
+          const isExternalTarget =
+            targetingUpgrade === 'mine' ||
+            targetingUpgrade === 'freeze' ||
+            targetingUpgrade === 'radar';
           dispatch({ type: 'BUY_UPGRADE', square, upgradeType: targetingUpgrade });
           setTargetingUpgrade(null);
-          setSelectedSquare(square);
+          setSelectedSquare(isExternalTarget ? null : square);
         } else {
           setTargetingUpgrade(null);
         }

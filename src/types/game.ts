@@ -2,7 +2,14 @@ import type { Color, PieceSymbol, Square } from 'chess.js';
 
 export type { Color, PieceSymbol, Square };
 
-export type UpgradeType = 'shield' | 'double_step' | 'armor_piercing' | 'gold_mine';
+export type UpgradeType =
+  | 'shield'
+  | 'double_step'
+  | 'armor_piercing'
+  | 'gold_mine'
+  | 'mine'
+  | 'freeze'
+  | 'radar';
 
 export type PlayerType = 'human' | 'ai';
 
@@ -36,7 +43,30 @@ export interface UpgradeDefinition {
   eligibleLabel: string;
   shortDesc: string;
   detailedDesc: string;
-  accent: 'sky' | 'amber' | 'rose' | 'emerald';
+  accent: 'sky' | 'amber' | 'rose' | 'emerald' | 'orange' | 'cyan' | 'lime';
+}
+
+export interface LandmineEntry {
+  id: string;
+  owner: Color;
+  square: Square;
+  placedOnTurn: number;
+}
+
+export interface FrozenTrapEntry {
+  id: string;
+  /** Owner of the frozen piece */
+  owner: Color;
+  /** Remaining turns for `owner` where this piece cannot move */
+  turnsRemaining: number;
+  source: 'freeze' | 'mine';
+}
+
+export interface RadarRevealState {
+  /** Enemy piece squares whose secret upgrades are revealed to this player */
+  squares: Square[];
+  /** Enemy landmine squares revealed to this player */
+  mines: Square[];
 }
 
 export const CAPTURE_POINTS: Record<PieceSymbol, number> = {
@@ -125,6 +155,39 @@ export const UPGRADE_CATALOG: Record<UpgradeType, UpgradeDefinition> = {
       'Piyon sabit bir Altın Madenine dönüşür (hareket edemez, kalkan alamaz). Her turda kasasında +1 Coin biriktirir; 4/4 olunca +4 Coin verir ve normal piyona döner. 4 turdan önce rakip alırsa 1 + biriken tüm Coin ganimet olur!',
     accent: 'emerald',
   },
+  mine: {
+    type: 'mine',
+    name: 'Mayın',
+    cost: 2,
+    eligiblePieces: [],
+    eligibleLabel: 'Boş kare (yarı saha)',
+    shortDesc: 'Kendi yarı sahandaki boş kareye gizli mayın kurar (basan 1 tur donar).',
+    detailedDesc:
+      'Kendi yarı sahandaki (Beyaz: 1-4, Siyah: 5-8) boş bir kareye gizlice 8-bit kara mayını yerleştirir. Rakip taş (Şah hariç) bastığında patlar ve o taş 1 tur hareket edemez.',
+    accent: 'orange',
+  },
+  freeze: {
+    type: 'freeze',
+    name: 'Dondurma',
+    cost: 3,
+    eligiblePieces: ['p', 'n', 'b', 'r'],
+    eligibleLabel: 'Rakip (Şah/Vezir hariç)',
+    shortDesc: 'Seçilen rakip taşı (Şah ve Vezir hariç) 1 tur dondurur.',
+    detailedDesc:
+      'Rakibin Şah ve Vezir dışındaki bir taşını 1 tur boyunca buz kalıbına hapseder. Donmuş taş hareket edemez ancak saldırıya uğrayıp alınabilir.',
+    accent: 'cyan',
+  },
+  radar: {
+    type: 'radar',
+    name: 'Radar',
+    cost: 1,
+    eligiblePieces: ['p', 'n', 'b', 'r', 'q', 'k'],
+    eligibleLabel: 'Rakip taş',
+    shortDesc: 'Rakip taştaki gizli güçlendirmeleri ve komşu mayınları açığa çıkarır.',
+    detailedDesc:
+      'Seçilen rakip taşı tarar. Taşın üzerindeki gizli Kalkan, Çift Adım, Zırh Delici özelliklerini ve komşu karelerdeki gizli rakip mayınlarını yalnızca sana görünür kılar.',
+    accent: 'lime',
+  },
 };
 
 export const ARMOR_PIERCING_COST = UPGRADE_CATALOG.armor_piercing.cost;
@@ -134,6 +197,9 @@ export const UPGRADE_LIST: UpgradeDefinition[] = [
   UPGRADE_CATALOG.double_step,
   UPGRADE_CATALOG.armor_piercing,
   UPGRADE_CATALOG.gold_mine,
+  UPGRADE_CATALOG.mine,
+  UPGRADE_CATALOG.freeze,
+  UPGRADE_CATALOG.radar,
 ];
 
 export type GameEventKind =
@@ -144,6 +210,9 @@ export type GameEventKind =
   | 'armor_pierce'
   | 'gold_mine'
   | 'double_step'
+  | 'mine'
+  | 'freeze'
+  | 'radar'
   | 'check'
   | 'game_over';
 
@@ -185,7 +254,11 @@ export type BoardEffectKind =
   | 'gold_mine_raid'
   | 'upgrade_applied'
   | 'double_step_trigger'
-  | 'en_passant';
+  | 'en_passant'
+  | 'mine_explosion'
+  | 'freeze_trap'
+  | 'radar_scan'
+  | 'ice_thaw';
 
 export interface BoardEffect {
   id: string;
@@ -333,6 +406,12 @@ export interface GameState {
   /** Tracks one-time-per-match Shield purchase limit for each player */
   shieldPurchasedBy: Record<Color, boolean>;
   pieceModifiers: PieceModifiersMap;
+  /** Secret landmines placed on empty squares in each player's own half */
+  landmines: Record<string, LandmineEntry>;
+  /** Pieces temporarily frozen/stunned by Freeze Trap or Landmine explosion (1 turn) */
+  frozenByTrap: Record<string, FrozenTrapEntry>;
+  /** Hidden enemy upgrades and adjacent enemy mines revealed via Radar to each player */
+  radarReveals: Record<Color, RadarRevealState>;
   /** Pieces captured BY each player (e.g. capturedBy.w contains black pieces White took) */
   capturedBy: Record<Color, PieceSymbol[]>;
   lastMove: { from: Square; to: Square; intercepted?: boolean } | null;

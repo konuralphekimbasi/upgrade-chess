@@ -2224,6 +2224,126 @@
   animation: queenTailRetract 0.18s steps(4) forwards;
 }
 
+/* ============================================================
+   NEW MARKET UPGRADE OVERLAYS: LANDMINE BLAST, FREEZE BLOCK, RADAR SWEEP
+   ============================================================ */
+@keyframes mineBlastFlash {
+  0% {
+    opacity: 0;
+    transform: scale(0.35);
+  }
+  20% {
+    opacity: 1;
+    transform: scale(1.12);
+  }
+  58% {
+    opacity: 0.92;
+    transform: scale(1.02);
+  }
+  100% {
+    opacity: 0;
+    transform: scale(1.22);
+  }
+}
+
+@keyframes mineSmokeRise {
+  0% {
+    opacity: 0.9;
+    transform: translateY(4px) scale(0.75);
+  }
+  55% {
+    opacity: 0.72;
+    transform: translateY(-6px) scale(1.12);
+  }
+  100% {
+    opacity: 0;
+    transform: translateY(-14px) scale(1.25);
+  }
+}
+
+@keyframes freezeCageSnap {
+  0% {
+    opacity: 0;
+    transform: scale(1.22);
+  }
+  45% {
+    opacity: 1;
+    transform: scale(0.96);
+  }
+  100% {
+    opacity: 1;
+    transform: scale(1);
+  }
+}
+
+@keyframes radarRingPulse {
+  0% {
+    opacity: 0;
+    transform: scale(0.35);
+  }
+  20% {
+    opacity: 1;
+    transform: scale(0.95);
+  }
+  75% {
+    opacity: 0.95;
+    transform: scale(1.05);
+  }
+  100% {
+    opacity: 0;
+    transform: scale(1.18);
+  }
+}
+
+@keyframes radarSweepSpin {
+  0% {
+    transform: rotate(0deg);
+  }
+  100% {
+    transform: rotate(360deg);
+  }
+}
+
+@keyframes iceThawBurst {
+  0% {
+    opacity: 1;
+    transform: scale(1);
+  }
+  45% {
+    opacity: 0.9;
+    transform: scale(1.14);
+  }
+  100% {
+    opacity: 0;
+    transform: scale(1.3);
+  }
+}
+
+.animate-mine-blast {
+  animation: mineBlastFlash 0.68s steps(5) forwards;
+}
+
+.animate-mine-smoke {
+  animation: mineSmokeRise 0.85s steps(6) forwards;
+}
+
+.animate-freeze-cage-snap {
+  animation: freezeCageSnap 0.3s steps(4) forwards;
+}
+
+.animate-radar-ring {
+  animation: radarRingPulse 1.05s steps(6) forwards;
+}
+
+.animate-radar-sweep {
+  transform-origin: 50% 50%;
+  animation: radarSweepSpin 0.65s linear infinite;
+}
+
+.animate-ice-thaw {
+  animation: iceThawBurst 0.45s steps(4) forwards;
+}
+
 /* Retro square scrollbar (vintage warm charcoal) */
 ::-webkit-scrollbar {
   width: 8px;

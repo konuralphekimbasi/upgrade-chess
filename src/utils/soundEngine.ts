@@ -1749,6 +1749,144 @@ export function playQueenMedusa(): void {
   });
 }
 
+/**
+ * Short, punchy 8-bit landmine detonation ("tık-BOOM!") when an enemy piece
+ * steps onto a hidden landmine.
+ */
+export function playMineExplosion(): void {
+  runSfx('playMineExplosion', (ctx) => {
+    // 0.00s: Tiny metal pressure-plate click
+    playOsc(ctx, {
+      type: 'square',
+      startFreq: 1250,
+      endFreq: 720,
+      duration: 0.03,
+      delay: 0,
+      volume: 0.24,
+      rampMode: 'step',
+    });
+    // 0.03s: Punchy 8-bit low boom + filtered smoke blast
+    playOsc(ctx, {
+      type: 'sawtooth',
+      startFreq: 175,
+      endFreq: 36,
+      duration: 0.28,
+      delay: 0.03,
+      volume: 0.36,
+    });
+    playNoiseBurst(ctx, {
+      duration: 0.32,
+      delay: 0.03,
+      volume: 0.35,
+      filterType: 'lowpass',
+      filterFreq: 1450,
+      filterEndFreq: 140,
+    });
+    playNoiseBurst(ctx, {
+      duration: 0.2,
+      delay: 0.08,
+      volume: 0.22,
+      filterType: 'bandpass',
+      filterFreq: 950,
+      filterEndFreq: 260,
+    });
+  });
+}
+
+/**
+ * High, crystalline 8-bit freezing sound when locking an enemy piece in ice
+ * for 1 turn via the Freeze Trap market item.
+ */
+export function playFreezeSound(): void {
+  runSfx('playFreezeSound', (ctx) => {
+    const crystals: Array<{ freq: number; delay: number; dur: number }> = [
+      { freq: 1567.98, delay: 0.0, dur: 0.08 }, // G6
+      { freq: 1975.53, delay: 0.06, dur: 0.09 }, // B6
+      { freq: 2349.32, delay: 0.12, dur: 0.11 }, // D7
+      { freq: 3135.96, delay: 0.19, dur: 0.18 }, // G7 frost shimmer
+    ];
+    crystals.forEach(({ freq, delay, dur }) => {
+      playOsc(ctx, {
+        type: 'triangle',
+        startFreq: freq,
+        endFreq: freq * 1.03,
+        duration: dur,
+        delay,
+        volume: 0.24,
+      });
+      playOsc(ctx, {
+        type: 'sine',
+        startFreq: freq * 0.5,
+        duration: dur,
+        delay,
+        volume: 0.18,
+      });
+    });
+    // Crisp high frost crackle burst
+    playNoiseBurst(ctx, {
+      duration: 0.24,
+      delay: 0.04,
+      volume: 0.2,
+      filterType: 'highpass',
+      filterFreq: 4200,
+      filterEndFreq: 6800,
+    });
+  });
+}
+
+/**
+ * Classic retro 8-bit sonar "bip-bip!" sweep SFX when scanning an enemy piece
+ * with the Spy / Radar market item.
+ */
+export function playRadarScan(): void {
+  runSfx('playRadarScan', (ctx) => {
+    // Ping 1 ("bip!")
+    playOsc(ctx, {
+      type: 'sine',
+      startFreq: 1318.5,
+      endFreq: 1396.9,
+      duration: 0.09,
+      delay: 0.0,
+      volume: 0.3,
+    });
+    playOsc(ctx, {
+      type: 'square',
+      startFreq: 1318.5,
+      duration: 0.045,
+      delay: 0.0,
+      volume: 0.14,
+      rampMode: 'step',
+    });
+    // Ping 2 ("bip!")
+    playOsc(ctx, {
+      type: 'sine',
+      startFreq: 1567.98,
+      endFreq: 1661.2,
+      duration: 0.12,
+      delay: 0.14,
+      volume: 0.3,
+    });
+    playOsc(ctx, {
+      type: 'square',
+      startFreq: 1567.98,
+      duration: 0.05,
+      delay: 0.14,
+      volume: 0.14,
+      rampMode: 'step',
+    });
+    // Soft sonar sweep echo tail
+    playOsc(ctx, {
+      type: 'triangle',
+      startFreq: 987.77,
+      endFreq: 1479.98,
+      duration: 0.16,
+      delay: 0.28,
+      volume: 0.16,
+      rampMode: 'linear',
+    });
+  });
+}
+
 export const soundEngine = {
   unlock: unlockAudio,
   setMuted: setSoundMuted,
@@ -1775,6 +1913,9 @@ export const soundEngine = {
   playSnakeSlither,
   playQueenHiss,
   playQueenMedusa,
+  playMineExplosion,
+  playFreezeSound,
+  playRadarScan,
   playEnPassant,
   playMineComplete,
   playMineRaid,

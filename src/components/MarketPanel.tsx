@@ -4,6 +4,9 @@ import type { Square } from 'chess.js';
 import {
   PixelBoltIcon,
   PixelCoinIcon,
+  PixelFreezeIcon,
+  PixelMineIcon,
+  PixelRadarIcon,
   PixelShieldIcon,
   PixelSwordIcon,
 } from './PixelPieces';
@@ -26,10 +29,13 @@ interface MarketPanelProps {
 }
 
 const UPGRADE_ICONS: Record<UpgradeType, React.ReactNode> = {
-  shield: <PixelShieldIcon className="w-5 h-5" />,
-  double_step: <PixelBoltIcon className="w-5 h-5" />,
-  armor_piercing: <PixelSwordIcon className="w-5 h-5" />,
-  gold_mine: <PixelCoinIcon className="w-5 h-5" />,
+  shield: <PixelShieldIcon className="w-4 h-4" />,
+  double_step: <PixelBoltIcon className="w-4 h-4" />,
+  armor_piercing: <PixelSwordIcon className="w-4 h-4" />,
+  gold_mine: <PixelCoinIcon className="w-4 h-4" />,
+  mine: <PixelMineIcon className="w-4 h-4" />,
+  freeze: <PixelFreezeIcon className="w-4 h-4" />,
+  radar: <PixelRadarIcon className="w-4 h-4" />,
 };
 
 const ACCENT_STYLES: Record<
@@ -64,6 +70,24 @@ const ACCENT_STYLES: Record<
     activeCard: 'border-[#22c55e] bg-[#052e16]',
     hoverCard: 'hover:border-[#22c55e] hover:bg-[#2c2622]',
     priceBadge: 'bg-[#052e16] border-[#22c55e] text-[#fef08a]',
+  },
+  orange: {
+    iconBox: 'bg-[#431407] border-2 border-[#f97316]',
+    activeCard: 'border-[#f97316] bg-[#431407]',
+    hoverCard: 'hover:border-[#f97316] hover:bg-[#2c2622]',
+    priceBadge: 'bg-[#431407] border-[#f97316] text-[#fef08a]',
+  },
+  cyan: {
+    iconBox: 'bg-[#083344] border-2 border-[#22d3ee]',
+    activeCard: 'border-[#22d3ee] bg-[#083344]',
+    hoverCard: 'hover:border-[#22d3ee] hover:bg-[#2c2622]',
+    priceBadge: 'bg-[#083344] border-[#22d3ee] text-[#fef08a]',
+  },
+  lime: {
+    iconBox: 'bg-[#1a2e05] border-2 border-[#84cc16]',
+    activeCard: 'border-[#84cc16] bg-[#1a2e05]',
+    hoverCard: 'hover:border-[#84cc16] hover:bg-[#2c2622]',
+    priceBadge: 'bg-[#1a2e05] border-[#84cc16] text-[#fef08a]',
   },
 };
 
@@ -132,15 +156,19 @@ export const MarketPanel: React.FC<MarketPanelProps> = ({
       </div>
 
       {state.doubleStep && (
-        <div className="mb-2 px-2.5 py-1.5 bg-[#422006] border-2 border-[#eab308] text-[11px] text-[#fef08a]">
+        <div className="mb-1.5 px-2 py-1 bg-[#422006] border-2 border-[#eab308] text-[10px] text-[#fef08a]">
           Çift Adım 2. hamlesi aktifken market kilitlidir.
         </div>
       )}
 
       {targetingUpgrade && (
-        <div className="mb-2 px-2.5 py-1.5 bg-[#292524] border-2 border-[#22c55e] flex items-center justify-between gap-2 text-xs">
+        <div className="mb-1.5 px-2 py-1 bg-[#292524] border-2 border-[#22c55e] flex items-center justify-between gap-2 text-xs">
           <span className="text-[#f5f0e1] font-bold">
-            Tahtadan uygun taşını seç!
+            {targetingUpgrade === 'mine'
+              ? 'Yarı sahandan boş kare seç!'
+              : targetingUpgrade === 'freeze' || targetingUpgrade === 'radar'
+                ? 'Tahtadan rakip taş seç!'
+                : 'Tahtadan uygun taşını seç!'}
           </span>
           <button
             type="button"
@@ -153,7 +181,7 @@ export const MarketPanel: React.FC<MarketPanelProps> = ({
         </div>
       )}
 
-      <div className="grid grid-cols-2 gap-2">
+      <div className="grid grid-cols-2 gap-1.5">
         {UPGRADE_LIST.map((def) => {
           const accent = ACCENT_STYLES[def.accent];
           const eligibleSquares = getEligibleSquaresForUpgrade(state, def.type);
@@ -183,13 +211,14 @@ export const MarketPanel: React.FC<MarketPanelProps> = ({
             <button
               key={isShaking ? `${def.type}-rej-${rejectedKey?.seq}` : def.type}
               type="button"
+              title={`${def.name} (${def.cost}c) — ${def.shortDesc}`}
               data-testid={`market-card-${def.type}`}
               data-sword-rescue={isSwordRescueCard ? 'true' : undefined}
               data-shield-used={isShieldUsed ? 'true' : undefined}
               aria-disabled={!isAvailable}
               onClick={handleClick}
               className={[
-                'group text-left rounded-md p-2 border-[3px] flex flex-col justify-between gap-1.5 arcade-btn',
+                'group text-left rounded-md px-2 py-1.5 border-[3px] flex items-center justify-between gap-1.5 arcade-btn',
                 isShaking ? 'animate-pixel-reject border-[#ef4444]' : '',
                 isSwordRescueCard ? 'animate-market-focus border-[#facc15] bg-[#450a0a]' : '',
                 isTargeting
@@ -205,63 +234,40 @@ export const MarketPanel: React.FC<MarketPanelProps> = ({
                 <div className={`p-1 shrink-0 ${accent.iconBox}`}>
                   {UPGRADE_ICONS[def.type]}
                 </div>
-                <div className="min-w-0 flex-1">
-                  <div className="flex items-center justify-between gap-1">
-                    <span className="font-pixel-title text-[8px] sm:text-[9px] text-[#f5f0e1] leading-snug truncate">
+                <div className="min-w-0">
+                  <div className="flex items-center gap-1">
+                    <span className="font-pixel-title text-[8px] text-[#f5f0e1] leading-snug truncate">
                       {def.name}
                     </span>
                     {isSwordRescueCard && (
                       <span className="px-1 py-0.5 bg-[#eab308] text-[#1c1917] font-pixel-title text-[6px] shrink-0 animate-pixel-target">
-                        KILIÇ AL!
+                        KILIÇ!
                       </span>
                     )}
                   </div>
-                  <div className="text-[10px] text-[#a8a29e] truncate">
-                    {def.eligibleLabel}
-                  </div>
-                </div>
-              </div>
-
-              <p className="text-[11px] leading-tight text-[#e7e0d2] line-clamp-2">
-                {def.shortDesc}
-              </p>
-
-              <div className="flex items-center justify-between gap-1 pt-1.5 border-t-2 border-[#332e2a]">
-                <span
-                  className={`inline-flex items-center gap-1 px-1.5 py-0.5 border font-pixel-title text-[7px] ${
-                    canAfford
-                      ? accent.priceBadge
-                      : 'bg-[#211d1a] border-[#44403c] text-[#a8a29e]'
-                  }`}
-                >
-                  <PixelCoinIcon className="w-2.5 h-2.5" />
-                  <span>{def.cost}</span>
-                </span>
-
-                <span className="text-[10px] font-bold truncate">
                   {isShieldUsed ? (
-                    <span className="font-pixel-title text-[7px] text-[#f87171]">
+                    <span className="font-pixel-title text-[6px] text-[#f87171]">
                       KULLANILDI
                     </span>
                   ) : isTargeting ? (
-                    <span className="text-[#4ade80]">SEÇ...</span>
+                    <span className="text-[10px] font-bold text-[#4ade80]">SEÇ...</span>
                   ) : directTargetOk && selectedSquare ? (
-                    <span className="text-[#facc15]">
+                    <span className="text-[10px] font-bold text-[#facc15]">
                       {selectedSquare.toUpperCase()} ▶
                     </span>
-                  ) : !canAfford ? (
-                    <span className="text-[#f87171]">
-                      -{def.cost - activeCoins}c
-                    </span>
-                  ) : eligibleSquares.length === 0 ? (
-                    <span className="text-[#78716c]">Yok</span>
-                  ) : (
-                    <span className="text-[#d6cfc2] group-hover:text-[#fef9c3]">
-                      {eligibleSquares.length} taş ▶
-                    </span>
-                  )}
-                </span>
+                  ) : null}
+                </div>
               </div>
+
+              <span
+                className={`shrink-0 inline-flex items-center gap-0.5 px-1.5 py-0.5 border font-pixel-title text-[7px] ${
+                  canAfford && !isShieldUsed
+                    ? accent.priceBadge
+                    : 'bg-[#211d1a] border-[#44403c] text-[#a8a29e]'
+                }`}
+              >
+                <span>{def.cost}c</span>
+              </span>
             </button>
           );
         })}

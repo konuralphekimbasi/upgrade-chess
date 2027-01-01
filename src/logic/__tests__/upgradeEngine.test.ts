@@ -628,6 +628,127 @@ describe('Tactical Upgrade Chess Engine', () => {
     });
   });
 
+  describe('New Market Upgrades: Landmine (2c), Freeze Trap (3c), and Spy/Radar (1c)', () => {
+    it('places a secret landmine on an empty own-half square, detonates on enemy non-King, stuns 1 turn, and ignores enemy King', () => {
+      let state = createInitialGameState({
+        fen: '4k3/8/8/5n2/8/8/4P3/4K3 w - - 0 1',
+        startingScores: { w: 4, b: 0 },
+      });
+
+      // Cannot place on enemy half (rank 5) or occupied square (e2)
+      expect(canApplyUpgrade(state, 'e5', 'mine').ok).toBe(false);
+      expect(canApplyUpgrade(state, 'e2', 'mine').ok).toBe(false);
+      // Can place on empty White half square d4 (rank 4)
+      expect(canApplyUpgrade(state, 'd4', 'mine').ok).toBe(true);
+
+      state = purchaseUpgrade(state, 'd4', 'mine');
+      expect(state.scores.w).toBe(2);
+      expect(state.landmines['d4']?.owner).toBe('w');
+      // Secret log must not leak square name
+      expect(state.logs[0].message.toLowerCase()).not.toContain('d4');
+
+      // White plays a waiting move e2 -> e3
+      state = applyMove(state, 'e2', 'e3');
+      // Black Knight steps onto White's hidden mine at d4 (f5 -> d4)
+      state = applyMove(state, 'f5', 'd4');
+      expect(state.landmines['d4']).toBeUndefined(); // mine consumed
+      expect(state.effects.some((e) => e.kind === 'mine_explosion' && e.square === 'd4')).toBe(
+        true,
+      );
+      expect(state.frozenByTrap['d4']?.owner).toBe('b');
+      expect(state.frozenByTrap['d4']?.turnsRemaining).toBe(1);
+
+      // White makes another move -> Black's turn: Knight on d4 is stunned and cannot move!
+      state = applyMove(state, 'e1', 'd1');
+      expect(getLegalMovesForSquare(state, 'd4').length).toBe(0);
+
+      // Black moves King instead (e8 -> d8) -> Knight on d4 thaws after Black's turn completes!
+      state = applyMove(state, 'e8', 'd8');
+      expect(state.frozenByTrap['d4']).toBeUndefined();
+      expect(state.effects.some((e) => e.kind === 'ice_thaw' && e.square === 'd4')).toBe(true);
+
+      // Enemy King stepping on a mine must NOT detonate it
+      let kingMineState = createInitialGameState({
+        fen: '8/p7/8/4k3/8/8/P7/4K3 w - - 0 1',
+        startingScores: { w: 2, b: 0 },
+      });
+      kingMineState = purchaseUpgrade(kingMineState, 'e4', 'mine');
+      kingMineState = applyMove(kingMineState, 'e1', 'd1');
+      kingMineState = applyMove(kingMineState, 'e5', 'e4');
+      expect(kingMineState.landmines['e4']).toBeDefined();
+      expect(kingMineState.frozenByTrap['e4']).toBeUndefined();
+    });
+
+    it('freezes an enemy non-King/Queen piece for 1 turn, allows capturing it, and never deadlocks check escapes', () => {
+      let state = createInitialGameState({
+        fen: '3qk3/8/5n2/8/8/8/8/4K2R w - - 0 1',
+        startingScores: { w: 6, b: 0 },
+      });
+
+      // Rejects enemy King and Queen; accepts enemy Knight on f6
+      expect(canApplyUpgrade(state, 'e8', 'freeze').ok).toBe(false);
+      expect(canApplyUpgrade(state, 'd8', 'freeze').ok).toBe(false);
+      expect(canApplyUpgrade(state, 'f6', 'freeze').ok).toBe(true);
+
+      state = purchaseUpgrade(state, 'f6', 'freeze');
+      expect(state.scores.w).toBe(3);
+      expect(state.frozenByTrap['f6']?.owner).toBe('b');
+      expect(state.effects.some((e) => e.kind === 'freeze_trap' && e.square === 'f6')).toBe(true);
+
+      // White plays e1 -> f1 -> Black's turn: Knight on f6 is blocked while Queen/King can move
+      state = applyMove(state, 'e1', 'f1');
+      expect(getLegalMovesForSquare(state, 'f6').length).toBe(0);
+
+      // Black moves Queen instead -> f6 thaws cleanly!
+      state = applyMove(state, 'd8', 'd7');
+      expect(state.frozenByTrap['f6']).toBeUndefined();
+
+      // Check-safety: if a frozen piece is the ONLY legal escape from check, it MUST be allowed to move
+      // Black King on h8, pawns g7/h7, White Rook on a8 delivers check, only Black Rook on c6 can block on c8!
+      let checkLockTest = createInitialGameState({
+        fen: '7k/6pp/2r5/8/8/8/8/R6K w - - 0 1',
+        startingScores: { w: 3, b: 0 },
+      });
+      checkLockTest = purchaseUpgrade(checkLockTest, 'c6', 'freeze');
+      checkLockTest = applyMove(checkLockTest, 'a1', 'a8'); // Check! Only c6->c8 saves Black!
+      expect(checkLockTest.inCheck).toBe(true);
+      expect(getLegalMovesForSquare(checkLockTest, 'c6').some((m) => m.to === 'c8')).toBe(true);
+      checkLockTest = applyMove(checkLockTest, 'c6', 'c8');
+      expect(new Chess(checkLockTest.fen).get('c8')).toEqual({ color: 'b', type: 'r' });
+    });
+
+    it('scans an enemy piece with Radar (1c) and reveals secret buffs & adjacent enemy mines ONLY to the scanner', () => {
+      let state = createInitialGameState({
+        fen: '4k3/p7/4n3/8/8/8/P7/4K3 b - - 0 1',
+        startingScores: { w: 2, b: 8 },
+      });
+
+      // Black secretly buys Shield on Knight (e6) and places hidden landmine on adjacent square d5 (Black half!)
+      state = purchaseUpgrade(state, 'e6', 'shield');
+      state = purchaseUpgrade(state, 'd5', 'mine');
+      // Black passes turn via e8 -> d8
+      state = applyMove(state, 'e8', 'd8');
+
+      // White scans Black Knight on e6 with Radar (1 Coin)
+      expect(canApplyUpgrade(state, 'e6', 'radar').ok).toBe(true);
+      state = purchaseUpgrade(state, 'e6', 'radar');
+      expect(state.scores.w).toBe(1);
+      expect(state.effects.some((e) => e.kind === 'radar_scan' && e.square === 'e6')).toBe(true);
+      // White's radarReveals includes e6 (Shield) AND adjacent Black landmine d5
+      expect(state.radarReveals.w.squares).toContain('e6');
+      expect(state.radarReveals.w.mines).toContain('d5');
+      // Black's radarReveals stays empty
+      expect(state.radarReveals.b.squares).toHaveLength(0);
+      expect(state.radarReveals.b.mines).toHaveLength(0);
+
+      // When scanned Black Knight moves (e6 -> f4), White's radar tracking relocates e6 -> f4!
+      state = applyMove(state, 'e1', 'd1');
+      state = applyMove(state, 'e6', 'f4');
+      expect(state.radarReveals.w.squares).toContain('f4');
+      expect(state.radarReveals.w.squares).not.toContain('e6');
+    });
+  });
+
   describe('Game Over & Reducer Reset', () => {
     it('detects checkmate and resets cleanly via gameReducer', () => {
       // Fool's mate setup: Black Qh4#

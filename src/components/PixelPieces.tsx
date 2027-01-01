@@ -563,6 +563,92 @@ export const PixelWheelSvg: React.FC<PixelIconProps> = ({ className = 'w-4 h-4' 
   renderPixelIcon(WHEEL_SPRITE, WHEEL_PALETTE, 12, 12, className);
 
 /* ============================================================================
+ * 12x12 PIXEL-ART LANDMINE ICON (Mayın — 2 Coin)
+ * ============================================================================ */
+const MINE_SPRITE = [
+  '.....OO.....',
+  '....ORRO....',
+  '...OORROO...',
+  '.OO.OOOO.OO.',
+  '.OMMMMMMMMO.',
+  'OMHHMMMMSSMO',
+  'OMMMORROMMMO',
+  'OMMMORROMMMO',
+  'OMMMSSSSSSMO',
+  '.OSSSSSSSSO.',
+  '..OOOOOOOO..',
+  '............',
+];
+
+const MINE_PALETTE: Record<string, string> = {
+  O: '#18181b',
+  M: '#52525b',
+  H: '#a1a1aa',
+  S: '#27272a',
+  R: '#ef4444',
+};
+
+export const PixelMineIcon: React.FC<PixelIconProps> = ({ className = 'w-4 h-4' }) =>
+  renderPixelIcon(MINE_SPRITE, MINE_PALETTE, 12, 12, className);
+
+/* ============================================================================
+ * 12x12 PIXEL-ART FREEZE CRYSTAL ICON (Dondurma — 3 Coin)
+ * ============================================================================ */
+const FREEZE_SPRITE = [
+  '.....OO.....',
+  '....OHHO....',
+  '.OO.OBBO.OO.',
+  '.OHOBBBBOHO.',
+  '..OBHBBHBO..',
+  'OOBBHWWBHBOO',
+  'OOBBHWWBHBOO',
+  '..OBHBBHBO..',
+  '.OSOBBBBOSO.',
+  '.OO.OSSO.OO.',
+  '....OSSO....',
+  '.....OO.....',
+];
+
+const FREEZE_PALETTE: Record<string, string> = {
+  O: '#082f49',
+  B: '#38bdf8',
+  H: '#bae6fd',
+  W: '#ffffff',
+  S: '#0284c7',
+};
+
+export const PixelFreezeIcon: React.FC<PixelIconProps> = ({ className = 'w-4 h-4' }) =>
+  renderPixelIcon(FREEZE_SPRITE, FREEZE_PALETTE, 12, 12, className);
+
+/* ============================================================================
+ * 12x12 PIXEL-ART RADAR / SPY ICON (Radar — 1 Coin)
+ * ============================================================================ */
+const RADAR_SPRITE = [
+  '...OOOOOO...',
+  '.OOGGGGGGOO.',
+  '.OGDDGGDDGO.',
+  'OGDGGGYGGDGO',
+  'OGDGDDYGGDGO',
+  'OGGGDDYGGYGO',
+  'OGGGGGYGGGGO',
+  'OGDGGGDGGDGO',
+  'OGDGGGGGGDGO',
+  '.OGDDGGDDGO.',
+  '.OOGGGGGGOO.',
+  '...OOOOOO...',
+];
+
+const RADAR_PALETTE: Record<string, string> = {
+  O: '#052e16',
+  G: '#22c55e',
+  D: '#15803d',
+  Y: '#facc15',
+};
+
+export const PixelRadarIcon: React.FC<PixelIconProps> = ({ className = 'w-4 h-4' }) =>
+  renderPixelIcon(RADAR_SPRITE, RADAR_PALETTE, 12, 12, className);
+
+/* ============================================================================
  * 16x16 PIXEL-ART GOLD MINE SPRITE (Replaces Pawn when upgraded to Altın Madeni)
  * Features glowing gold ingots, a crossed pixel pickaxe, and team-colored cart/base
  * ============================================================================ */
