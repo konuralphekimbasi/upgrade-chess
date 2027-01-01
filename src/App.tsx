@@ -12,6 +12,7 @@ import {
   PixelBoltIcon,
   PixelCoinIcon,
   PixelCrownIcon,
+  PixelForkIcon,
   PixelShieldIcon,
   PixelSoundOffIcon,
   PixelSoundOnIcon,
@@ -28,9 +29,11 @@ import {
 } from './logic/upgradeEngine';
 import { soundEngine } from './utils/soundEngine';
 import {
+  COLOR_NAMES_TR,
   UPGRADE_LIST,
   type BoardEffect,
   type BoardTheme,
+  type ForkAlert,
   type PieceSymbol,
   type SniperAnimationState,
   type ToastNotification,
@@ -61,6 +64,8 @@ export function App() {
   const [gameOverDismissed, setGameOverDismissed] = useState(false);
   const [shakeKey, setShakeKey] = useState(0);
   const [quickBarDismissedKey, setQuickBarDismissedKey] = useState<string | null>(null);
+  const [activeForkTaunt, setActiveForkTaunt] = useState<ForkAlert | null>(null);
+  const [usedForkAlertId, setUsedForkAlertId] = useState<string | null>(null);
 
   const [visibleToasts, setVisibleToasts] = useState<ToastNotification[]>([]);
   const [activeEffects, setActiveEffects] = useState<BoardEffect[]>([]);
@@ -69,6 +74,7 @@ export function App() {
   const lastLogIdRef = useRef<string | null>(state.logs[0]?.id ?? null);
   const prevTurnRef = useRef(state.turn);
   const sniperTimersRef = useRef<number[]>([]);
+  const forkTauntTimerRef = useRef<number | null>(null);
   const lastMoveWasSniperRef = useRef<{ blocked: boolean; pierced: boolean } | null>(null);
 
   const clearSniperTimers = useCallback(() => {
@@ -78,7 +84,14 @@ export function App() {
     sniperTimersRef.current = [];
   }, []);
 
-  useEffect(() => clearSniperTimers, [clearSniperTimers]);
+  useEffect(() => {
+    return () => {
+      clearSniperTimers();
+      if (forkTauntTimerRef.current !== null) {
+        window.clearTimeout(forkTauntTimerRef.current);
+      }
+    };
+  }, [clearSniperTimers]);
 
   useEffect(() => {
     soundEngine.setMuted(!soundEnabled);
@@ -241,6 +254,32 @@ export function App() {
   const showQuickMarketBar =
     affordableUpgrades.length > 0 && quickBarDismissedKey !== quickBarTurnKey;
 
+  const showForkTauntButton = Boolean(
+    state.forkAlert &&
+      state.forkAlert.id !== usedForkAlertId &&
+      !state.gameOver &&
+      !isAnimating,
+  );
+
+  const handleTriggerForkTaunt = useCallback(() => {
+    soundEngine.unlock();
+    if (!state.forkAlert) return;
+
+    const currentFork = state.forkAlert;
+    setUsedForkAlertId(currentFork.id);
+    setActiveForkTaunt(currentFork);
+    setShakeKey((k) => k + 1);
+    soundEngine.playForkTaunt();
+
+    if (forkTauntTimerRef.current !== null) {
+      window.clearTimeout(forkTauntTimerRef.current);
+    }
+    forkTauntTimerRef.current = window.setTimeout(() => {
+      setActiveForkTaunt(null);
+      forkTauntTimerRef.current = null;
+    }, 1450);
+  }, [state.forkAlert]);
+
   // Strictly filter secret toasts on render so previous player's buff never leaks for even 1 frame
   const safeVisibleToasts = useMemo(
     () => visibleToasts.filter((t) => !t.secretForColor || t.secretForColor === state.turn),
@@ -272,6 +311,12 @@ export function App() {
     setVisibleToasts([]);
     setGameOverDismissed(false);
     setQuickBarDismissedKey(null);
+    setActiveForkTaunt(null);
+    setUsedForkAlertId(null);
+    if (forkTauntTimerRef.current !== null) {
+      window.clearTimeout(forkTauntTimerRef.current);
+      forkTauntTimerRef.current = null;
+    }
     setShakeKey(0);
   }, [clearSniperTimers]);
 
@@ -589,8 +634,32 @@ export function App() {
       {/* Main Arcade Layout */}
       <main className="relative z-10 flex-1 max-w-7xl w-full mx-auto px-3 sm:px-6 py-4 sm:py-6">
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
-          {/* Left / Center: Quick Market Suggestion Bar + Chessboard + Legend */}
+          {/* Left / Center: Fork Taunt Button + Quick Market Bar + Chessboard + Legend */}
           <div className="lg:col-span-7 xl:col-span-7 flex flex-col items-center gap-3.5">
+            {showForkTauntButton && state.forkAlert && (
+              <div className="w-full max-w-[660px] flex items-center justify-between gap-3 px-3 py-2 bg-[#2a0810] border-4 border-[#facc15] pixel-shadow animate-pixel-toast">
+                <div className="flex items-center gap-2 text-xs text-[#fef08a] min-w-0">
+                  <PixelForkIcon className="w-5 h-5 shrink-0" />
+                  <span className="truncate">
+                    <strong className="font-pixel-title text-[9px] text-[#fb923c]">
+                      {COLOR_NAMES_TR[state.forkAlert.color].toUpperCase()} ÇATAL ATTI!
+                    </strong>{' '}
+                    ({state.forkAlert.knightSquare.toUpperCase()} →{' '}
+                    {state.forkAlert.targets.map((s) => s.toUpperCase()).join(', ')})
+                  </span>
+                </div>
+                <button
+                  type="button"
+                  data-testid="fork-taunt-btn"
+                  onClick={handleTriggerForkTaunt}
+                  className="shrink-0 inline-flex items-center gap-1.5 px-3 py-1.5 border-4 text-[#fef9c3] font-pixel-title text-[9px] sm:text-[10px] pixel-btn animate-fork-btn cursor-pointer"
+                >
+                  <PixelForkIcon className="w-4 h-4" />
+                  <span>FORK TAUNT!</span>
+                </button>
+              </div>
+            )}
+
             {showQuickMarketBar && (
               <QuickMarketBar
                 turn={state.turn}
@@ -609,6 +678,7 @@ export function App() {
               eligibleTargetSquares={eligibleTargetSquares}
               activeEffects={activeEffects}
               sniperSequence={sniperSequence}
+              activeForkTaunt={activeForkTaunt}
               isAnimating={isAnimating}
               shakeKey={shakeKey}
               flipped={flipped}

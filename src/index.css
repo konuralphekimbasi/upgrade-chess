@@ -465,6 +465,111 @@
   animation: enPassantBanner 1.65s steps(8) forwards;
 }
 
+/* ============================================================
+   KNIGHT "FORK!!!" TAUNT & DUAL-FORK ANIMATIONS (steps())
+   ============================================================ */
+
+@keyframes forkWaveLeft {
+  0%, 100% {
+    transform: translate(-2px, 0px) rotate(-26deg) scale(1);
+  }
+  25% {
+    transform: translate(-5px, -8px) rotate(-42deg) scale(1.15);
+  }
+  50% {
+    transform: translate(-2px, -3px) rotate(-18deg) scale(1.05);
+  }
+  75% {
+    transform: translate(-6px, -9px) rotate(-44deg) scale(1.15);
+  }
+}
+
+@keyframes forkWaveRight {
+  0%, 100% {
+    transform: translate(2px, 0px) rotate(26deg) scaleX(-1) scale(1);
+  }
+  25% {
+    transform: translate(5px, -8px) rotate(42deg) scaleX(-1) scale(1.15);
+  }
+  50% {
+    transform: translate(2px, -3px) rotate(18deg) scaleX(-1) scale(1.05);
+  }
+  75% {
+    transform: translate(6px, -9px) rotate(44deg) scaleX(-1) scale(1.15);
+  }
+}
+
+@keyframes forkTargetFlash {
+  0%, 100% {
+    opacity: 1;
+    box-shadow: inset 0 0 0 4px #ef4444, 0 0 0 2px #f97316;
+    background-color: rgba(239, 68, 68, 0.34);
+  }
+  50% {
+    opacity: 0.35;
+    box-shadow: inset 0 0 0 4px #facc15, 0 0 0 2px #ef4444;
+    background-color: rgba(249, 115, 22, 0.16);
+  }
+}
+
+@keyframes forkBannerBurst {
+  0% {
+    opacity: 0;
+    transform: translate(-50%, 14px) scale(0.7);
+  }
+  15% {
+    opacity: 1;
+    transform: translate(-50%, -6px) scale(1.22) rotate(-3deg);
+  }
+  30% {
+    opacity: 1;
+    transform: translate(-50%, -12px) scale(1.08) rotate(3deg);
+  }
+  45% {
+    opacity: 1;
+    transform: translate(-50%, -16px) scale(1.14) rotate(-2deg);
+  }
+  75% {
+    opacity: 1;
+    transform: translate(-50%, -28px) scale(1.05) rotate(0deg);
+  }
+  100% {
+    opacity: 0;
+    transform: translate(-50%, -48px) scale(0.92);
+  }
+}
+
+@keyframes forkBtnBlink {
+  0%, 100% {
+    border-color: #facc15;
+    background-color: #dc2626;
+  }
+  50% {
+    border-color: #fef9c3;
+    background-color: #ea580c;
+  }
+}
+
+.animate-fork-wave-left {
+  animation: forkWaveLeft 0.45s steps(4) infinite;
+}
+
+.animate-fork-wave-right {
+  animation: forkWaveRight 0.45s steps(4) infinite;
+}
+
+.animate-fork-target {
+  animation: forkTargetFlash 0.32s steps(2) infinite;
+}
+
+.animate-fork-banner {
+  animation: forkBannerBurst 1.45s steps(8) forwards;
+}
+
+.animate-fork-btn {
+  animation: forkBtnBlink 0.7s steps(2) infinite;
+}
+
 /* Retro square scrollbar */
 ::-webkit-scrollbar {
   width: 8px;

@@ -4,6 +4,7 @@ import {
   PixelBoltIcon,
   PixelCoinIcon,
   PixelCrosshairIcon,
+  PixelForkIcon,
   PixelGoldMineSvg,
   PixelPieceSvg,
   PixelShieldIcon,
@@ -14,6 +15,7 @@ import {
   UPGRADE_CATALOG,
   type BoardEffect,
   type BoardTheme,
+  type ForkAlert,
   type GameState,
   type PieceUpgrade,
   type SniperAnimationState,
@@ -28,6 +30,7 @@ interface ChessBoardProps {
   eligibleTargetSquares: Square[];
   activeEffects: BoardEffect[];
   sniperSequence: SniperAnimationState | null;
+  activeForkTaunt: ForkAlert | null;
   isAnimating: boolean;
   shakeKey: number;
   flipped: boolean;
@@ -91,6 +94,7 @@ export const ChessBoard: React.FC<ChessBoardProps> = ({
   eligibleTargetSquares,
   activeEffects,
   sniperSequence,
+  activeForkTaunt,
   isAnimating,
   shakeKey,
   flipped,
@@ -98,6 +102,11 @@ export const ChessBoard: React.FC<ChessBoardProps> = ({
   onSquareClick,
 }) => {
   const chess = useMemo(() => new Chess(state.fen), [state.fen]);
+
+  const forkTargetSet = useMemo(
+    () => new Set(activeForkTaunt?.targets ?? []),
+    [activeForkTaunt],
+  );
 
   const legalMoveMap = useMemo(() => {
     const map = new Map<Square, Move>();
@@ -268,6 +277,8 @@ export const ChessBoard: React.FC<ChessBoardProps> = ({
                 const isGoldMinePiece = piece?.type === 'p' && Boolean(goldMine);
                 const goldMineStored = goldMine?.storedCoins ?? 0;
                 const goldMineMax = goldMine?.maxCoins ?? GOLD_MINE_MAX_COINS;
+                const isForkTauntKnight = activeForkTaunt?.knightSquare === sq;
+                const isForkTauntTarget = forkTargetSet.has(sq);
 
                 return (
                   <button
@@ -357,7 +368,9 @@ export const ChessBoard: React.FC<ChessBoardProps> = ({
                       <div
                         className={[
                           'relative z-10 w-[82%] h-[82%] opacity-100 mix-blend-normal [isolation:isolate]',
-                          isSelected && !isGoldMinePiece ? 'animate-pixel-bounce' : '',
+                          (isSelected || isForkTauntKnight) && !isGoldMinePiece
+                            ? 'animate-pixel-bounce'
+                            : '',
                           isRecoiling ? 'animate-pixel-recoil' : '',
                           sniperFireBurst && !sniperSequence?.willBeBlocked
                             ? 'animate-sniper-hit'
@@ -373,6 +386,31 @@ export const ChessBoard: React.FC<ChessBoardProps> = ({
                           <PixelPieceSvg type={piece.type} color={piece.color} />
                         )}
                       </div>
+                    )}
+
+                    {/* Knight FORK!!! Dual Silver Pixel Forks Overlay (separate layer, never touches piece colors) */}
+                    {isForkTauntKnight && (
+                      <span
+                        data-testid="knight-dual-forks"
+                        aria-hidden="true"
+                        className="absolute inset-0 z-30 pointer-events-none overflow-visible"
+                      >
+                        <span className="absolute -left-2 -top-2 w-6 h-6 sm:w-7 sm:h-7 animate-fork-wave-left">
+                          <PixelForkIcon className="w-full h-full" />
+                        </span>
+                        <span className="absolute -right-2 -top-2 w-6 h-6 sm:w-7 sm:h-7 animate-fork-wave-right">
+                          <PixelForkIcon className="w-full h-full" />
+                        </span>
+                      </span>
+                    )}
+
+                    {/* Knight FORK!!! Threatened Target Flash Overlay */}
+                    {isForkTauntTarget && (
+                      <span
+                        data-testid={`fork-target-${sq}`}
+                        aria-hidden="true"
+                        className="absolute inset-0 z-25 pointer-events-none animate-fork-target"
+                      />
                     )}
 
                     {/* Bishop Sniper Crosshair Lock on Target Square */}
@@ -580,6 +618,30 @@ export const ChessBoard: React.FC<ChessBoardProps> = ({
                 <span className="inline-flex items-center gap-1.5 font-pixel-title text-[10px] sm:text-xs text-[#4ade80]">
                   <span>+2 COIN BONUS</span>
                   <PixelCoinIcon className="w-4 h-4" />
+                </span>
+              </div>
+            </div>
+          )}
+
+          {/* ==============================================================
+              KNIGHT FORK!!! BIG FIERY RETRO TAUNT BANNER OVER BOARD CENTER
+              ============================================================== */}
+          {activeForkTaunt && (
+            <div
+              key={activeForkTaunt.id}
+              data-testid="fork-taunt-banner"
+              className="absolute left-1/2 top-1/2 z-40 pointer-events-none animate-fork-banner"
+            >
+              <div className="px-5 py-3 bg-[#2a0810] border-4 border-[#facc15] pixel-shadow-lg flex flex-col items-center gap-1.5">
+                <div className="flex items-center gap-2.5">
+                  <PixelForkIcon className="w-6 h-6 sm:w-7 sm:h-7" />
+                  <span className="font-pixel-title text-lg sm:text-2xl text-[#fef08a] tracking-widest drop-shadow-[0_4px_0_#dc2626] whitespace-nowrap">
+                    FORK!!!
+                  </span>
+                  <PixelForkIcon className="w-6 h-6 sm:w-7 sm:h-7 scale-x-[-1]" />
+                </div>
+                <span className="font-pixel-title text-[9px] sm:text-[10px] text-[#fb923c] whitespace-nowrap">
+                  {activeForkTaunt.targets.length} TAŞ ÇATALDA!
                 </span>
               </div>
             </div>

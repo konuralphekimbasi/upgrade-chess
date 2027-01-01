@@ -364,6 +364,38 @@ describe('Tactical Upgrade Chess Engine', () => {
     });
   });
 
+  describe('Knight Fork Detection (FORK!!! Taunt)', () => {
+    it('detects a Royal Fork (King + Rook) and includes Gold Mine / Shielded targets', () => {
+      // White Knight on b5 jumps to c7 forking Black King (e8) and Black Rook (a8)
+      const fen = 'r3k3/8/8/1N6/8/8/8/4K3 w - - 0 1';
+      let state = createInitialGameState({
+        fen,
+        initialModifiers: {
+          a8: [{ id: 's1', type: 'shield', charges: 1, purchasedOnTurn: 1 }],
+        },
+      });
+      state = applyMove(state, 'b5', 'c7');
+
+      expect(state.forkAlert).not.toBeNull();
+      expect(state.forkAlert?.knightSquare).toBe('c7');
+      expect(state.forkAlert?.color).toBe('w');
+      expect(state.forkAlert?.targets.sort()).toEqual(['a8', 'e8']);
+      // Turn passed normally to Black (fork detection never alters turn/coins)
+      expect(state.turn).toBe('b');
+
+      // Once Black moves out of check (e8 -> d7), White's forkAlert clears
+      state = applyMove(state, 'e8', 'd7');
+      expect(state.forkAlert).toBeNull();
+    });
+
+    it('returns null forkAlert when Knight threatens fewer than 2 enemy pieces', () => {
+      const fen = '4k3/8/8/8/8/8/8/1N2K3 w - - 0 1';
+      let state = createInitialGameState({ fen });
+      state = applyMove(state, 'b1', 'c3');
+      expect(state.forkAlert).toBeNull();
+    });
+  });
+
   describe('Game Over & Reducer Reset', () => {
     it('detects checkmate and resets cleanly via gameReducer', () => {
       // Fool's mate setup: Black Qh4#

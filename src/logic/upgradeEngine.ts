@@ -8,6 +8,7 @@ import {
   type BoardEffect,
   type Color,
   type CreateGameOptions,
+  type ForkAlert,
   type GameEventLog,
   type GameOverState,
   type GameState,
@@ -191,6 +192,91 @@ function tickGoldMinesForTurn(
   return { modifiers: nextModifiers, goldEarned, logs, toasts, effects, payoutCount };
 }
 
+const KNIGHT_OFFSETS: ReadonlyArray<readonly [number, number]> = [
+  [-2, -1],
+  [-2, 1],
+  [-1, -2],
+  [-1, 2],
+  [1, -2],
+  [1, 2],
+  [2, -1],
+  [2, 1],
+];
+
+const FILE_CHARS = 'abcdefgh';
+
+/**
+ * Checks whether any Knight belonging to `attackerColor` currently threatens
+ * 2 or more enemy pieces (including King, shielded pieces, and Gold Mine pawns).
+ * Prioritizes `preferredSquare` (the Knight that just moved) when provided.
+ */
+export function detectKnightFork(
+  fen: string,
+  attackerColor: Color,
+  preferredSquare?: Square,
+): ForkAlert | null {
+  const chess = new Chess(fen);
+  const enemyColor: Color = attackerColor === 'w' ? 'b' : 'w';
+
+  const getEnemyTargetsFrom = (sq: Square): Square[] => {
+    const fileIdx = FILE_CHARS.indexOf(sq[0]);
+    const rankNum = Number(sq[1]);
+    const targets: Square[] = [];
+
+    for (const [df, dr] of KNIGHT_OFFSETS) {
+      const nf = fileIdx + df;
+      const nr = rankNum + dr;
+      if (nf < 0 || nf > 7 || nr < 1 || nr > 8) continue;
+      const targetSq = `${FILE_CHARS[nf]}${nr}` as Square;
+      const occupant = chess.get(targetSq);
+      if (occupant && occupant.color === enemyColor) {
+        targets.push(targetSq);
+      }
+    }
+    return targets;
+  };
+
+  // 1. Check the just-moved Knight first
+  if (preferredSquare) {
+    const piece = chess.get(preferredSquare);
+    if (piece && piece.color === attackerColor && piece.type === 'n') {
+      const targets = getEnemyTargetsFrom(preferredSquare);
+      if (targets.length >= 2) {
+        return {
+          id: nextId('fork'),
+          knightSquare: preferredSquare,
+          targets,
+          color: attackerColor,
+        };
+      }
+    }
+  }
+
+  // 2. Check all friendly Knights on the board, picking the strongest fork if any
+  let bestSquare: Square | null = null;
+  let bestTargets: Square[] = [];
+  for (const row of chess.board()) {
+    for (const cell of row) {
+      if (!cell || cell.color !== attackerColor || cell.type !== 'n') continue;
+      const targets = getEnemyTargetsFrom(cell.square);
+      if (targets.length >= 2 && targets.length > bestTargets.length) {
+        bestSquare = cell.square;
+        bestTargets = targets;
+      }
+    }
+  }
+
+  if (bestSquare) {
+    return {
+      id: nextId('fork'),
+      knightSquare: bestSquare,
+      targets: bestTargets,
+      color: attackerColor,
+    };
+  }
+  return null;
+}
+
 export function createInitialGameState(options: CreateGameOptions = {}): GameState {
   const chess = options.fen ? new Chess(options.fen) : new Chess();
   const startingScores = options.startingScores ?? { w: 0, b: 0 };
@@ -204,6 +290,7 @@ export function createInitialGameState(options: CreateGameOptions = {}): GameSta
     capturedBy: { w: [], b: [] },
     lastMove: null,
     doubleStep: null,
+    forkAlert: null,
     logs: [
       {
         id: nextId('log'),
@@ -621,6 +708,7 @@ export function applyMove(
       pieceModifiers: nextModifiers,
       lastMove: { from, to, intercepted: true },
       doubleStep: null,
+      forkAlert: null,
       logs: [...newLogs, ...state.logs].slice(0, 120),
       toasts: newToasts,
       effects: newEffects,
@@ -835,6 +923,7 @@ export function applyMove(
       capturedBy: nextCapturedBy,
       lastMove: { from, to },
       doubleStep: null,
+      forkAlert: null,
       logs: [...newLogs, ...state.logs].slice(0, 120),
       toasts: newToasts,
       effects: newEffects,
@@ -963,6 +1052,13 @@ export function applyMove(
     nextPointsEarned[finalTurn] += goldEarned;
   }
 
+  // Detect whether mover's Knight(s) now fork 2+ enemy pieces (pure visual taunt trigger)
+  const forkAlert = detectKnightFork(
+    finalFen,
+    mover,
+    executed.piece === 'n' ? to : undefined,
+  );
+
   return {
     ...state,
     fen: finalFen,
@@ -973,6 +1069,7 @@ export function applyMove(
     capturedBy: nextCapturedBy,
     lastMove: { from, to },
     doubleStep: nextDoubleStep,
+    forkAlert,
     logs: [...newLogs, ...state.logs].slice(0, 120),
     toasts: newToasts,
     effects: newEffects,

@@ -451,6 +451,34 @@ export const PixelCrosshairIcon: React.FC<PixelIconProps> = ({
 }) => renderPixelIcon(CROSSHAIR_SPRITE, CROSSHAIR_PALETTE, 16, 16, className);
 
 /* ============================================================================
+ * 12x12 GLEAMING SILVER PIXEL-ART FORK ICON (For Knight "FORK!!!" Taunt)
+ * ============================================================================ */
+const FORK_SPRITE = [
+  '.O..OO..O...',
+  '.OH.OH..OH..',
+  '.OH.OH..OH..',
+  '.OM.OM..OM..',
+  '.OHMMMMMMO..',
+  '..OHMMMMO...',
+  '...OOMOO....',
+  '....OHMO....',
+  '....OMSO....',
+  '....OHMO....',
+  '....OMSO....',
+  '....OOOO....',
+];
+
+const FORK_PALETTE: Record<string, string> = {
+  O: '#0b0817',
+  H: '#ffffff',
+  M: '#e2e8f0',
+  S: '#94a3b8',
+};
+
+export const PixelForkIcon: React.FC<PixelIconProps> = ({ className = 'w-4 h-4' }) =>
+  renderPixelIcon(FORK_SPRITE, FORK_PALETTE, 12, 12, className);
+
+/* ============================================================================
  * 16x16 PIXEL-ART GOLD MINE SPRITE (Replaces Pawn when upgraded to Altın Madeni)
  * Features glowing gold ingots, a crossed pixel pickaxe, and team-colored cart/base
  * ============================================================================ */

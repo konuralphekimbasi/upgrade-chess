@@ -186,6 +186,13 @@ export interface DoubleStepState {
   step1From: Square;
 }
 
+export interface ForkAlert {
+  id: string;
+  knightSquare: Square;
+  targets: Square[];
+  color: Color;
+}
+
 export interface SniperAnimationState {
   id: string;
   from: Square;
@@ -230,6 +237,7 @@ export interface GameState {
   capturedBy: Record<Color, PieceSymbol[]>;
   lastMove: { from: Square; to: Square; intercepted?: boolean } | null;
   doubleStep: DoubleStepState | null;
+  forkAlert: ForkAlert | null;
   logs: GameEventLog[];
   toasts: ToastNotification[];
   effects: BoardEffect[];

@@ -493,6 +493,40 @@ export function playMineRaid(): void {
   playOsc(ctx, { type: 'square', startFreq: 1567.98, duration: 0.15, delay: 0.2, volume: 0.07 });
 }
 
+/** Playful, cheeky 8-bit arcade taunt horn / fanfare for Knight "FORK!!!" */
+export function playForkTaunt(): void {
+  if (muted) return;
+  const ctx = getAudioContext();
+  if (!ctx) return;
+
+  // Classic mischievous arcade brass/taunt riff: high-low-high-HIGH!
+  const riff: Array<{ freq: number; delay: number; dur: number }> = [
+    { freq: 783.99, delay: 0, dur: 0.065 }, // G5
+    { freq: 587.33, delay: 0.07, dur: 0.065 }, // D5
+    { freq: 783.99, delay: 0.14, dur: 0.07 }, // G5
+    { freq: 1046.5, delay: 0.22, dur: 0.09 }, // C6
+    { freq: 987.77, delay: 0.32, dur: 0.07 }, // B5
+    { freq: 1174.66, delay: 0.4, dur: 0.24 }, // D6!
+  ];
+
+  riff.forEach(({ freq, delay, dur }) => {
+    playOsc(ctx, {
+      type: 'square',
+      startFreq: freq,
+      duration: dur,
+      delay,
+      volume: 0.075,
+    });
+    playOsc(ctx, {
+      type: 'sawtooth',
+      startFreq: freq * 0.5,
+      duration: dur,
+      delay,
+      volume: 0.045,
+    });
+  });
+}
+
 export const soundEngine = {
   unlock: unlockAudio,
   setMuted: setSoundMuted,
@@ -505,6 +539,7 @@ export const soundEngine = {
   playEnPassant,
   playMineComplete,
   playMineRaid,
+  playForkTaunt,
   playShieldBreak,
   playBuy,
   playArmorPierce,
