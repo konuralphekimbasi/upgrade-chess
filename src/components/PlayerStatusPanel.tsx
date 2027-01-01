@@ -27,6 +27,7 @@ export interface CoinGainBadge {
 interface PlayerStatusPanelProps {
   state: GameState;
   gameMode: GameMode;
+  botColor: Color;
   coinGainByColor: Partial<Record<Color, CoinGainBadge>>;
   inlineAlert: ToastNotification | null;
   coinDropSeq: number;
@@ -82,6 +83,7 @@ function countGoldMines(state: GameState, color: Color): number {
 export const PlayerStatusPanel: React.FC<PlayerStatusPanelProps> = ({
   state,
   gameMode,
+  botColor,
   coinGainByColor,
   inlineAlert,
   coinDropSeq,
@@ -294,9 +296,10 @@ export const PlayerStatusPanel: React.FC<PlayerStatusPanelProps> = ({
                   <span className="font-pixel-title text-[8px] text-[#f5f0e1]">
                     {color === 'w' ? 'P1' : 'P2'} {COLOR_NAMES_TR[color].toUpperCase()}
                   </span>
-                  {color === 'b' && isBotMode && (
+                  {isBotMode && color === botColor && (
                     <span
-                      data-testid="p2-cpu-badge"
+                      data-testid={color === 'b' ? 'p2-cpu-badge' : 'p1-cpu-badge'}
+                      data-cpu-color={color}
                       className="px-1 py-0.5 bg-[#991b1b] border border-[#facc15] text-[#fef08a] font-pixel-title text-[6px] leading-none"
                     >
                       CPU

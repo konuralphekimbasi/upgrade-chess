@@ -6,7 +6,13 @@ import { MarketPanel } from './components/MarketPanel';
 import { QuickMarketBar } from './components/QuickMarketBar';
 import { PlayerStatusPanel, type CoinGainBadge } from './components/PlayerStatusPanel';
 import { EventLogPanel } from './components/EventLogPanel';
-import { GameOverModal, PromotionModal, RulesModal } from './components/GameModals';
+import {
+  GameOverModal,
+  PromotionModal,
+  RulesModal,
+  SideSelectionModal,
+  type SideChoice,
+} from './components/GameModals';
 import {
   PixelBoltIcon,
   PixelCoinIcon,
@@ -143,6 +149,8 @@ export function App() {
     createInitialGameState(),
   );
   const [gameMode, setGameMode] = useState<GameMode>('2p');
+  const [playerColor, setPlayerColor] = useState<Color>('w');
+  const [pendingBotMode, setPendingBotMode] = useState<GameMode | null>(null);
 
   const [selectedSquare, setSelectedSquare] = useState<Square | null>(null);
   const [targetingUpgrade, setTargetingUpgrade] = useState<UpgradeType | null>(null);
@@ -152,7 +160,7 @@ export function App() {
   const [promotionSequence, setPromotionSequence] = useState<PromotionAnimationState | null>(null);
   const [pieceMoveSequence, setPieceMoveSequence] = useState<PieceMoveAnimationState | null>(null);
   const [rookDustTrails, setRookDustTrails] = useState<RookDustTrailEntry[]>([]);
-  const [flipped, setFlipped] = useState(false);
+  const [twoPFlipped, setTwoPFlipped] = useState(false);
   const [theme, setTheme] = useState<BoardTheme>('vintage');
   const [soundEnabled, setSoundEnabled] = useState(true);
   const [coinDropSeq, setCoinDropSeq] = useState(0);
@@ -203,6 +211,8 @@ export function App() {
   const botRequestSeqRef = useRef(0);
   const botBoughtThisTurnRef = useRef(false);
   const botMemoryRef = useRef<BotMemory>(createInitialBotMemory());
+  const boardFlipTimerRef = useRef<number | null>(null);
+  const lastAutoFlippedTurnRef = useRef<Color>('w');
   const lastMoveWasSniperRef = useRef<{ blocked: boolean; pierced: boolean } | null>(null);
   const lastMoveWasCastlingRef = useRef(false);
   const lastMoveWasPromotionRef = useRef<PromotionPiece | null>(null);
@@ -324,6 +334,9 @@ export function App() {
       }
       if (inlineAlertTimerRef.current !== null) {
         window.clearTimeout(inlineAlertTimerRef.current);
+      }
+      if (boardFlipTimerRef.current !== null) {
+        window.clearTimeout(boardFlipTimerRef.current);
       }
       for (const timerId of Object.values(coinGainTimersRef.current)) {
         if (timerId !== undefined) window.clearTimeout(timerId);
@@ -698,8 +711,37 @@ export function App() {
   }, [state, targetingUpgrade, isAnimating]);
 
   const isBotMode = gameMode !== '2p';
-  const isBotTurn = isBotMode && state.turn === 'b' && !state.gameOver;
+  const botColor: Color = playerColor === 'w' ? 'b' : 'w';
+  const isBotTurn = isBotMode && state.turn === botColor && !state.gameOver;
   const isBotControllingTurn = isBotTurn && isBotModeActive(gameMode);
+  // In 2P mode, viewer is active turn; in VS BOT modes, viewer is strictly the human player (never leaks bot secrets!)
+  const viewerColor: Color = isBotMode ? playerColor : state.turn;
+  // In VS BOT modes, board angle is strictly locked to the player's chosen side; in 2P mode it auto-flips after each move!
+  const isBoardFlipped = isBotMode ? playerColor === 'b' : twoPFlipped;
+
+  // Auto-flip chessboard in 2P mode ~380ms after each move & animation finishes
+  useEffect(() => {
+    if (boardFlipTimerRef.current !== null) {
+      window.clearTimeout(boardFlipTimerRef.current);
+      boardFlipTimerRef.current = null;
+    }
+    if (gameMode !== '2p' || isAnimating || state.gameOver) return;
+    if (lastAutoFlippedTurnRef.current === state.turn) return;
+
+    const targetTurn = state.turn;
+    boardFlipTimerRef.current = window.setTimeout(() => {
+      lastAutoFlippedTurnRef.current = targetTurn;
+      setTwoPFlipped(targetTurn === 'b');
+      boardFlipTimerRef.current = null;
+    }, 380);
+
+    return () => {
+      if (boardFlipTimerRef.current !== null) {
+        window.clearTimeout(boardFlipTimerRef.current);
+        boardFlipTimerRef.current = null;
+      }
+    };
+  }, [gameMode, state.turn, isAnimating, state.gameOver]);
 
   const activeCoins = state.scores[state.turn];
   const quickBarTurnKey = `${state.turn}-${state.turnNumber}-${activeCoins}`;
@@ -751,11 +793,11 @@ export function App() {
 
   const safeInlineAlert = useMemo(() => {
     if (!inlineAlert) return null;
-    if (inlineAlert.secretForColor && inlineAlert.secretForColor !== state.turn) {
+    if (inlineAlert.secretForColor && inlineAlert.secretForColor !== viewerColor) {
       return null;
     }
     return inlineAlert;
-  }, [inlineAlert, state.turn]);
+  }, [inlineAlert, viewerColor]);
 
   const pushLocalAlert = useCallback((alert: Omit<ToastNotification, 'id'>) => {
     const id = `local_alert_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
@@ -779,9 +821,15 @@ export function App() {
   }, []);
 
   const resetForMode = useCallback(
-    (targetMode: GameMode) => {
+    (targetMode: GameMode, targetPlayerColor: Color = playerColor) => {
       soundEngine.unlock();
       clearBotTimer();
+      if (boardFlipTimerRef.current !== null) {
+        window.clearTimeout(boardFlipTimerRef.current);
+        boardFlipTimerRef.current = null;
+      }
+      lastAutoFlippedTurnRef.current = 'w';
+      setTwoPFlipped(false);
       stockfishEngine.resetGame();
       botBoughtThisTurnRef.current = false;
       botMemoryRef.current = createInitialBotMemory();
@@ -806,13 +854,17 @@ export function App() {
       lastMoveWasCastlingRef.current = false;
       lastMoveWasPromotionRef.current = null;
       lastMoveWasCustomAnimRef.current = false;
+      const targetBotColor: Color = targetPlayerColor === 'w' ? 'b' : 'w';
       dispatch({
         type: 'RESET_GAME',
         options: {
-          players: {
-            w: 'human',
-            b: targetMode === '2p' ? 'human' : 'ai',
-          },
+          players:
+            targetMode === '2p'
+              ? { w: 'human', b: 'human' }
+              : {
+                  w: targetBotColor === 'w' ? 'ai' : 'human',
+                  b: targetBotColor === 'b' ? 'ai' : 'human',
+                },
         },
       });
       setSelectedSquare(null);
@@ -856,6 +908,7 @@ export function App() {
       setShakeKey(0);
     },
     [
+      playerColor,
       clearBotTimer,
       clearSniperTimers,
       clearCastlingTimers,
@@ -867,16 +920,38 @@ export function App() {
   );
 
   const handleResetGame = useCallback(() => {
-    resetForMode(gameMode);
-  }, [gameMode, resetForMode]);
+    resetForMode(gameMode, playerColor);
+  }, [gameMode, playerColor, resetForMode]);
 
   const handleSelectGameMode = useCallback(
     (nextMode: GameMode) => {
-      if (nextMode === gameMode) return;
-      setGameMode(nextMode);
-      resetForMode(nextMode);
+      soundEngine.unlock();
+      if (nextMode === '2p') {
+        setPendingBotMode(null);
+        if (gameMode === '2p') return;
+        setPlayerColor('w');
+        setGameMode('2p');
+        resetForMode('2p', 'w');
+        return;
+      }
+      // For any VS BOT difficulty, open Side Selection modal before starting
+      setPendingBotMode(nextMode);
     },
     [gameMode, resetForMode],
+  );
+
+  const handleConfirmBotSide = useCallback(
+    (choice: SideChoice) => {
+      if (!pendingBotMode) return;
+      const chosenColor: Color =
+        choice === 'random' ? (Math.random() < 0.5 ? 'w' : 'b') : choice;
+      const targetMode = pendingBotMode;
+      setPendingBotMode(null);
+      setPlayerColor(chosenColor);
+      setGameMode(targetMode);
+      resetForMode(targetMode, chosenColor);
+    },
+    [pendingBotMode, resetForMode],
   );
 
   const handleRejectedMarketClick = useCallback(() => {
@@ -1593,10 +1668,10 @@ export function App() {
   // on reset/mode switch, and routes every bot move & purchase through full animations/SFX.
   // =========================================================================
   useEffect(() => {
-    if (state.turn !== 'b') {
+    if (state.turn !== botColor) {
       botBoughtThisTurnRef.current = false;
     }
-    if (!isBotControllingTurn || isAnimating || pendingPromotion) {
+    if (!isBotControllingTurn || isAnimating || pendingPromotion || pendingBotMode) {
       clearBotTimer();
       return;
     }
@@ -1682,6 +1757,7 @@ export function App() {
       });
 
       const decisionPromise = chooseBotActionAsync(state, gameMode, {
+        botColor,
         alreadyBoughtThisTurn: botBoughtThisTurnRef.current,
         memory: botMemoryRef.current,
       });
@@ -1693,6 +1769,7 @@ export function App() {
       botTimerRef.current = window.setTimeout(() => {
         botTimerRef.current = null;
         void chooseBotActionAsync(state, gameMode, {
+          botColor,
           alreadyBoughtThisTurn: botBoughtThisTurnRef.current,
           memory: botMemoryRef.current,
         }).then((action) => {
@@ -1706,7 +1783,9 @@ export function App() {
     isBotControllingTurn,
     isAnimating,
     pendingPromotion,
+    pendingBotMode,
     gameMode,
+    botColor,
     state,
     clearBotTimer,
     clearFreezeForSquares,
@@ -1740,6 +1819,9 @@ export function App() {
       <div
         data-testid="arcade-cabinet"
         data-game-mode={gameMode}
+        data-player-color={playerColor}
+        data-bot-color={isBotMode ? botColor : 'none'}
+        data-board-flipped={isBoardFlipped ? 'true' : 'false'}
         data-bot-turn={isBotTurn ? 'true' : 'false'}
         className="arcade-cabinet rounded-2xl w-full max-w-[1220px] flex flex-col overflow-hidden relative z-10"
       >
@@ -1878,7 +1960,8 @@ export function App() {
                     frozenSquares={frozenSquares}
                     isAnimating={isAnimating}
                     shakeKey={shakeKey}
-                    flipped={flipped}
+                    flipped={isBoardFlipped}
+                    viewerColor={viewerColor}
                     theme={theme}
                     onSquareClick={handleSquareClick}
                   />
@@ -1932,6 +2015,7 @@ export function App() {
                   <PlayerStatusPanel
                     state={state}
                     gameMode={gameMode}
+                    botColor={botColor}
                     coinGainByColor={coinGainByColor}
                     inlineAlert={safeInlineAlert}
                     coinDropSeq={coinDropSeq}
@@ -1944,6 +2028,8 @@ export function App() {
                   <div ref={marketWrapperRef} className="shrink-0">
                     <MarketPanel
                       state={state}
+                      viewerColor={viewerColor}
+                      isBotTurn={isBotControllingTurn}
                       selectedSquare={selectedSquare}
                       targetingUpgrade={targetingUpgrade}
                       focusPulseSeq={marketFocusSeq}
@@ -2007,9 +2093,20 @@ export function App() {
 
             <button
               type="button"
-              onClick={() => setFlipped((f) => !f)}
-              title="Tahtayı 180° çevir"
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-[#2563eb] hover:bg-[#3b82f6] border-2 border-[#1c1917] text-[#fefce8] text-xs font-bold arcade-btn cursor-pointer"
+              disabled={isBotMode}
+              onClick={() => {
+                if (!isBotMode) setTwoPFlipped((f) => !f);
+              }}
+              title={
+                isBotMode
+                  ? 'Bot modunda tahta seçtiğin tarafta sabit kalır'
+                  : 'Tahtayı 180° çevir'
+              }
+              className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full border-2 border-[#1c1917] text-xs font-bold arcade-btn ${
+                isBotMode
+                  ? 'bg-[#3b3530] text-[#a8a29e] opacity-60 cursor-not-allowed'
+                  : 'bg-[#2563eb] hover:bg-[#3b82f6] text-[#fefce8] cursor-pointer'
+              }`}
             >
               <ArrowUpDown className="w-3.5 h-3.5 text-[#fef08a]" />
               <span className="hidden sm:inline">Çevir</span>
@@ -2076,6 +2173,14 @@ export function App() {
       </div>
 
       {/* Modals */}
+      {pendingBotMode && (
+        <SideSelectionModal
+          mode={pendingBotMode}
+          onSelect={handleConfirmBotSide}
+          onCancel={() => setPendingBotMode(null)}
+        />
+      )}
+
       {pendingPromotion && (
         <PromotionModal
           color={state.turn}

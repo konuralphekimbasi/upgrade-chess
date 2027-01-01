@@ -504,4 +504,40 @@ describe('BOT: EKSTRA ZOR (Hybrid Stockfish MultiPV=5 + Fair-Play Reranker — S
       to: 'e1',
     });
   });
+
+  it('supports White Bot (botColor: "w") when the human chooses Black: plays opening move and enforces fair-play visibility', async () => {
+    // 1) White Bot plays legal opening move on turn 1 when player chooses Black
+    const initial = createInitialGameState();
+    const whiteOpening = chooseBotAction(initial, 'bot-medium', {
+      botColor: 'w',
+      rng: () => 0.5,
+    });
+    expect(whiteOpening?.type).toBe('MAKE_MOVE');
+
+    // 2) White Bot fair-play: strips unrevealed Black hidden shield, landmine, and decoyGoldMine
+    let state = createInitialGameState({
+      fen: 'rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR b - - 0 1',
+      startingScores: { w: 2, b: 12 },
+    });
+    state = purchaseUpgrade(state, 'd8', 'shield');
+    state = purchaseUpgrade(state, 'e5', 'landmine');
+    state = purchaseUpgrade(state, 'a7', 'decoyGoldMine');
+    state = applyMove(state, 'e7', 'e6'); // pass to White Bot
+
+    const whiteView = buildBotVisibleView(state, 'w');
+    expect(whiteView.botColor).toBe('w');
+    expect(whiteView.radarRevealedEnemyModifiers['d8']).toBeUndefined();
+    expect(whiteView.radarRevealedEnemyLandmines).toHaveLength(0);
+    expect(whiteView.radarRevealedEnemyDecoys).toHaveLength(0);
+    expect(whiteView.enemyPublicGoldMines).toContain('a7');
+
+    // 3) White Bot in BOT: EKSTRA ZOR also works with botColor: 'w'
+    const asyncWhiteAction = await chooseBotActionAsync(state, 'bot-extra-hard', {
+      botColor: 'w',
+      alreadyBoughtThisTurn: true,
+      topMovesProvider: async () => [],
+      rng: () => 0.5,
+    });
+    expect(asyncWhiteAction?.type).toBe('MAKE_MOVE');
+  });
 });

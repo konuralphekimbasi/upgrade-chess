@@ -104,6 +104,8 @@ export interface BotVisibleView {
 }
 
 export interface BotDecisionOptions {
+  /** Which color the bot is playing (defaults to 'b', supports 'w' when player picks Black) */
+  botColor?: Color;
   alreadyBoughtThisTurn?: boolean;
   memory?: BotMemory;
   rng?: () => number;
@@ -130,7 +132,25 @@ const EXTENDED_CENTER = new Set<string>([
 const STRATEGIC_BLACK_MINE_SQUARES: readonly Square[] = [
   'd5', 'e5', 'c5', 'f5', 'd6', 'e6', 'c6', 'f6', 'b5', 'g5',
 ];
-const SAFE_BLACK_MINE_PAWN_FILES = new Set<string>(['a', 'b', 'g', 'h', 'c', 'f']);
+const STRATEGIC_WHITE_MINE_SQUARES: readonly Square[] = [
+  'd4', 'e4', 'c4', 'f4', 'd3', 'e3', 'c3', 'f3', 'b4', 'g4',
+];
+const SAFE_MINE_PAWN_FILES = new Set<string>(['a', 'b', 'g', 'h', 'c', 'f']);
+
+function isAdvancedForColor(sq: Square, color: Color): boolean {
+  const r = Number(sq[1]);
+  return color === 'w' ? r >= 3 : r <= 6;
+}
+
+function isInvadingBotHalf(sq: Square, botColor: Color): boolean {
+  const r = Number(sq[1]);
+  return botColor === 'w' ? r <= 4 : r >= 5;
+}
+
+function isCentralAdvance(sq: Square, enemyColor: Color): boolean {
+  const r = Number(sq[1]);
+  return enemyColor === 'w' ? r >= 4 : r <= 5;
+}
 
 /* ============================================================================
  * PIECE-SQUARE TABLES (From White's perspective: row 0 = rank 8, row 7 = rank 1)
@@ -1034,7 +1054,7 @@ export function chooseMediumBotAction(
           if (!p || p.type === 'p') return { sq, priority: -1 };
           let priority = PIECE_VALUES[p.type];
           if (enemyAttacked.has(sq)) priority += 260;
-          if (Number(sq[1]) <= 6) priority += 60;
+          if (isAdvancedForColor(sq, botColor)) priority += 60;
           return { sq, priority };
         })
         .filter((x) => x.priority > 0)
@@ -1057,8 +1077,7 @@ export function chooseMediumBotAction(
             return { sq, priority: -1 };
           }
           let priority = PIECE_VALUES[p.type];
-          const rank = Number(sq[1]);
-          if (rank >= 4) priority += 120;
+          if (isCentralAdvance(sq, enemyColor)) priority += 120;
           if (INNER_CENTER.has(sq)) priority += 70;
           return { sq, priority };
         })
@@ -1081,7 +1100,9 @@ export function chooseMediumBotAction(
       rng() < 0.45
     ) {
       const eligibleSet = new Set(view.eligibleLandmineSquares);
-      const preferred = STRATEGIC_BLACK_MINE_SQUARES.filter((sq) => eligibleSet.has(sq));
+      const strategicList =
+        botColor === 'w' ? STRATEGIC_WHITE_MINE_SQUARES : STRATEGIC_BLACK_MINE_SQUARES;
+      const preferred = strategicList.filter((sq) => eligibleSet.has(sq));
       const pool = preferred.length > 0 ? preferred : view.eligibleLandmineSquares;
       const targetSq = pickRandom(pool.slice(0, Math.min(4, pool.length)), rng);
       return {
@@ -1101,7 +1122,7 @@ export function chooseMediumBotAction(
 
       if (bluffRoll < 0.25 && view.eligibleDecoyGoldMinePawns.length > 0) {
         const tempting = view.eligibleDecoyGoldMinePawns.filter(
-          (sq) => Number(sq[1]) <= 6 || enemyAttacked.has(sq),
+          (sq) => isAdvancedForColor(sq, botColor) || enemyAttacked.has(sq),
         );
         const decoyPool =
           tempting.length > 0 ? tempting : view.eligibleDecoyGoldMinePawns;
@@ -1113,7 +1134,7 @@ export function chooseMediumBotAction(
       }
 
       if (safePawns.length > 0) {
-        const flankSafe = safePawns.filter((sq) => SAFE_BLACK_MINE_PAWN_FILES.has(sq[0]));
+        const flankSafe = safePawns.filter((sq) => SAFE_MINE_PAWN_FILES.has(sq[0]));
         const minePool = flankSafe.length > 0 ? flankSafe : safePawns;
         return {
           type: 'BUY_UPGRADE',
@@ -1247,7 +1268,9 @@ function chooseHardPreMoveAction(
           .filter((sq) => {
             if (memory.scannedEnemySquares.has(sq)) return false;
             const p = chess.get(sq);
-            return Boolean(p && (p.type === 'q' || p.type === 'r') && Number(sq[1]) >= 3);
+            return Boolean(
+              p && (p.type === 'q' || p.type === 'r') && isAdvancedForColor(sq, enemyColor),
+            );
           })
           .sort((a, b) => {
             const pa = chess.get(a);
@@ -1277,7 +1300,7 @@ function chooseHardPreMoveAction(
           if (!p || p.type === 'p') return { sq, priority: -1 };
           let priority = PIECE_VALUES[p.type];
           if (enemyAttacked.has(sq)) priority += 320;
-          if (Number(sq[1]) <= 6) priority += 80;
+          if (isAdvancedForColor(sq, botColor)) priority += 80;
           return { sq, priority };
         })
         .filter((x) => x.priority > 0)
@@ -1299,9 +1322,8 @@ function chooseHardPreMoveAction(
           const p = chess.get(sq);
           if (!p || p.type === 'p') return { sq, priority: -1 };
           let priority = PIECE_VALUES[p.type];
-          const rank = Number(sq[1]);
-          if (rank >= 5) priority += 180;
-          else if (rank >= 4) priority += 110;
+          if (isInvadingBotHalf(sq, botColor)) priority += 180;
+          else if (isCentralAdvance(sq, enemyColor)) priority += 110;
           if (INNER_CENTER.has(sq)) priority += 75;
           return { sq, priority };
         })
@@ -1327,12 +1349,18 @@ function chooseHardPreMoveAction(
       const attackLaneSquares = view.eligibleLandmineSquares.filter((sq) =>
         enemyAttacked.has(sq),
       );
-      const strategicFallback = STRATEGIC_BLACK_MINE_SQUARES.filter((sq) =>
+      const strategicList =
+        botColor === 'w' ? STRATEGIC_WHITE_MINE_SQUARES : STRATEGIC_BLACK_MINE_SQUARES;
+      const strategicFallback = strategicList.filter((sq) =>
         view.eligibleLandmineSquares.includes(sq),
       );
       const pool =
         attackLaneSquares.length > 0
-          ? attackLaneSquares.sort((a, b) => Number(a[1]) - Number(b[1]))
+          ? attackLaneSquares.sort((a, b) =>
+              botColor === 'w'
+                ? Number(b[1]) - Number(a[1])
+                : Number(a[1]) - Number(b[1]),
+            )
           : strategicFallback.length > 0
             ? strategicFallback
             : view.eligibleLandmineSquares;
@@ -1361,7 +1389,7 @@ function chooseHardPreMoveAction(
         view.ownDecoyGoldMines.length < 2
       ) {
         const tempting = view.eligibleDecoyGoldMinePawns.filter(
-          (sq) => enemyAttacked.has(sq) || Number(sq[1]) <= 6,
+          (sq) => enemyAttacked.has(sq) || isAdvancedForColor(sq, botColor),
         );
         const decoyPool =
           tempting.length > 0 ? tempting : view.eligibleDecoyGoldMinePawns;
@@ -1373,7 +1401,7 @@ function chooseHardPreMoveAction(
       }
 
       if (safePawns.length > 0 && ownRealMinesCount < 2) {
-        const flankSafe = safePawns.filter((sq) => SAFE_BLACK_MINE_PAWN_FILES.has(sq[0]));
+        const flankSafe = safePawns.filter((sq) => SAFE_MINE_PAWN_FILES.has(sq[0]));
         const minePool = flankSafe.length > 0 ? flankSafe : safePawns;
         return {
           type: 'BUY_UPGRADE',
@@ -1522,10 +1550,11 @@ export function chooseBotAction(
   mode: GameMode,
   options: BotDecisionOptions = {},
 ): BotAction | null {
+  const botColor: Color = options.botColor ?? 'b';
   if (state.gameOver || !isBotModeActive(mode)) return null;
-  if (state.turn !== 'b') return null;
+  if (state.turn !== botColor) return null;
 
-  const visibleView = buildBotVisibleView(state, 'b');
+  const visibleView = buildBotVisibleView(state, botColor);
 
   if (mode === 'bot-easy') {
     return chooseEasyBotAction(visibleView, options);
@@ -1549,8 +1578,9 @@ export async function chooseBotActionAsync(
   mode: GameMode,
   options: BotDecisionOptions = {},
 ): Promise<BotAction | null> {
+  const botColor: Color = options.botColor ?? 'b';
   if (state.gameOver || !isBotModeActive(mode)) return null;
-  if (state.turn !== 'b') return null;
+  if (state.turn !== botColor) return null;
 
   if (mode !== 'bot-extra-hard') {
     return chooseBotAction(state, mode, options);
@@ -1561,7 +1591,7 @@ export async function chooseBotActionAsync(
   const memory = options.memory ?? createInitialBotMemory();
   const topMovesProvider = options.topMovesProvider ?? defaultGetTopMoves;
 
-  const view = buildBotVisibleView(state, 'b');
+  const view = buildBotVisibleView(state, botColor);
   syncBotMemoryFromView(memory, view);
 
   const chess = new Chess(view.fen);

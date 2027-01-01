@@ -21,6 +21,7 @@ import {
   type BoardTheme,
   type CastlingAnimationState,
   type CheckAlert,
+  type Color,
   type ForkAlert,
   type GameState,
   type HeroicMoveAlert,
@@ -57,6 +58,7 @@ interface ChessBoardProps {
   isAnimating: boolean;
   shakeKey: number;
   flipped: boolean;
+  viewerColor: Color;
   theme: BoardTheme;
   onSquareClick: (square: Square) => void;
 }
@@ -184,6 +186,7 @@ export const ChessBoard: React.FC<ChessBoardProps> = ({
   isAnimating,
   shakeKey,
   flipped,
+  viewerColor,
   theme,
   onSquareClick,
 }) => {
@@ -356,6 +359,8 @@ export const ChessBoard: React.FC<ChessBoardProps> = ({
   return (
     <div
       className="relative w-full max-w-[min(540px,calc(100vh-308px))] mx-auto select-none"
+      data-flipped={flipped ? 'true' : 'false'}
+      data-viewer-color={viewerColor}
       data-sniper-phase={sniperSequence?.phase ?? 'idle'}
       data-castling-phase={castlingSequence?.phase ?? 'idle'}
       data-promotion-phase={
@@ -414,32 +419,33 @@ export const ChessBoard: React.FC<ChessBoardProps> = ({
                 const hasArmorPiercing = modifiers.some((m) => m.type === 'armor_piercing');
                 const goldMine = modifiers.find((m) => m.type === 'gold_mine');
 
-                // SECRET BLUFF RULE: Shield, Armor Piercing & Double Step are ONLY visible to the piece's owner during their own turn,
-                // OR to the opponent if they scanned this piece with Spy/Radar!
-                const isOwnerActiveTurn = Boolean(piece && piece.color === state.turn);
-                const isRadarRevealedPiece = state.radarReveals[state.turn].squares.includes(sq);
-                const isRadarRevealedMine = state.radarReveals[state.turn].mines.includes(sq);
+                // SECRET BLUFF RULE: Shield, Armor Piercing & Double Step are ONLY visible to viewerColor's own pieces
+                // (in 2P mode viewerColor === state.turn; in VS BOT modes viewerColor === playerColor so bot secrets NEVER leak!),
+                // OR if viewerColor scanned this enemy piece with Spy/Radar!
+                const isOwnerActiveTurn = Boolean(piece && piece.color === viewerColor);
+                const isRadarRevealedPiece = state.radarReveals[viewerColor].squares.includes(sq);
+                const isRadarRevealedMine = state.radarReveals[viewerColor].mines.includes(sq);
                 const visibleShield = hasShield && (isOwnerActiveTurn || isRadarRevealedPiece);
                 const visibleDoubleStep = hasDoubleStep && (isOwnerActiveTurn || isRadarRevealedPiece);
                 const visibleArmorPiercing =
                   hasArmorPiercing && (isOwnerActiveTurn || isRadarRevealedPiece);
 
-                // Secret landmine: visible ONLY to owner on their turn, OR to scanner via Radar
+                // Secret landmine: visible ONLY to viewerColor's own mines, OR to viewerColor via Radar
                 const landmineEntry = state.landmines[sq];
                 const visibleOwnerMine = Boolean(
-                  landmineEntry && landmineEntry.owner === state.turn,
+                  landmineEntry && landmineEntry.owner === viewerColor,
                 );
                 const visibleRevealedEnemyMine = Boolean(
-                  landmineEntry && landmineEntry.owner !== state.turn && isRadarRevealedMine,
+                  landmineEntry && landmineEntry.owner !== viewerColor && isRadarRevealedMine,
                 );
 
-                // Bluff Decoy Gold Mine (pawn transformation): identical to real Gold Mine for opponent; owner sees faint "?" & dashed border; Radar exposes it as fake!
+                // Bluff Decoy Gold Mine (pawn transformation): identical to real Gold Mine for opponent; owner (viewerColor) sees faint "?" & dashed border; Radar exposes it as fake!
                 const decoyEntry = piece?.type === 'p' ? state.decoyGoldMines[sq] : undefined;
-                const isOwnerDecoy = Boolean(decoyEntry && decoyEntry.owner === state.turn);
+                const isOwnerDecoy = Boolean(decoyEntry && decoyEntry.owner === viewerColor);
                 const isRadarExposedDecoy = Boolean(
                   decoyEntry &&
-                    decoyEntry.owner !== state.turn &&
-                    state.radarReveals[state.turn].decoys.includes(sq),
+                    decoyEntry.owner !== viewerColor &&
+                    state.radarReveals[viewerColor].decoys.includes(sq),
                 );
 
                 // Freeze Trap / Mine Stun: persistent 1-turn translucent blue ice crystal block

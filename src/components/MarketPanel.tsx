@@ -13,6 +13,7 @@ import {
 } from './PixelPieces';
 import {
   UPGRADE_LIST,
+  type Color,
   type GameState,
   type UpgradeDefinition,
   type UpgradeType,
@@ -21,6 +22,8 @@ import { canApplyUpgrade, getEligibleSquaresForUpgrade } from '../logic/upgradeE
 
 interface MarketPanelProps {
   state: GameState;
+  viewerColor: Color;
+  isBotTurn?: boolean;
   selectedSquare: Square | null;
   targetingUpgrade: UpgradeType | null;
   focusPulseSeq?: number;
@@ -101,6 +104,8 @@ const ACCENT_STYLES: Record<
 
 export const MarketPanel: React.FC<MarketPanelProps> = ({
   state,
+  viewerColor,
+  isBotTurn = false,
   selectedSquare,
   targetingUpgrade,
   focusPulseSeq = 0,
@@ -118,10 +123,10 @@ export const MarketPanel: React.FC<MarketPanelProps> = ({
     return () => window.clearTimeout(timer);
   }, [rejectedKey]);
 
-  const activeCoins = state.scores[state.turn];
-  const marketLocked = Boolean(state.gameOver || state.doubleStep);
+  const activeCoins = state.scores[viewerColor];
+  const marketLocked = Boolean(state.gameOver || state.doubleStep || isBotTurn);
   const swordRescueActive =
-    !marketLocked && state.checkmateDanger?.defenderColor === state.turn;
+    !marketLocked && state.checkmateDanger?.defenderColor === viewerColor;
   const affordableCount = marketLocked
     ? 0
     : UPGRADE_LIST.filter(
@@ -194,7 +199,7 @@ export const MarketPanel: React.FC<MarketPanelProps> = ({
           const accent = ACCENT_STYLES[def.accent];
           const eligibleSquares = getEligibleSquaresForUpgrade(state, def.type);
           const isShieldUsed =
-            def.type === 'shield' && state.shieldPurchasedBy[state.turn];
+            def.type === 'shield' && state.shieldPurchasedBy[viewerColor];
           const canAfford = activeCoins >= def.cost;
           const isAvailable =
             !marketLocked && !isShieldUsed && canAfford && eligibleSquares.length > 0;

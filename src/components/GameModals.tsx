@@ -13,15 +13,110 @@ import {
   PixelSwordIcon,
 } from './PixelPieces';
 import {
+  GAME_MODE_OPTIONS,
   PIECE_NAMES_TR,
   PROMOTION_BONUS_COINS,
   UPGRADE_LIST,
   type Color,
+  type GameMode,
   type GameOverState,
   type MatchStats,
   type PieceSymbol,
   type PromotionPiece,
 } from '../types/game';
+
+export type SideChoice = 'w' | 'b' | 'random';
+
+interface SideSelectionModalProps {
+  mode: GameMode;
+  onSelect: (choice: SideChoice) => void;
+  onCancel: () => void;
+}
+
+export const SideSelectionModal: React.FC<SideSelectionModalProps> = ({
+  mode,
+  onSelect,
+  onCancel,
+}) => {
+  const modeLabel =
+    GAME_MODE_OPTIONS.find((opt) => opt.mode === mode)?.label ?? 'VS BOT';
+
+  return (
+    <div
+      data-testid="side-selection-modal"
+      className="fixed inset-0 z-50 flex items-center justify-center bg-[#0c0a09]/80 p-4 animate-pixel-toast"
+    >
+      <div className="w-full max-w-md rounded-md bg-[#211d1a] border-4 border-[#eab308] p-5 pixel-shadow-lg">
+        <div className="flex items-center justify-between gap-2 mb-2 pb-2 border-b-2 border-[#3b3530]">
+          <div className="flex items-center gap-2">
+            <span className="px-1.5 py-0.5 bg-[#991b1b] border border-[#facc15] text-[#fef08a] font-pixel-title text-[7px]">
+              {modeLabel}
+            </span>
+            <h3 className="font-pixel-title text-[10px] sm:text-xs text-[#fef08a]">
+              TARAF SEÇ
+            </h3>
+          </div>
+          <button
+            type="button"
+            data-testid="choose-side-cancel"
+            onClick={onCancel}
+            aria-label="İptal"
+            className="p-1 bg-[#44403c] border-2 border-[#1c1917] text-[#f5f0e1] hover:text-white cursor-pointer"
+          >
+            <X className="w-4 h-4" />
+          </button>
+        </div>
+
+        <div className="grid grid-cols-3 gap-2.5 mt-3">
+          <button
+            type="button"
+            data-testid="choose-side-w"
+            onClick={() => onSelect('w')}
+            className="flex flex-col items-center gap-2 p-3 rounded-md bg-[#171412] hover:bg-[#2c2622] border-[3px] border-[#f5f0e1] hover:border-[#eab308] arcade-btn cursor-pointer"
+          >
+            <div className="w-11 h-11">
+              <PixelPieceSvg type="k" color="w" />
+            </div>
+            <span className="font-pixel-title text-[8px] text-[#fef9c3]">
+              BEYAZ (P1)
+            </span>
+            <span className="text-[10px] text-[#a8a29e]">İlk hamle</span>
+          </button>
+
+          <button
+            type="button"
+            data-testid="choose-side-b"
+            onClick={() => onSelect('b')}
+            className="flex flex-col items-center gap-2 p-3 rounded-md bg-[#171412] hover:bg-[#2c2622] border-[3px] border-[#78716c] hover:border-[#eab308] arcade-btn cursor-pointer"
+          >
+            <div className="w-11 h-11">
+              <PixelPieceSvg type="k" color="b" />
+            </div>
+            <span className="font-pixel-title text-[8px] text-[#fef9c3]">
+              SİYAH (P2)
+            </span>
+            <span className="text-[10px] text-[#a8a29e]">CPU başlar</span>
+          </button>
+
+          <button
+            type="button"
+            data-testid="choose-side-random"
+            onClick={() => onSelect('random')}
+            className="flex flex-col items-center gap-2 p-3 rounded-md bg-[#450a0a] hover:bg-[#7f1d1d] border-[3px] border-[#eab308] arcade-btn cursor-pointer"
+          >
+            <div className="w-11 h-11 flex items-center justify-center bg-[#171412] border-2 border-[#eab308] font-pixel-title text-lg text-[#facc15]">
+              ?
+            </div>
+            <span className="font-pixel-title text-[8px] text-[#fef08a]">
+              RASTGELE
+            </span>
+            <span className="text-[10px] text-[#fde68a]">50 / 50</span>
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+};
 
 interface PromotionModalProps {
   color: Color;
