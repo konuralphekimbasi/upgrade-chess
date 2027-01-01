@@ -113,11 +113,9 @@ export function App() {
     setVisibleToasts((prev) => [...state.toasts, ...prev].slice(0, 3));
 
     const ids = state.toasts.map((t) => t.id);
-    const timer = window.setTimeout(() => {
+    window.setTimeout(() => {
       setVisibleToasts((prev) => prev.filter((t) => !ids.includes(t.id)));
     }, 3600);
-
-    return () => window.clearTimeout(timer);
   }, [state.toasts]);
 
   useEffect(() => {
@@ -129,18 +127,17 @@ export function App() {
         e.kind === 'points_gain' ||
         e.kind === 'armor_pierce' ||
         e.kind === 'shield_break' ||
-        e.kind === 'en_passant',
+        e.kind === 'en_passant' ||
+        e.kind === 'gold_mine_raid',
     );
     if (hasImpact) {
       setShakeKey((k) => k + 1);
     }
 
     const ids = state.effects.map((e) => e.id);
-    const timer = window.setTimeout(() => {
+    window.setTimeout(() => {
       setActiveEffects((prev) => prev.filter((e) => !ids.includes(e.id)));
     }, 1650);
-
-    return () => window.clearTimeout(timer);
   }, [state.effects]);
 
   // Play 8-bit Web Audio sound effects synced to each state transition
@@ -161,22 +158,31 @@ export function App() {
 
     if (sniperMeta) {
       if (sniperMeta.blocked) {
-        if (kinds.has('gold_mine_payout')) {
-          window.setTimeout(() => soundEngine.playCoin(), 140);
+        if (kinds.has('gold_mine_complete')) {
+          window.setTimeout(() => soundEngine.playMineComplete(), 140);
         }
         return;
       }
       if (sniperMeta.pierced) {
         soundEngine.playArmorPierce();
       }
-      soundEngine.playCoin();
+      if (kinds.has('gold_mine_raid')) {
+        soundEngine.playMineRaid();
+      } else {
+        soundEngine.playCoin();
+      }
+      if (kinds.has('gold_mine_complete')) {
+        window.setTimeout(() => soundEngine.playMineComplete(), 180);
+      }
       if (state.inCheck) {
         window.setTimeout(() => soundEngine.playCheck(), 150);
       }
       return;
     }
 
-    if (kinds.has('en_passant')) {
+    if (kinds.has('gold_mine_raid')) {
+      soundEngine.playMineRaid();
+    } else if (kinds.has('en_passant')) {
       soundEngine.playEnPassant();
     } else if (kinds.has('shield_break')) {
       soundEngine.playShieldBreak();
@@ -190,12 +196,22 @@ export function App() {
     } else if (kinds.has('points_gain')) {
       soundEngine.playCapture();
       window.setTimeout(() => soundEngine.playCoin(), 95);
+    } else if (kinds.has('gold_mine_complete')) {
+      soundEngine.playMineComplete();
     } else if (kinds.has('gold_mine_payout')) {
       soundEngine.playCoin();
     } else if (state.inCheck) {
       soundEngine.playCheck();
     } else {
       soundEngine.playMove();
+    }
+
+    // If a move also completed the opponent's Gold Mine on turn start, layer the vault chime!
+    if (
+      kinds.has('gold_mine_complete') &&
+      (kinds.has('points_gain') || kinds.has('gold_mine_raid') || kinds.has('en_passant'))
+    ) {
+      window.setTimeout(() => soundEngine.playMineComplete(), 220);
     }
   }, [state.logs, state.effects, state.gameOver, state.inCheck]);
 
@@ -624,7 +640,7 @@ export function App() {
                 <span className="w-5 h-5 bg-[#08291b] border-2 border-[#4ade80] inline-flex items-center justify-center p-0.5">
                   <PixelCoinIcon className="w-full h-full" />
                 </span>
-                Altın Madeni (Sabit)
+                Altın Madeni (4 Tur → +4 Coin)
               </span>
             </div>
           </div>

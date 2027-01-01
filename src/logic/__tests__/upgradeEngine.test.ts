@@ -226,57 +226,110 @@ describe('Tactical Upgrade Chess Engine', () => {
     });
   });
 
-  describe('Gold Mine Mechanic', () => {
-    it('makes Gold Mine pawn immobile, forbids Shield, allows enemy capture, and pays +1 Coin every 2 turns', () => {
+  describe('Gold Mine 4-Turn Vault, Revert & Raid Mechanic', () => {
+    it('locks coins 0->1->2->3, pays +4 on turn 4, and reverts back to a normal movable/shieldable pawn', () => {
       let state = createInitialGameState({ startingScores: { w: 10, b: 0 } });
       state = purchaseUpgrade(state, 'a2', 'gold_mine');
       expect(state.scores.w).toBe(8);
+      expect(state.pieceModifiers['a2']?.[0]?.storedCoins).toBe(0);
+      expect(state.pieceModifiers['a2']?.[0]?.maxCoins).toBe(4);
 
-      // Gold Mine pawn cannot move
+      // Gold Mine pawn cannot move and cannot receive Shield
       expect(getLegalMovesForSquare(state, 'a2')).toHaveLength(0);
-      const attemptedMove = applyMove(state, 'a2', 'a3');
-      expect(new Chess(attemptedMove.fen).get('a2')).toEqual({ color: 'w', type: 'p' });
-      expect(attemptedMove.turn).toBe('w');
+      expect(canApplyUpgrade(state, 'a2', 'shield')).toEqual({
+        ok: false,
+        reason: 'Altın madenine kalkan eklenemez!',
+      });
 
-      // Cannot apply Shield to a Gold Mine pawn
-      const shieldCheck = canApplyUpgrade(state, 'a2', 'shield');
-      expect(shieldCheck.ok).toBe(false);
-      expect(shieldCheck.reason).toBe('Altın madenine kalkan eklenemez!');
-
-      // Turn 1: White moves, Black moves -> White's turn starts (survived 1)
+      // Turn 1 -> storedCoins becomes 1 (still locked, balance stays 8)
       state = applyMove(state, 'e2', 'e4');
       state = applyMove(state, 'e7', 'e5');
       expect(state.scores.w).toBe(8);
-      expect(state.pieceModifiers['a2']?.[0]?.turnsSurvived).toBe(1);
+      expect(state.pieceModifiers['a2']?.[0]?.storedCoins).toBe(1);
 
-      // Turn 2: White moves, Black moves -> White's turn starts (survived 2 -> +1 Coin!)
+      // Turn 2 -> storedCoins becomes 2 (still locked, balance stays 8)
       state = applyMove(state, 'd2', 'd3');
       state = applyMove(state, 'd7', 'd6');
-      expect(state.scores.w).toBe(9);
-      expect(state.stats.goldMinePayouts).toBe(1);
-      expect(state.pieceModifiers['a2']?.[0]?.turnsSurvived).toBe(2);
+      expect(state.scores.w).toBe(8);
+      expect(state.pieceModifiers['a2']?.[0]?.storedCoins).toBe(2);
 
-      // Turn 3 & 4: stays on a2, generates another +1 Coin on turn 4
+      // Turn 3 -> storedCoins becomes 3 (still locked, balance stays 8)
       state = applyMove(state, 'h2', 'h3');
       state = applyMove(state, 'h7', 'h6');
+      expect(state.scores.w).toBe(8);
+      expect(state.pieceModifiers['a2']?.[0]?.storedCoins).toBe(3);
+
+      // Turn 4 -> reaches 4/4! Pays +4 Coin (8 -> 12), clears gold_mine, reverts to normal pawn!
       state = applyMove(state, 'g2', 'g3');
       state = applyMove(state, 'g7', 'g6');
-      expect(state.scores.w).toBe(10);
-      expect(state.stats.goldMinePayouts).toBe(2);
+      expect(state.scores.w).toBe(12);
+      expect(state.stats.goldMinePayouts).toBe(1);
+      expect(hasModifier(state.pieceModifiers, 'a2', 'gold_mine')).toBe(false);
+      expect(
+        state.effects.some(
+          (e) => e.kind === 'gold_mine_complete' && e.label === 'MINE COMPLETE! +4',
+        ),
+      ).toBe(true);
+
+      // Reverted pawn can now move AND can now receive Shield!
+      expect(getLegalMovesForSquare(state, 'a2').length).toBeGreaterThan(0);
+      expect(canApplyUpgrade(state, 'a2', 'shield').ok).toBe(true);
+      state = applyMove(state, 'a2', 'a4');
+      expect(new Chess(state.fen).get('a4')).toEqual({ color: 'w', type: 'p' });
     });
 
-    it('allows enemy pieces to capture a stationary Gold Mine pawn normally for +1 Coin', () => {
+    it('awards 1 + storedCoins bounty (RAIDED!) when enemy captures a Gold Mine before completion', () => {
+      // Black Queen on b3 captures White Gold Mine pawn on a2 with 3 storedCoins -> 1 + 3 = +4 Coin!
       const fen = '4k3/8/8/8/8/1q6/P7/4K3 b - - 0 1';
       let state = createInitialGameState({
         fen,
         initialModifiers: {
-          a2: [{ id: 'gm1', type: 'gold_mine', turnsSurvived: 1, purchasedOnTurn: 1 }],
+          a2: [
+            {
+              id: 'gm1',
+              type: 'gold_mine',
+              storedCoins: 3,
+              maxCoins: 4,
+              purchasedOnTurn: 1,
+            },
+          ],
         },
       });
       state = applyMove(state, 'b3', 'a2');
-      expect(state.scores.b).toBe(1);
+      expect(state.scores.b).toBe(4);
       expect(new Chess(state.fen).get('a2')).toEqual({ color: 'b', type: 'q' });
       expect(hasModifier(state.pieceModifiers, 'a2', 'gold_mine')).toBe(false);
+      expect(
+        state.effects.some((e) => e.kind === 'gold_mine_raid' && e.label === 'RAIDED! +4'),
+      ).toBe(true);
+      expect(state.logs[0].message).toContain('RAIDED!');
+    });
+
+    it('does NOT increment Gold Mine storedCoins when opponent move is cancelled by a Shield Break', () => {
+      // Black Rook on d4 attacks Shielded White Queen on d5; White also has a 1/4 Gold Mine on a2
+      const fen = '4k3/8/8/3Q4/3r4/8/P7/4K3 b - - 0 1';
+      let state = createInitialGameState({
+        fen,
+        initialModifiers: {
+          d5: [{ id: 's1', type: 'shield', charges: 1, purchasedOnTurn: 1 }],
+          a2: [
+            {
+              id: 'gm1',
+              type: 'gold_mine',
+              storedCoins: 1,
+              maxCoins: 4,
+              purchasedOnTurn: 1,
+            },
+          ],
+        },
+      });
+
+      // Black attacks shielded White Queen -> cancelled/intercepted -> turn returns to White
+      state = applyMove(state, 'd4', 'd5');
+      expect(state.turn).toBe('w');
+      expect(state.stats.shieldsBroken).toBe(1);
+      // Gold Mine on a2 MUST still be at 1/4 (not incremented on a cancelled move!)
+      expect(state.pieceModifiers['a2']?.[0]?.storedCoins).toBe(1);
     });
   });
 

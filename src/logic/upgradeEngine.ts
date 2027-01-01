@@ -2,6 +2,7 @@ import { Chess, type Move, type PieceSymbol, type Square } from 'chess.js';
 import {
   CAPTURE_POINTS,
   COLOR_NAMES_TR,
+  GOLD_MINE_MAX_COINS,
   PIECE_NAMES_TR,
   UPGRADE_CATALOG,
   type BoardEffect,
@@ -106,8 +107,10 @@ function detectGameOver(chess: Chess): GameOverState | null {
 }
 
 /**
- * Advances Gold Mine counters for all surviving Gold Mine pawns belonging to
- * `activeColor` at the start of their turn. Every 2 full turns survived grants +1 KP.
+ * Advances Gold Mine vaults for all surviving Gold Mine pawns belonging to
+ * `activeColor` at the start of their turn (only after a valid move completed).
+ * Accumulates +1 locked Coin per turn (0 -> 1 -> 2 -> 3 -> 4).
+ * At 4/4, pays out +4 COIN to owner and reverts the piece back to a normal pawn!
  */
 function tickGoldMinesForTurn(
   fen: string,
@@ -134,20 +137,23 @@ function tickGoldMinesForTurn(
     const piece = chess.get(sq as Square);
     if (!piece || piece.color !== activeColor || piece.type !== 'p') continue;
 
+    let completedMine = false;
     for (const upgrade of upgrades) {
       if (upgrade.type !== 'gold_mine') continue;
-      const nextSurvived = (upgrade.turnsSurvived ?? 0) + 1;
-      upgrade.turnsSurvived = nextSurvived;
+      const maxCoins = upgrade.maxCoins ?? GOLD_MINE_MAX_COINS;
+      const nextStored = (upgrade.storedCoins ?? 0) + 1;
 
-      if (nextSurvived % 2 === 0) {
-        goldEarned += 1;
+      if (nextStored >= maxCoins) {
+        completedMine = true;
+        goldEarned += maxCoins;
         payoutCount += 1;
+
         effects.push({
           id: nextId('fx'),
-          kind: 'gold_mine_payout',
+          kind: 'gold_mine_complete',
           square: sq as Square,
-          label: '+1',
-          coinsAmount: 1,
+          label: `MINE COMPLETE! +${maxCoins}`,
+          coinsAmount: maxCoins,
           createdAt: Date.now(),
         });
         logs.push({
@@ -155,21 +161,31 @@ function tickGoldMinesForTurn(
           turnNumber,
           actor: activeColor,
           kind: 'gold_mine',
-          message: `${COLOR_NAMES_TR[activeColor]} Altın Madeni (${sq.toUpperCase()}) +1 Coin üretti!`,
-          pointsDelta: 1,
+          message: `MINE COMPLETE! ${COLOR_NAMES_TR[activeColor]} Altın Madeni (${sq.toUpperCase()}) ${maxCoins}/${maxCoins} tamamlandı (+${maxCoins} Coin) ve normal piyona dönüştü!`,
+          pointsDelta: maxCoins,
           timestamp: Date.now(),
         });
+        toasts.push({
+          id: nextId('toast'),
+          title: `MINE COMPLETE! +${maxCoins} COIN`,
+          subtitle: `${sq.toUpperCase()} madeni tamamlandı ve tekrar normal piyona dönüştü!`,
+          variant: 'gold',
+        });
+      } else {
+        upgrade.storedCoins = nextStored;
+        upgrade.maxCoins = maxCoins;
       }
     }
-  }
 
-  if (goldEarned > 0) {
-    toasts.push({
-      id: nextId('toast'),
-      title: `ALTIN MADENİ: +${goldEarned} COIN!`,
-      subtitle: `${COLOR_NAMES_TR[activeColor]} hayatta kalan piyonlarından Coin kazandı.`,
-      variant: 'gold',
-    });
+    // Revert completed Gold Mine back to a normal pawn by stripping the gold_mine modifier
+    if (completedMine) {
+      const remaining = upgrades.filter((u) => u.type !== 'gold_mine');
+      if (remaining.length > 0) {
+        nextModifiers[sq] = remaining;
+      } else {
+        delete nextModifiers[sq];
+      }
+    }
   }
 
   return { modifiers: nextModifiers, goldEarned, logs, toasts, effects, payoutCount };
@@ -318,7 +334,9 @@ export function purchaseUpgrade(
     type: upgradeType,
     purchasedOnTurn: state.turnNumber,
     ...(upgradeType === 'shield' || upgradeType === 'double_step' ? { charges: 1 } : {}),
-    ...(upgradeType === 'gold_mine' ? { turnsSurvived: 0 } : {}),
+    ...(upgradeType === 'gold_mine'
+      ? { storedCoins: 0, maxCoins: GOLD_MINE_MAX_COINS }
+      : {}),
   };
 
   const nextModifiers = cloneModifiers(state.pieceModifiers);
@@ -554,24 +572,13 @@ export function applyMove(
       },
     ];
 
-    let goldEarned = 0;
-    let payoutCount = 0;
-    let finalModifiers = nextModifiers;
-
+    // Note: Do NOT tick Gold Mines on a cancelled/intercepted Shield Break move;
+    // Gold Mines only advance after a valid move actually completes.
     if (!moverWasInCheck) {
       nextFen = flipTurnInFen(state.fen, true);
       const flippedChess = new Chess(nextFen);
       nextTurn = flippedChess.turn();
       nextTurnNumber = flippedChess.moveNumber();
-
-      // Tick Gold Mines for the opponent whose turn is now starting
-      const goldTick = tickGoldMinesForTurn(nextFen, nextModifiers, nextTurn, nextTurnNumber);
-      finalModifiers = goldTick.modifiers;
-      goldEarned = goldTick.goldEarned;
-      payoutCount = goldTick.payoutCount;
-      newLogs.push(...goldTick.logs);
-      newToasts.push(...goldTick.toasts);
-      newEffects.push(...goldTick.effects);
 
       newLogs.unshift({
         id: nextId('log'),
@@ -605,18 +612,13 @@ export function applyMove(
       });
     }
 
-    const nextScores = {
-      ...state.scores,
-      ...(goldEarned > 0 ? { [nextTurn]: state.scores[nextTurn] + goldEarned } : {}),
-    };
-
     return {
       ...state,
       fen: nextFen,
       turn: nextTurn,
       turnNumber: nextTurnNumber,
-      scores: nextScores,
-      pieceModifiers: finalModifiers,
+      scores: state.scores,
+      pieceModifiers: nextModifiers,
       lastMove: { from, to, intercepted: true },
       doubleStep: null,
       logs: [...newLogs, ...state.logs].slice(0, 120),
@@ -627,16 +629,15 @@ export function applyMove(
         ...state.stats,
         totalMoves: state.stats.totalMoves + 1,
         shieldsBroken: state.stats.shieldsBroken + 1,
-        goldMinePayouts: state.stats.goldMinePayouts + payoutCount,
-        pointsEarned: {
-          ...state.stats.pointsEarned,
-          ...(goldEarned > 0
-            ? { [nextTurn]: state.stats.pointsEarned[nextTurn] + goldEarned }
-            : {}),
-        },
       },
     };
   }
+
+  // Capture Gold Mine vault info BEFORE modifiers are cleared on capture
+  const raidedGoldMine =
+    isCapture && capturedSquare
+      ? (state.pieceModifiers[capturedSquare] ?? []).find((u) => u.type === 'gold_mine')
+      : undefined;
 
   // =========================================================================
   // STANDARD OR ARMOR-PIERCING MOVE EXECUTION
@@ -663,13 +664,48 @@ export function applyMove(
   let capturePoints = 0;
   const executedEnPassant = executed.flags.includes('e');
   if (executed.captured) {
-    // En Passant special rule: awards +2 COIN instead of standard +1 pawn value
-    capturePoints = executedEnPassant ? 2 : CAPTURE_POINTS[executed.captured];
+    // En Passant special rule (+2) + Gold Mine Raid bounty (+storedCoins)
+    const baseCapturePoints = executedEnPassant ? 2 : CAPTURE_POINTS[executed.captured];
+    const raidedVaultCoins = raidedGoldMine ? (raidedGoldMine.storedCoins ?? 0) : 0;
+    capturePoints = baseCapturePoints + raidedVaultCoins;
+
     nextScores[mover] += capturePoints;
     nextCapturedBy[mover].push(executed.captured);
 
     const targetName = PIECE_NAMES_TR[executed.captured];
-    if (executedEnPassant) {
+    if (raidedGoldMine) {
+      newEffects.push({
+        id: nextId('fx'),
+        kind: 'gold_mine_raid',
+        square: to,
+        label: `RAIDED! +${capturePoints}`,
+        coinsAmount: capturePoints,
+        createdAt: Date.now(),
+      });
+      newLogs.push({
+        id: nextId('log'),
+        turnNumber: state.turnNumber,
+        actor: mover,
+        kind: 'capture',
+        san: executed.san,
+        pointsDelta: capturePoints,
+        message: `RAIDED! ${COLOR_NAMES_TR[mover]} (${executed.san}) Altın Madenini yağmaladı (${
+          raidedVaultCoins > 0
+            ? `${baseCapturePoints} + ${raidedVaultCoins} kasa = `
+            : ''
+        }+${capturePoints} Coin)!`,
+        timestamp: Date.now(),
+      });
+      newToasts.push({
+        id: nextId('toast'),
+        title: `RAIDED! +${capturePoints} COIN`,
+        subtitle:
+          raidedVaultCoins > 0
+            ? `${COLOR_NAMES_TR[mover]} maden kasasını soydu (${baseCapturePoints} piyon + ${raidedVaultCoins} biriken Coin)!`
+            : `${COLOR_NAMES_TR[mover]} Altın Madenini yağmaladı (+${capturePoints} Coin)!`,
+        variant: 'pierce',
+      });
+    } else if (executedEnPassant) {
       newEffects.push({
         id: nextId('fx'),
         kind: 'en_passant',

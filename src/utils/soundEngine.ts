@@ -449,6 +449,50 @@ export function playEnPassant(): void {
   });
 }
 
+/** Celebratory 8-bit vault completion fanfare (+4 COIN & Mine Complete!). */
+export function playMineComplete(): void {
+  if (muted) return;
+  const ctx = getAudioContext();
+  if (!ctx) return;
+
+  const notes = [659.25, 783.99, 987.77, 1318.51, 1567.98]; // E5 -> G5 -> B5 -> E6 -> G6
+  notes.forEach((freq, i) => {
+    playOsc(ctx, {
+      type: 'square',
+      startFreq: freq,
+      duration: i === notes.length - 1 ? 0.24 : 0.06,
+      delay: i * 0.055,
+      volume: 0.075,
+    });
+  });
+}
+
+/** Dramatic smash + stolen gold loot chime when raiding an enemy Gold Mine. */
+export function playMineRaid(): void {
+  if (muted) return;
+  const ctx = getAudioContext();
+  if (!ctx) return;
+
+  playNoiseBurst(ctx, {
+    duration: 0.12,
+    volume: 0.12,
+    filterType: 'lowpass',
+    filterFreq: 1600,
+    filterEndFreq: 260,
+  });
+  playOsc(ctx, {
+    type: 'sawtooth',
+    startFreq: 210,
+    endFreq: 65,
+    duration: 0.13,
+    volume: 0.085,
+  });
+  // Rapid stolen coin jingle
+  playOsc(ctx, { type: 'square', startFreq: 987.77, duration: 0.055, delay: 0.09, volume: 0.065 });
+  playOsc(ctx, { type: 'square', startFreq: 1174.66, duration: 0.055, delay: 0.145, volume: 0.065 });
+  playOsc(ctx, { type: 'square', startFreq: 1567.98, duration: 0.15, delay: 0.2, volume: 0.07 });
+}
+
 export const soundEngine = {
   unlock: unlockAudio,
   setMuted: setSoundMuted,
@@ -459,6 +503,8 @@ export const soundEngine = {
   playBishopSniper,
   playCoin,
   playEnPassant,
+  playMineComplete,
+  playMineRaid,
   playShieldBreak,
   playBuy,
   playArmorPierce,

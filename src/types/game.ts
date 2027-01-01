@@ -8,11 +8,15 @@ export type PlayerType = 'human' | 'ai';
 
 export type BoardTheme = 'emerald' | 'slate';
 
+export const GOLD_MINE_MAX_COINS = 4;
+
 export interface PieceUpgrade {
   id: string;
   type: UpgradeType;
-  /** Number of full turns survived (used by gold_mine) */
-  turnsSurvived?: number;
+  /** Locked coins accumulated inside a Gold Mine vault (0..maxCoins) */
+  storedCoins?: number;
+  /** Target vault capacity for Gold Mine completion (default 4) */
+  maxCoins?: number;
   /** Remaining uses for consumable buffs (shield, double_step) */
   charges?: number;
   purchasedOnTurn: number;
@@ -98,9 +102,9 @@ export const UPGRADE_CATALOG: Record<UpgradeType, UpgradeDefinition> = {
     cost: 2,
     eligiblePieces: ['p'],
     eligibleLabel: 'Sadece Piyon',
-    shortDesc: 'Sabit altın madenine dönüşür; her 2 turda +1 Coin üretir.',
+    shortDesc: '4 tur boyunca coin biriktirir (+4 Coin), sonra normal piyona döner.',
     detailedDesc:
-      'Piyon sabit bir Altın Madenine dönüşür (hareket edemez, kalkan alamaz). Hayatta kaldığı her 2 tam turda +1 Coin üretir.',
+      'Piyon sabit bir Altın Madenine dönüşür (hareket edemez, kalkan alamaz). Her turda kasasında +1 Coin biriktirir; 4/4 olunca +4 Coin verir ve normal piyona döner. 4 turdan önce rakip alırsa 1 + biriken tüm Coin ganimet olur!',
     accent: 'emerald',
   },
 };
@@ -157,6 +161,8 @@ export type BoardEffectKind =
   | 'armor_pierce'
   | 'points_gain'
   | 'gold_mine_payout'
+  | 'gold_mine_complete'
+  | 'gold_mine_raid'
   | 'upgrade_applied'
   | 'double_step_trigger'
   | 'en_passant';

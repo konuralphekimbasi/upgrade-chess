@@ -10,6 +10,7 @@ import {
   PixelSwordIcon,
 } from './PixelPieces';
 import {
+  GOLD_MINE_MAX_COINS,
   UPGRADE_CATALOG,
   type BoardEffect,
   type BoardTheme,
@@ -238,6 +239,8 @@ export const ChessBoard: React.FC<ChessBoardProps> = ({
                 const shieldBreakFx = sqEffects.find((fx) => fx.kind === 'shield_break');
                 const armorPierceFx = sqEffects.find((fx) => fx.kind === 'armor_pierce');
                 const captureFx = sqEffects.find((fx) => fx.kind === 'points_gain');
+                const mineCompleteFx = sqEffects.find((fx) => fx.kind === 'gold_mine_complete');
+                const mineRaidFx = sqEffects.find((fx) => fx.kind === 'gold_mine_raid');
                 const upgradeFx = sqEffects.find((fx) => {
                   if (fx.kind !== 'upgrade_applied') return false;
                   if (fx.upgradeType === 'shield' || fx.upgradeType === 'armor_piercing') {
@@ -257,11 +260,14 @@ export const ChessBoard: React.FC<ChessBoardProps> = ({
                 });
 
                 const sniperFireBurst = isSniperTarget && isSniperFiring;
-                const burstFx = shieldBreakFx ?? armorPierceFx ?? captureFx;
+                const burstFx =
+                  shieldBreakFx ?? armorPierceFx ?? mineRaidFx ?? mineCompleteFx ?? captureFx;
 
                 const showRankLabel = fIdx === 0;
                 const showFileLabel = rIdx === 7;
                 const isGoldMinePiece = piece?.type === 'p' && Boolean(goldMine);
+                const goldMineStored = goldMine?.storedCoins ?? 0;
+                const goldMineMax = goldMine?.maxCoins ?? GOLD_MINE_MAX_COINS;
 
                 return (
                   <button
@@ -270,40 +276,53 @@ export const ChessBoard: React.FC<ChessBoardProps> = ({
                     onClick={() => onSquareClick(sq)}
                     data-square={sq}
                     data-gold-mine={isGoldMinePiece ? 'true' : undefined}
+                    data-gold-mine-stored={isGoldMinePiece ? String(goldMineStored) : undefined}
                     title={
-                      visibleModifiersForTooltip.length > 0
-                        ? `${sq.toUpperCase()}: ${visibleModifiersForTooltip
-                            .map((m) => UPGRADE_CATALOG[m.type].name)
-                            .join(', ')}`
-                        : sq.toUpperCase()
+                      isGoldMinePiece
+                        ? `${sq.toUpperCase()}: Altın Madeni (${goldMineStored}/${goldMineMax} Coin • Ele geçirilirse +${1 + goldMineStored} Coin ganimet)`
+                        : visibleModifiersForTooltip.length > 0
+                          ? `${sq.toUpperCase()}: ${visibleModifiersForTooltip
+                              .map((m) => UPGRADE_CATALOG[m.type].name)
+                              .join(', ')}`
+                          : sq.toUpperCase()
                     }
                     className={[
-                      'relative aspect-square w-full flex items-center justify-center rounded-none focus:outline-none',
+                      'relative aspect-square w-full flex items-center justify-center rounded-none bg-transparent focus:outline-none [isolation:isolate]',
                       isAnimating ? 'cursor-wait' : 'cursor-pointer',
-                      isLight ? palette.light : palette.dark,
-                      isSelected
-                        ? 'shadow-[inset_0_0_0_4px_#facc15] brightness-110 z-10'
-                        : '',
-                      isSniperShooter
-                        ? 'shadow-[inset_0_0_0_4px_#facc15] brightness-110 z-10'
-                        : '',
-                      !isSelected && !isSniperShooter && (isLastFrom || isLastTo)
-                        ? state.lastMove?.intercepted
-                          ? 'after:absolute after:inset-0 after:bg-[#38bdf8]/30 after:pointer-events-none'
-                          : 'after:absolute after:inset-0 after:bg-[#facc15]/28 after:pointer-events-none'
-                        : '',
-                      isDoubleStepActive
-                        ? 'shadow-[inset_0_0_0_4px_#f59e0b] bg-[#f59e0b]/25 z-10'
-                        : '',
-                      isCheckedKing
-                        ? 'shadow-[inset_0_0_0_4px_#ef4444] bg-[#dc2626]/65'
-                        : '',
-                      targetingUpgrade && !isUpgradeTarget ? 'opacity-55' : '',
+                      isSelected ? 'z-10' : '',
+                      isSniperShooter ? 'z-10' : '',
+                      isDoubleStepActive ? 'z-10' : '',
                       isUpgradeTarget ? 'z-20' : '',
                     ]
                       .filter(Boolean)
                       .join(' ')}
                   >
+                    {/* Isolated Square Tile Layer (sibling of piece SVG so force-dark / browser filters never invert pieces) */}
+                    <span
+                      aria-hidden="true"
+                      className={[
+                        'absolute inset-0 pointer-events-none z-0',
+                        isLight ? palette.light : palette.dark,
+                        isSelected ? 'shadow-[inset_0_0_0_4px_#facc15]' : '',
+                        isSniperShooter ? 'shadow-[inset_0_0_0_4px_#facc15]' : '',
+                        !isSelected && !isSniperShooter && (isLastFrom || isLastTo)
+                          ? state.lastMove?.intercepted
+                            ? 'after:absolute after:inset-0 after:bg-[#38bdf8]/30 after:pointer-events-none'
+                            : 'after:absolute after:inset-0 after:bg-[#facc15]/28 after:pointer-events-none'
+                          : '',
+                        isDoubleStepActive
+                          ? 'shadow-[inset_0_0_0_4px_#f59e0b] after:absolute after:inset-0 after:bg-[#f59e0b]/25'
+                          : '',
+                        isCheckedKing
+                          ? 'shadow-[inset_0_0_0_4px_#ef4444] after:absolute after:inset-0 after:bg-[#dc2626]/60'
+                          : '',
+                        targetingUpgrade && !isUpgradeTarget
+                          ? 'after:absolute after:inset-0 after:bg-[#06040d]/45'
+                          : '',
+                      ]
+                        .filter(Boolean)
+                        .join(' ')}
+                    />
                     {/* Targeting Mode Blinking Pixel Frame */}
                     {isUpgradeTarget && targetingUpgrade && (
                       <span
@@ -337,7 +356,7 @@ export const ChessBoard: React.FC<ChessBoardProps> = ({
                     {piece && (
                       <div
                         className={[
-                          'relative z-10 w-[82%] h-[82%]',
+                          'relative z-10 w-[82%] h-[82%] opacity-100 mix-blend-normal [isolation:isolate]',
                           isSelected && !isGoldMinePiece ? 'animate-pixel-bounce' : '',
                           isRecoiling ? 'animate-pixel-recoil' : '',
                           sniperFireBurst && !sniperSequence?.willBeBlocked
@@ -346,6 +365,7 @@ export const ChessBoard: React.FC<ChessBoardProps> = ({
                         ]
                           .filter(Boolean)
                           .join(' ')}
+                        style={{ filter: 'none', mixBlendMode: 'normal', opacity: 1 }}
                       >
                         {isGoldMinePiece ? (
                           <PixelGoldMineSvg color={piece.color} />
@@ -395,16 +415,37 @@ export const ChessBoard: React.FC<ChessBoardProps> = ({
                       </span>
                     )}
 
+                    {/* Gold Mine 4-Pip Vault Meter + X/4 Counter (Publicly Visible to Both Players!) */}
                     {piece && goldMine && (
-                      <span
-                        title={`Altın Madeni (${(goldMine.turnsSurvived ?? 0) % 2}/2 tur • Hareket edemez)`}
-                        className="absolute bottom-0.5 left-0.5 z-20 flex items-center gap-0.5 px-1 h-4 sm:h-5 bg-[#082619] border-2 border-[#4ade80] text-[#fef08a] font-pixel-title text-[7px] sm:text-[8px] leading-none"
-                      >
-                        <span className="inline-block animate-pixel-coin-spin">
-                          <PixelCoinIcon className="w-2.5 h-2.5 sm:w-3 sm:h-3" />
+                      <>
+                        <span
+                          aria-hidden="true"
+                          className="absolute top-0.5 left-1/2 -translate-x-1/2 z-20 flex items-center gap-[2px] px-1 py-[2px] bg-[#06040d] border border-[#facc15]/80 pointer-events-none"
+                        >
+                          {Array.from({ length: goldMineMax }).map((_, pipIdx) => (
+                            <span
+                              key={pipIdx}
+                              className={`w-1.5 h-1.5 sm:w-2 sm:h-1.5 ${
+                                pipIdx < goldMineStored
+                                  ? 'bg-[#facc15]'
+                                  : 'bg-[#2c224a]'
+                              }`}
+                            />
+                          ))}
                         </span>
-                        <span>{(goldMine.turnsSurvived ?? 0) % 2}/2</span>
-                      </span>
+
+                        <span
+                          title={`Altın Madeni (${goldMineStored}/${goldMineMax} Coin • Ele geçirilirse +${1 + goldMineStored} Coin ganimet)`}
+                          className="absolute bottom-0.5 left-0.5 z-20 flex items-center gap-0.5 px-1 h-4 sm:h-5 bg-[#082619] border-2 border-[#4ade80] text-[#fef08a] font-pixel-title text-[7px] sm:text-[8px] leading-none"
+                        >
+                          <span className="inline-block animate-pixel-coin-spin">
+                            <PixelCoinIcon className="w-2.5 h-2.5 sm:w-3 sm:h-3" />
+                          </span>
+                          <span>
+                            {goldMineStored}/{goldMineMax}
+                          </span>
+                        </span>
+                      </>
                     )}
 
                     {/* Shield Break Blue Pixel Flash */}
@@ -468,18 +509,27 @@ export const ChessBoard: React.FC<ChessBoardProps> = ({
                       <span
                         key={floatingLabelFx.id}
                         className={[
-                          'absolute left-1/2 top-1/4 z-40 whitespace-nowrap px-2 py-1 border-2 border-[#06040d] font-pixel-title text-[8px] sm:text-[10px] tracking-tight inline-flex items-center gap-1 pointer-events-none pixel-shadow-sm animate-pixel-float',
+                          'absolute top-1/4 z-40 whitespace-nowrap px-2 py-1 border-2 border-[#06040d] font-pixel-title text-[8px] sm:text-[10px] tracking-tight inline-flex items-center gap-1 pointer-events-none pixel-shadow-sm animate-pixel-float',
+                          fIdx === 0
+                            ? 'left-8 sm:left-12'
+                            : fIdx === 7
+                              ? 'left-0'
+                              : 'left-1/2',
                           floatingLabelFx.kind === 'shield_break'
                             ? 'bg-[#38bdf8] text-[#06040d]'
                             : floatingLabelFx.kind === 'armor_pierce'
                               ? 'bg-[#f43f5e] text-[#fff1f2]'
-                              : floatingLabelFx.kind === 'gold_mine_payout'
-                                ? 'bg-[#facc15] text-[#06040d]'
-                                : floatingLabelFx.kind === 'double_step_trigger'
-                                  ? 'bg-[#f59e0b] text-[#06040d]'
-                                  : floatingLabelFx.kind === 'upgrade_applied'
-                                    ? 'bg-[#4ade80] text-[#06040d]'
-                                    : 'bg-[#facc15] text-[#06040d]',
+                              : floatingLabelFx.kind === 'gold_mine_raid'
+                                ? 'bg-[#dc2626] text-[#fef08a] border-[#facc15]'
+                                : floatingLabelFx.kind === 'gold_mine_complete'
+                                  ? 'bg-[#facc15] text-[#06040d] border-[#fef9c3]'
+                                  : floatingLabelFx.kind === 'gold_mine_payout'
+                                    ? 'bg-[#facc15] text-[#06040d]'
+                                    : floatingLabelFx.kind === 'double_step_trigger'
+                                      ? 'bg-[#f59e0b] text-[#06040d]'
+                                      : floatingLabelFx.kind === 'upgrade_applied'
+                                        ? 'bg-[#4ade80] text-[#06040d]'
+                                        : 'bg-[#facc15] text-[#06040d]',
                         ].join(' ')}
                       >
                         <span>{floatingLabelFx.label}</span>

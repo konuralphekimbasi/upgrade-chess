@@ -123,20 +123,20 @@ const PIECE_SPRITES: Record<PieceSymbol, readonly string[]> = {
 };
 
 const PALETTES: Record<Color, Record<string, string>> = {
-  // White: warm cream & gold tones with crisp dark pixel outline
+  // White: crisp cream/ivory with dark pixel outline (never affected by square color)
   w: {
-    O: '#140c1f',
-    H: '#fffbeb',
-    M: '#f7d98b',
-    S: '#c9973e',
+    O: '#120b1e',
+    H: '#ffffff',
+    M: '#f7f0dc',
+    S: '#cbb88e',
     A: '#f59e0b',
   },
-  // Black: deep navy/anthracite with vivid lavender-silver pixel highlights
+  // Black: deep navy/black with vivid silver-lavender pixel highlights
   b: {
-    O: '#07040f',
+    O: '#05030a',
     H: '#c4b5fd',
-    M: '#2d2952',
-    S: '#181533',
+    M: '#221e3f',
+    S: '#100d22',
     A: '#e2e8f0',
   },
 };
@@ -194,15 +194,21 @@ export const PixelPieceSvg: React.FC<PixelPieceSvgProps> = ({
     <svg
       viewBox="0 0 16 16"
       shapeRendering="crispEdges"
-      className={`${className} pixelated select-none pointer-events-none ${
-        color === 'b'
-          ? 'drop-shadow-[0_2px_0_rgba(6,4,13,0.9)]'
-          : 'drop-shadow-[0_2px_0_rgba(6,4,13,0.75)]'
-      }`}
+      className={`${className} pixelated opacity-100 mix-blend-normal select-none pointer-events-none`}
+      style={{ filter: 'none', mixBlendMode: 'normal', opacity: 1, forcedColorAdjust: 'none' }}
       aria-hidden="true"
     >
       {rects.map((r, idx) => (
-        <rect key={idx} x={r.x} y={r.y} width={r.w} height={1} fill={r.fill} />
+        <rect
+          key={idx}
+          x={r.x}
+          y={r.y}
+          width={r.w}
+          height={1}
+          fill={r.fill}
+          fillOpacity={1}
+          style={{ fill: r.fill, opacity: 1 }}
+        />
       ))}
     </svg>
   );
@@ -505,11 +511,21 @@ export const PixelGoldMineSvg: React.FC<{ color: Color; className?: string }> = 
     <svg
       viewBox="0 0 16 16"
       shapeRendering="crispEdges"
-      className={`${className} pixelated select-none pointer-events-none drop-shadow-[0_2px_0_rgba(6,4,13,0.85)]`}
+      className={`${className} pixelated opacity-100 mix-blend-normal select-none pointer-events-none`}
+      style={{ filter: 'none', mixBlendMode: 'normal', opacity: 1, forcedColorAdjust: 'none' }}
       aria-hidden="true"
     >
       {rects.map((r, idx) => (
-        <rect key={idx} x={r.x} y={r.y} width={r.w} height={1} fill={r.fill} />
+        <rect
+          key={idx}
+          x={r.x}
+          y={r.y}
+          width={r.w}
+          height={1}
+          fill={r.fill}
+          fillOpacity={1}
+          style={{ fill: r.fill, opacity: 1 }}
+        />
       ))}
     </svg>
   );
