@@ -1630,6 +1630,391 @@
   animation: heroicMoveBanner 1.65s steps(8) forwards;
 }
 
+/* ============================================================
+   CUSTOM PIECE MOVE & CAPTURE ANIMATIONS (PAWN, KNIGHT, ROOK, QUEEN)
+   Pure pointer-events-none overlay keyframes (zero text bubbles)
+   ============================================================ */
+
+/* 1A) Pawn Ninja 2-Square Dash: Smoke Puff + Teleport Fade/Scale-In */
+@keyframes ninjaSmokePuff {
+  0% {
+    opacity: 0.95;
+    transform: scale(0.45);
+  }
+  35% {
+    opacity: 1;
+    transform: scale(1.18);
+  }
+  70% {
+    opacity: 0.72;
+    transform: scale(1.32) translateY(-4px);
+  }
+  100% {
+    opacity: 0;
+    transform: scale(1.48) translateY(-10px);
+  }
+}
+
+@keyframes ninjaPawnVanish {
+  0% {
+    opacity: 1;
+    transform: scale(1);
+  }
+  60% {
+    opacity: 0.45;
+    transform: scale(0.72);
+  }
+  100% {
+    opacity: 0;
+    transform: scale(0.35);
+  }
+}
+
+@keyframes ninjaPawnAppear {
+  0% {
+    opacity: 0;
+    transform: scale(0.48) translateY(-6px);
+  }
+  55% {
+    opacity: 1;
+    transform: scale(1.08) translateY(0px);
+  }
+  100% {
+    opacity: 1;
+    transform: scale(1) translateY(0px);
+  }
+}
+
+/* 1B) Pawn Katana Capture: Gleaming Silver Katana + Diagonal Slash */
+@keyframes katanaSwing {
+  0% {
+    opacity: 0;
+    transform: rotate(-55deg) scale(0.7);
+  }
+  25% {
+    opacity: 1;
+    transform: rotate(-20deg) scale(1.1);
+  }
+  70% {
+    opacity: 1;
+    transform: rotate(48deg) scale(1.15);
+  }
+  100% {
+    opacity: 0;
+    transform: rotate(65deg) scale(0.85);
+  }
+}
+
+@keyframes katanaSlashLine {
+  0% {
+    opacity: 0;
+    transform: translate(-14px, -14px) scale(0.4);
+  }
+  25% {
+    opacity: 1;
+    transform: translate(0px, 0px) scale(1.18);
+  }
+  65% {
+    opacity: 0.95;
+    transform: translate(6px, 6px) scale(1.12);
+  }
+  100% {
+    opacity: 0;
+    transform: translate(12px, 12px) scale(0.9);
+  }
+}
+
+@keyframes katanaVictimCut {
+  0% {
+    opacity: 1;
+    transform: translate(0px, 0px) scale(1);
+  }
+  45% {
+    opacity: 0.9;
+    transform: translate(5px, -3px) rotate(12deg) scale(0.94);
+  }
+  100% {
+    opacity: 0;
+    transform: translate(10px, 8px) rotate(28deg) scale(0.65);
+  }
+}
+
+@keyframes pieceGlideFast {
+  0% {
+    transform: translate(0%, 0%);
+  }
+  100% {
+    transform: translate(var(--mx), var(--my));
+  }
+}
+
+/* 3A) Knight Jump Arc (Blocked Path): Parabolic Lift + Shrinking Ground Shadow */
+@keyframes knightArcXY {
+  0% {
+    transform: translate(0%, 0%);
+  }
+  100% {
+    transform: translate(var(--mx), var(--my));
+  }
+}
+
+@keyframes knightArcLift {
+  0% {
+    transform: translateY(0%) scale(1, 1);
+  }
+  12% {
+    transform: translateY(5%) scale(1.08, 0.9);
+  }
+  50% {
+    transform: translateY(-48%) scale(1.34, 1.34);
+  }
+  86% {
+    transform: translateY(4%) scale(1.1, 0.88);
+  }
+  100% {
+    transform: translateY(0%) scale(1, 1);
+  }
+}
+
+@keyframes knightGroundShadow {
+  0% {
+    opacity: 0.55;
+    transform: scale(0.95);
+  }
+  50% {
+    opacity: 0.24;
+    transform: scale(0.42);
+  }
+  88% {
+    opacity: 0.65;
+    transform: scale(1.06);
+  }
+  100% {
+    opacity: 0.5;
+    transform: scale(0.92);
+  }
+}
+
+/* 3B) Knight Smooth L-Walk (Clear Path): 2 squares along long leg -> 90deg -> 1 square */
+@keyframes knightLWalk {
+  0% {
+    transform: translate(0%, 0%);
+  }
+  30% {
+    transform: translate(calc(var(--kx1) * 0.5), calc(var(--ky1) * 0.5 - 6%));
+  }
+  62% {
+    transform: translate(var(--kx1), var(--ky1));
+  }
+  82% {
+    transform: translate(calc((var(--kx1) + var(--kx2)) * 0.5), calc((var(--ky1) + var(--ky2)) * 0.5 - 5%));
+  }
+  100% {
+    transform: translate(var(--kx2), var(--ky2));
+  }
+}
+
+/* 4A) Rook Dust Trail (disperses slowly and vanishes at EXACTLY 1000ms) */
+@keyframes rookTrailDustFade {
+  0% {
+    opacity: 0;
+    transform: translate(0px, 2px) scale(0.55);
+  }
+  12% {
+    opacity: 0.88;
+    transform: translate(0px, 0px) scale(1);
+  }
+  55% {
+    opacity: 0.62;
+    transform: translate(0px, -4px) scale(1.15);
+  }
+  100% {
+    opacity: 0;
+    transform: translate(0px, -9px) scale(1.3);
+  }
+}
+
+@keyframes rookSlideXY {
+  0% {
+    transform: translate(0%, 0%);
+  }
+  100% {
+    transform: translate(var(--mx), var(--my));
+  }
+}
+
+/* 4B) Rook Crush Capture: Accelerating Ram + Squash & Fling Victim */
+@keyframes rookChargeXY {
+  0% {
+    transform: translate(0%, 0%);
+  }
+  100% {
+    transform: translate(var(--mx), var(--my));
+  }
+}
+
+@keyframes rookCrushVictim {
+  0% {
+    opacity: 1;
+    transform: translate(0%, 0%) scale(1, 1) rotate(0deg);
+  }
+  22% {
+    opacity: 1;
+    transform: translate(calc(var(--fx) * 0.14), calc(var(--fy) * 0.14)) scale(1.36, 0.44) rotate(14deg);
+  }
+  65% {
+    opacity: 0.82;
+    transform: translate(calc(var(--fx) * 0.72), calc(var(--fy) * 0.72 - 14%)) scale(0.88, 0.78) rotate(92deg);
+  }
+  100% {
+    opacity: 0;
+    transform: translate(var(--fx), var(--fy)) scale(0.55, 0.55) rotate(155deg);
+  }
+}
+
+/* 5) Queen Medusa Capture: Crown Snakes -> Petrify -> Fall/Shatter -> Serpent-Tail Glide */
+@keyframes medusaCrownWrithe {
+  0%, 100% {
+    transform: translateY(0px) scaleX(1);
+  }
+  25% {
+    transform: translateY(-2px) scaleX(1.08);
+  }
+  50% {
+    transform: translateY(1px) scaleX(0.94);
+  }
+  75% {
+    transform: translateY(-2px) scaleX(1.06);
+  }
+}
+
+@keyframes medusaPetrifyStone {
+  0% {
+    filter: grayscale(0) contrast(1);
+    transform: scale(1);
+  }
+  45% {
+    filter: grayscale(0.75) contrast(1.25);
+    transform: scale(1.04);
+  }
+  100% {
+    filter: grayscale(1) contrast(1.4);
+    transform: scale(1);
+  }
+}
+
+@keyframes medusaStatueShatter {
+  0% {
+    opacity: 1;
+    filter: grayscale(1) contrast(1.4);
+    transform: translateY(0px) rotate(0deg) scale(1);
+  }
+  38% {
+    opacity: 0.95;
+    filter: grayscale(1) contrast(1.4);
+    transform: translateY(4px) rotate(24deg) scale(0.96);
+  }
+  72% {
+    opacity: 0.45;
+    filter: grayscale(1) contrast(1.4);
+    transform: translateY(10px) rotate(68deg) scale(0.75);
+  }
+  100% {
+    opacity: 0;
+    filter: grayscale(1) contrast(1.4);
+    transform: translateY(14px) rotate(90deg) scale(0.45);
+  }
+}
+
+@keyframes medusaTailWiggle {
+  0%, 100% {
+    transform: translateY(0px) skewX(-8deg);
+  }
+  50% {
+    transform: translateY(2px) skewX(10deg);
+  }
+}
+
+.animate-ninja-smoke {
+  animation: ninjaSmokePuff 0.38s steps(5) forwards;
+}
+
+.animate-ninja-vanish {
+  animation: ninjaPawnVanish 0.22s steps(3) forwards;
+}
+
+.animate-ninja-appear {
+  animation: ninjaPawnAppear 0.32s steps(4) both;
+}
+
+.animate-katana-swing {
+  animation: katanaSwing 0.32s steps(4) forwards;
+}
+
+.animate-katana-slash {
+  animation: katanaSlashLine 0.34s steps(4) forwards;
+}
+
+.animate-katana-victim {
+  animation: katanaVictimCut 0.34s steps(4) forwards;
+}
+
+.animate-piece-glide-fast {
+  animation: pieceGlideFast 0.32s ease-out forwards;
+}
+
+.animate-knight-arc-xy {
+  animation: knightArcXY 0.64s ease-in-out forwards;
+}
+
+.animate-knight-arc-lift {
+  animation: knightArcLift 0.64s ease-in-out forwards;
+}
+
+.animate-knight-shadow {
+  animation: knightGroundShadow 0.64s ease-in-out forwards;
+}
+
+.animate-knight-l-walk {
+  animation: knightLWalk 0.66s ease-in-out forwards;
+}
+
+.animate-rook-trail-dust {
+  animation: rookTrailDustFade 1000ms steps(6) both;
+}
+
+.animate-rook-slide-xy {
+  animation: rookSlideXY 0.52s ease-out forwards;
+}
+
+.animate-rook-charge-xy {
+  animation: rookChargeXY 0.42s ease-in forwards;
+}
+
+.animate-rook-crush-victim {
+  animation: rookCrushVictim 0.42s ease-out forwards;
+}
+
+.animate-medusa-snakes {
+  animation: medusaCrownWrithe 0.36s steps(4) infinite;
+}
+
+.animate-medusa-petrify {
+  animation: medusaPetrifyStone 0.34s steps(4) forwards;
+}
+
+.animate-medusa-shatter {
+  animation: medusaStatueShatter 0.38s steps(5) forwards;
+}
+
+.animate-medusa-glide {
+  animation: pieceGlideFast 0.42s ease-in-out forwards;
+}
+
+.animate-medusa-tail {
+  animation: medusaTailWiggle 0.22s steps(3) infinite;
+}
+
 /* Retro square scrollbar (vintage warm charcoal) */
 ::-webkit-scrollbar {
   width: 8px;

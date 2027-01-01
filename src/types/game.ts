@@ -265,6 +265,37 @@ export interface CastlingAnimationState {
   phase: CastlingPhase;
 }
 
+export type PieceMoveAnimKind =
+  | 'pawn_ninja_dash'
+  | 'pawn_katana'
+  | 'knight_jump'
+  | 'knight_l_walk'
+  | 'rook_slide'
+  | 'rook_crush'
+  | 'queen_medusa';
+
+export interface PieceMoveAnimationState {
+  id: string;
+  kind: PieceMoveAnimKind;
+  piece: PieceSymbol;
+  color: Color;
+  from: Square;
+  to: Square;
+  phase: 'act' | 'shatter' | 'finish';
+  capturedPiece?: PieceSymbol;
+  capturedColor?: Color;
+  /** En passant captured pawn square (may differ from `to`) */
+  capturedSquare?: Square;
+  /** Corner square for Knight smooth L-walk when path is clear */
+  knightCorner?: Square;
+}
+
+export interface RookDustTrailEntry {
+  id: string;
+  square: Square;
+  delayMs: number;
+}
+
 export type GameOverReason =
   | 'checkmate'
   | 'stalemate'

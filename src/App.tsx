@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useReducer, useRef, useState } from 'react';
-import { Chess, type Square } from 'chess.js';
+import { Chess, type Move, type Square } from 'chess.js';
 import { ArrowUpDown, BookOpen, Palette, RotateCcw } from 'lucide-react';
 import { ChessBoard, type FrozenSquareEntry } from './components/ChessBoard';
 import { MarketPanel } from './components/MarketPanel';
@@ -37,13 +37,80 @@ import {
   type Color,
   type ForkAlert,
   type HeroicMoveAlert,
+  type PieceMoveAnimationState,
   type PieceSymbol,
   type PromotionAnimationState,
   type PromotionPiece,
+  type RookDustTrailEntry,
   type SniperAnimationState,
   type ToastNotification,
   type UpgradeType,
 } from './types/game';
+
+const BOARD_FILES = ['a', 'b', 'c', 'd', 'e', 'f', 'g', 'h'] as const;
+
+/**
+ * Checks both orthogonal L-routes between `from` and `to` for a Knight move.
+ * If an L-route has both intermediate squares empty, returns `{ blocked: false, corner }`
+ * for a smooth 90-degree L-walk. Otherwise returns `{ blocked: true }` for a parabolic jump arc.
+ */
+function analyzeKnightPath(
+  chess: Chess,
+  from: Square,
+  to: Square,
+): { blocked: true } | { blocked: false; corner: Square } {
+  const f0 = BOARD_FILES.indexOf(from[0] as (typeof BOARD_FILES)[number]);
+  const r0 = Number(from[1]);
+  const f1 = BOARD_FILES.indexOf(to[0] as (typeof BOARD_FILES)[number]);
+  const r1 = Number(to[1]);
+  const df = f1 - f0;
+  const dr = r1 - r0;
+
+  const toSq = (f: number, r: number): Square => `${BOARD_FILES[f]}${r}` as Square;
+
+  if (Math.abs(df) === 2) {
+    const stepF = Math.sign(df);
+    // Route A: 2 horizontal, then 1 vertical
+    const a1 = toSq(f0 + stepF, r0);
+    const a2 = toSq(f0 + 2 * stepF, r0);
+    if (!chess.get(a1) && !chess.get(a2)) return { blocked: false, corner: a2 };
+    // Route B: 1 vertical, then 2 horizontal
+    const b1 = toSq(f0, r1);
+    const b2 = toSq(f0 + stepF, r1);
+    if (!chess.get(b1) && !chess.get(b2)) return { blocked: false, corner: b1 };
+  } else {
+    const stepR = Math.sign(dr);
+    // Route A: 2 vertical, then 1 horizontal
+    const a1 = toSq(f0, r0 + stepR);
+    const a2 = toSq(f0, r0 + 2 * stepR);
+    if (!chess.get(a1) && !chess.get(a2)) return { blocked: false, corner: a2 };
+    // Route B: 1 horizontal, then 2 vertical
+    const b1 = toSq(f1, r0);
+    const b2 = toSq(f1, r0 + stepR);
+    if (!chess.get(b1) && !chess.get(b2)) return { blocked: false, corner: b1 };
+  }
+
+  return { blocked: true };
+}
+
+/** Returns all squares behind a Rook moving from `from` to `to` (excluding `to`) for 1000ms dust puffs. */
+function getRookTrailSquares(from: Square, to: Square): Square[] {
+  const f0 = BOARD_FILES.indexOf(from[0] as (typeof BOARD_FILES)[number]);
+  const r0 = Number(from[1]);
+  const f1 = BOARD_FILES.indexOf(to[0] as (typeof BOARD_FILES)[number]);
+  const r1 = Number(to[1]);
+  const stepF = Math.sign(f1 - f0);
+  const stepR = Math.sign(r1 - r0);
+  const squares: Square[] = [];
+  let f = f0;
+  let r = r0;
+  while (f !== f1 || r !== r1) {
+    squares.push(`${BOARD_FILES[f]}${r}` as Square);
+    f += stepF;
+    r += stepR;
+  }
+  return squares;
+}
 
 interface PendingPromotion {
   from: Square;
@@ -71,6 +138,8 @@ export function App() {
   const [sniperSequence, setSniperSequence] = useState<SniperAnimationState | null>(null);
   const [castlingSequence, setCastlingSequence] = useState<CastlingAnimationState | null>(null);
   const [promotionSequence, setPromotionSequence] = useState<PromotionAnimationState | null>(null);
+  const [pieceMoveSequence, setPieceMoveSequence] = useState<PieceMoveAnimationState | null>(null);
+  const [rookDustTrails, setRookDustTrails] = useState<RookDustTrailEntry[]>([]);
   const [flipped, setFlipped] = useState(false);
   const [theme, setTheme] = useState<BoardTheme>('vintage');
   const [soundEnabled, setSoundEnabled] = useState(true);
@@ -94,9 +163,12 @@ export function App() {
   const [inlineAlert, setInlineAlert] = useState<ToastNotification | null>(null);
   const [activeEffects, setActiveEffects] = useState<BoardEffect[]>([]);
 
-    const isAnimating =
-      sniperSequence !== null || castlingSequence !== null || promotionSequence !== null;
-    const marketWrapperRef = useRef<HTMLDivElement | null>(null);
+  const isAnimating =
+    sniperSequence !== null ||
+    castlingSequence !== null ||
+    promotionSequence !== null ||
+    pieceMoveSequence !== null;
+  const marketWrapperRef = useRef<HTMLDivElement | null>(null);
   const lastLogIdRef = useRef<string | null>(state.logs[0]?.id ?? null);
   const lastCheckAlertIdRef = useRef<string | null>(null);
   const lastHeroicAlertIdRef = useRef<string | null>(null);
@@ -105,6 +177,8 @@ export function App() {
   const sniperTimersRef = useRef<number[]>([]);
   const castlingTimersRef = useRef<number[]>([]);
   const promotionTimersRef = useRef<number[]>([]);
+  const pieceMoveTimersRef = useRef<number[]>([]);
+  const rookDustTimersRef = useRef<number[]>([]);
   const forkTauntTimerRef = useRef<number | null>(null);
   const checkFxTimerRef = useRef<number | null>(null);
   const heroicFxTimerRef = useRef<number | null>(null);
@@ -116,6 +190,7 @@ export function App() {
   const lastMoveWasSniperRef = useRef<{ blocked: boolean; pierced: boolean } | null>(null);
   const lastMoveWasCastlingRef = useRef(false);
   const lastMoveWasPromotionRef = useRef<PromotionPiece | null>(null);
+  const lastMoveWasCustomAnimRef = useRef(false);
 
   const clearSniperTimers = useCallback(() => {
     for (const id of sniperTimersRef.current) {
@@ -136,6 +211,20 @@ export function App() {
       window.clearTimeout(id);
     }
     promotionTimersRef.current = [];
+  }, []);
+
+  const clearPieceMoveTimers = useCallback(() => {
+    for (const id of pieceMoveTimersRef.current) {
+      window.clearTimeout(id);
+    }
+    pieceMoveTimersRef.current = [];
+  }, []);
+
+  const clearRookDustTimers = useCallback(() => {
+    for (const id of rookDustTimersRef.current) {
+      window.clearTimeout(id);
+    }
+    rookDustTimersRef.current = [];
   }, []);
 
   const clearAllFreezeTimers = useCallback(() => {
@@ -202,6 +291,8 @@ export function App() {
       clearSniperTimers();
       clearCastlingTimers();
       clearPromotionTimers();
+      clearPieceMoveTimers();
+      clearRookDustTimers();
       clearAllFreezeTimers();
       if (forkTauntTimerRef.current !== null) {
         window.clearTimeout(forkTauntTimerRef.current);
@@ -222,7 +313,14 @@ export function App() {
         if (timerId !== undefined) window.clearTimeout(timerId);
       }
     };
-  }, [clearSniperTimers, clearCastlingTimers, clearPromotionTimers, clearAllFreezeTimers]);
+  }, [
+    clearSniperTimers,
+    clearCastlingTimers,
+    clearPromotionTimers,
+    clearPieceMoveTimers,
+    clearRookDustTimers,
+    clearAllFreezeTimers,
+  ]);
 
   // Trigger non-blocking CHECK!!! banner + optional Bishop neon laser (1.15s)
   useEffect(() => {
@@ -405,6 +503,8 @@ export function App() {
     lastMoveWasCastlingRef.current = false;
     const promotedPiece = lastMoveWasPromotionRef.current;
     lastMoveWasPromotionRef.current = null;
+    const wasCustomMoveAnim = lastMoveWasCustomAnimRef.current;
+    lastMoveWasCustomAnimRef.current = false;
 
     if (state.gameOver) {
       if (state.gameOver.reason === 'checkmate') {
@@ -500,13 +600,17 @@ export function App() {
     } else if (kinds.has('double_step_trigger')) {
       soundEngine.playDoubleStep();
     } else if (kinds.has('points_gain')) {
-      soundEngine.playCapture();
-      window.setTimeout(() => soundEngine.playCoin(), 95);
+      if (wasCustomMoveAnim) {
+        soundEngine.playCoin();
+      } else {
+        soundEngine.playCapture();
+        window.setTimeout(() => soundEngine.playCoin(), 95);
+      }
     } else if (kinds.has('gold_mine_complete')) {
       soundEngine.playMineComplete();
     } else if (kinds.has('gold_mine_payout')) {
       soundEngine.playCoin();
-    } else if (!state.checkAlert && !wasCastling) {
+    } else if (!state.checkAlert && !wasCastling && !wasCustomMoveAnim) {
       soundEngine.playMove();
     }
 
@@ -620,10 +724,14 @@ export function App() {
     clearSniperTimers();
     clearCastlingTimers();
     clearPromotionTimers();
+    clearPieceMoveTimers();
+    clearRookDustTimers();
     clearAllFreezeTimers();
     setSniperSequence(null);
     setCastlingSequence(null);
     setPromotionSequence(null);
+    setPieceMoveSequence(null);
+    setRookDustTrails([]);
     setFrozenSquares({});
     setCoinGainByColor({});
     setCoinDropSeq(0);
@@ -633,6 +741,7 @@ export function App() {
     lastMoveWasSniperRef.current = null;
     lastMoveWasCastlingRef.current = false;
     lastMoveWasPromotionRef.current = null;
+    lastMoveWasCustomAnimRef.current = false;
     dispatch({ type: 'RESET_GAME' });
     setSelectedSquare(null);
     setTargetingUpgrade(null);
@@ -673,7 +782,14 @@ export function App() {
     }
     coinGainTimersRef.current = {};
     setShakeKey(0);
-  }, [clearSniperTimers, clearCastlingTimers, clearPromotionTimers, clearAllFreezeTimers]);
+  }, [
+    clearSniperTimers,
+    clearCastlingTimers,
+    clearPromotionTimers,
+    clearPieceMoveTimers,
+    clearRookDustTimers,
+    clearAllFreezeTimers,
+  ]);
 
   const handleRejectedMarketClick = useCallback(() => {
     soundEngine.unlock();
@@ -813,6 +929,247 @@ export function App() {
     [clearCastlingTimers, clearFreezeForSquares],
   );
 
+  /** Spawns Rook pixel dust clouds on traversed squares that each vanish at exact 1000ms. */
+  const spawnRookDustTrail = useCallback((from: Square, to: Square) => {
+    const squares = getRookTrailSquares(from, to);
+    if (squares.length === 0) return;
+
+    const batchTs = Date.now();
+    const entries: RookDustTrailEntry[] = squares.map((sq, idx) => ({
+      id: `rdust_${batchTs}_${idx}_${sq}`,
+      square: sq,
+      delayMs: idx * 65,
+    }));
+    const entryIds = new Set(entries.map((e) => e.id));
+    const maxDelay = entries[entries.length - 1].delayMs;
+
+    setRookDustTrails((prev) => [...prev, ...entries]);
+
+    const cleanupTimer = window.setTimeout(() => {
+      setRookDustTrails((prev) => prev.filter((item) => !entryIds.has(item.id)));
+      rookDustTimersRef.current = rookDustTimersRef.current.filter((id) => id !== cleanupTimer);
+    }, maxDelay + 1020);
+
+    rookDustTimersRef.current.push(cleanupTimer);
+  }, []);
+
+  /**
+   * Plays custom 0.6s–1.18s pixel-art move & capture animations for Pawn, Knight,
+   * Rook, and Queen (never touching Bishop, Promotion, Castling, or Shield collisions).
+   * Returns `true` if a custom animation took ownership of dispatching `MAKE_MOVE`.
+   */
+  const triggerPieceMoveAnimation = useCallback(
+    (move: Move, chess: Chess): boolean => {
+      const from = move.from;
+      const to = move.to;
+      const color = move.color as Color;
+      const opponentColor: Color = color === 'w' ? 'b' : 'w';
+      const isCapture = Boolean(move.captured);
+      const isEnPassant = move.flags.includes('e');
+      const capturedSq: Square | undefined = isCapture
+        ? isEnPassant
+          ? (`${to[0]}${from[1]}` as Square)
+          : to
+        : undefined;
+
+      // Never intercept Bishop or Shield collisions (Shield Break / HEROIC MOVE! stay 100% intact)
+      if (move.piece === 'b') return false;
+      if (capturedSq && hasModifier(state.pieceModifiers, capturedSq, 'shield')) {
+        return false;
+      }
+
+      const seqId = `pmove_${Date.now()}`;
+      const commitMove = () => {
+        lastMoveWasCustomAnimRef.current = true;
+        setPieceMoveSequence(null);
+        dispatch({ type: 'MAKE_MOVE', from, to });
+      };
+
+      // 1A) PAWN: Initial 2-square ninja smoke teleport (~620ms)
+      if (move.piece === 'p' && move.flags.includes('b')) {
+        clearPieceMoveTimers();
+        setSelectedSquare(null);
+        setTargetingUpgrade(null);
+        setPieceMoveSequence({
+          id: seqId,
+          kind: 'pawn_ninja_dash',
+          piece: 'p',
+          color,
+          from,
+          to,
+          phase: 'act',
+        });
+        soundEngine.playPawnSmoke();
+
+        const tAppear = window.setTimeout(() => {
+          setPieceMoveSequence((prev) =>
+            prev?.id === seqId ? { ...prev, phase: 'finish' } : prev,
+          );
+        }, 240);
+        const tCommit = window.setTimeout(commitMove, 620);
+        pieceMoveTimersRef.current = [tAppear, tCommit];
+        return true;
+      }
+
+      // 1B) PAWN: Diagonal Katana slash capture (~700ms)
+      if (move.piece === 'p' && isCapture && move.captured) {
+        clearPieceMoveTimers();
+        setSelectedSquare(null);
+        setTargetingUpgrade(null);
+        setPieceMoveSequence({
+          id: seqId,
+          kind: 'pawn_katana',
+          piece: 'p',
+          color,
+          from,
+          to,
+          phase: 'act',
+          capturedPiece: move.captured,
+          capturedColor: opponentColor,
+          capturedSquare: capturedSq,
+        });
+        soundEngine.playPawnKatana();
+
+        const tShake = window.setTimeout(() => setShakeKey((k) => k + 1), 120);
+        const tGlide = window.setTimeout(() => {
+          setPieceMoveSequence((prev) =>
+            prev?.id === seqId ? { ...prev, phase: 'finish' } : prev,
+          );
+        }, 350);
+        const tCommit = window.setTimeout(commitMove, 700);
+        pieceMoveTimersRef.current = [tShake, tGlide, tCommit];
+        return true;
+      }
+
+      // 3) KNIGHT: Blocked path -> Parabolic Jump Arc + Thump; Clear path -> Smooth L-Walk (~700ms)
+      if (move.piece === 'n') {
+        clearPieceMoveTimers();
+        setSelectedSquare(null);
+        setTargetingUpgrade(null);
+        const pathInfo = analyzeKnightPath(chess, from, to);
+
+        if (pathInfo.blocked) {
+          setPieceMoveSequence({
+            id: seqId,
+            kind: 'knight_jump',
+            piece: 'n',
+            color,
+            from,
+            to,
+            phase: 'act',
+          });
+          soundEngine.playKnightJump();
+
+          const tThump = window.setTimeout(() => setShakeKey((k) => k + 1), 560);
+          const tCommit = window.setTimeout(commitMove, 700);
+          pieceMoveTimersRef.current = [tThump, tCommit];
+        } else {
+          setPieceMoveSequence({
+            id: seqId,
+            kind: 'knight_l_walk',
+            piece: 'n',
+            color,
+            from,
+            to,
+            phase: 'act',
+            knightCorner: pathInfo.corner,
+          });
+          soundEngine.playKnightWalk();
+
+          const tCommit = window.setTimeout(commitMove, 700);
+          pieceMoveTimersRef.current = [tCommit];
+        }
+        return true;
+      }
+
+      // 4) ROOK: 1000ms Dust Trail on every move; Capture -> Accelerating Crush & Fling (~840ms)
+      if (move.piece === 'r') {
+        clearPieceMoveTimers();
+        setSelectedSquare(null);
+        setTargetingUpgrade(null);
+        spawnRookDustTrail(from, to);
+
+        if (isCapture && move.captured) {
+          setPieceMoveSequence({
+            id: seqId,
+            kind: 'rook_crush',
+            piece: 'r',
+            color,
+            from,
+            to,
+            phase: 'act',
+            capturedPiece: move.captured,
+            capturedColor: opponentColor,
+            capturedSquare: to,
+          });
+          soundEngine.playRookCrush();
+
+          const tImpact = window.setTimeout(() => {
+            setShakeKey((k) => k + 1);
+            setPieceMoveSequence((prev) =>
+              prev?.id === seqId ? { ...prev, phase: 'finish' } : prev,
+            );
+          }, 410);
+          const tCommit = window.setTimeout(commitMove, 840);
+          pieceMoveTimersRef.current = [tImpact, tCommit];
+        } else {
+          setPieceMoveSequence({
+            id: seqId,
+            kind: 'rook_slide',
+            piece: 'r',
+            color,
+            from,
+            to,
+            phase: 'act',
+          });
+          soundEngine.playRookSlide();
+
+          const tCommit = window.setTimeout(commitMove, 580);
+          pieceMoveTimersRef.current = [tCommit];
+        }
+        return true;
+      }
+
+      // 5) QUEEN: Medusa Capture -> Crown Snakes & Petrify -> Fall/Shatter -> Serpent-Tail Glide (~1160ms)
+      if (move.piece === 'q' && isCapture && move.captured) {
+        clearPieceMoveTimers();
+        setSelectedSquare(null);
+        setTargetingUpgrade(null);
+        setPieceMoveSequence({
+          id: seqId,
+          kind: 'queen_medusa',
+          piece: 'q',
+          color,
+          from,
+          to,
+          phase: 'act',
+          capturedPiece: move.captured,
+          capturedColor: opponentColor,
+          capturedSquare: to,
+        });
+        soundEngine.playQueenMedusa();
+
+        const tShatter = window.setTimeout(() => {
+          setShakeKey((k) => k + 1);
+          setPieceMoveSequence((prev) =>
+            prev?.id === seqId ? { ...prev, phase: 'shatter' } : prev,
+          );
+        }, 360);
+        const tGlide = window.setTimeout(() => {
+          setPieceMoveSequence((prev) =>
+            prev?.id === seqId ? { ...prev, phase: 'finish' } : prev,
+          );
+        }, 740);
+        const tCommit = window.setTimeout(commitMove, 1160);
+        pieceMoveTimersRef.current = [tShatter, tGlide, tCommit];
+        return true;
+      }
+
+      return false;
+    },
+    [clearPieceMoveTimers, spawnRookDustTrail, state.pieceModifiers],
+  );
+
   const handleSquareClick = useCallback(
     (square: Square) => {
       soundEngine.unlock();
@@ -873,6 +1230,10 @@ export function App() {
             return;
           }
 
+          if (triggerPieceMoveAnimation(matchingMove, chess)) {
+            return;
+          }
+
           dispatch({ type: 'MAKE_MOVE', from: selectedSquare, to: square });
           setSelectedSquare(null);
           return;
@@ -907,6 +1268,7 @@ export function App() {
       pushLocalAlert,
       triggerBishopSniperAttack,
       triggerCastlingAnimation,
+      triggerPieceMoveAnimation,
       triggerFreeze,
       clearFreezeForSquares,
     ],
@@ -1143,6 +1505,8 @@ export function App() {
                     sniperSequence={sniperSequence}
                     castlingSequence={castlingSequence}
                     promotionSequence={promotionSequence}
+                    pieceMoveSequence={pieceMoveSequence}
+                    rookDustTrails={rookDustTrails}
                     activeForkTaunt={activeForkTaunt}
                     activeCheckFx={activeCheckFx}
                     activeHeroicFx={activeHeroicFx}

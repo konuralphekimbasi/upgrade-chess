@@ -22,8 +22,10 @@ import {
   type ForkAlert,
   type GameState,
   type HeroicMoveAlert,
+  type PieceMoveAnimationState,
   type PieceUpgrade,
   type PromotionAnimationState,
+  type RookDustTrailEntry,
   type SniperAnimationState,
   type UpgradeType,
 } from '../types/game';
@@ -43,6 +45,8 @@ interface ChessBoardProps {
   sniperSequence: SniperAnimationState | null;
   castlingSequence: CastlingAnimationState | null;
   promotionSequence: PromotionAnimationState | null;
+  pieceMoveSequence: PieceMoveAnimationState | null;
+  rookDustTrails: RookDustTrailEntry[];
   activeForkTaunt: ForkAlert | null;
   activeCheckFx: CheckAlert | null;
   activeHeroicFx: HeroicMoveAlert | null;
@@ -164,6 +168,8 @@ export const ChessBoard: React.FC<ChessBoardProps> = ({
   sniperSequence,
   castlingSequence,
   promotionSequence,
+  pieceMoveSequence,
+  rookDustTrails,
   activeForkTaunt,
   activeCheckFx,
   activeHeroicFx,
@@ -281,6 +287,49 @@ export const ChessBoard: React.FC<ChessBoardProps> = ({
     return { pos, edgeDirY };
   }, [promotionSequence, flipped]);
 
+  // Compute Piece Move & Capture overlay coordinates (Pawn, Knight, Rook, Queen)
+  const pieceMoveOverlay = useMemo(() => {
+    if (!pieceMoveSequence) return null;
+    const fromPos = getSquareGridPos(pieceMoveSequence.from, flipped);
+    const toPos = getSquareGridPos(pieceMoveSequence.to, flipped);
+    const capPos = pieceMoveSequence.capturedSquare
+      ? getSquareGridPos(pieceMoveSequence.capturedSquare, flipped)
+      : toPos;
+    const cornerPos = pieceMoveSequence.knightCorner
+      ? getSquareGridPos(pieceMoveSequence.knightCorner, flipped)
+      : null;
+
+    const dxPct = `${(toPos.col - fromPos.col) * 100}%`;
+    const dyPct = `${(toPos.row - fromPos.row) * 100}%`;
+    const cornerDxPct = cornerPos ? `${(cornerPos.col - fromPos.col) * 100}%` : dxPct;
+    const cornerDyPct = cornerPos ? `${(cornerPos.row - fromPos.row) * 100}%` : dyPct;
+
+    // Normalized travel direction for Rook crush-fling vector
+    const dirX = Math.sign(toPos.col - fromPos.col);
+    const dirY = Math.sign(toPos.row - fromPos.row);
+    const flingX = `${(dirX !== 0 ? dirX : 1) * 125}%`;
+    const flingY = `${(dirY !== 0 ? dirY : -0.45) * 125}%`;
+
+    const fromCenter = getSquareCenter(pieceMoveSequence.from, flipped);
+    const toCenter = getSquareCenter(pieceMoveSequence.to, flipped);
+
+    return {
+      fromPos,
+      toPos,
+      capPos,
+      dxPct,
+      dyPct,
+      cornerDxPct,
+      cornerDyPct,
+      dirX,
+      dirY,
+      flingX,
+      flingY,
+      fromCenter,
+      toCenter,
+    };
+  }, [pieceMoveSequence, flipped]);
+
   const displayRanks = flipped ? [...RANKS].reverse() : RANKS;
   const displayFiles = flipped ? [...FILES].reverse() : FILES;
   const palette = THEME_CLASSES[theme];
@@ -293,6 +342,11 @@ export const ChessBoard: React.FC<ChessBoardProps> = ({
       data-promotion-phase={
         promotionSequence
           ? `${promotionSequence.promotedTo}:${promotionSequence.stage}`
+          : 'idle'
+      }
+      data-move-anim={
+        pieceMoveSequence
+          ? `${pieceMoveSequence.kind}:${pieceMoveSequence.phase}`
           : 'idle'
       }
     >
@@ -427,6 +481,16 @@ export const ChessBoard: React.FC<ChessBoardProps> = ({
                   (castlingSequence.kingFrom === sq || castlingSequence.rookFrom === sq);
                 const isHiddenForPromotion =
                   promotionSequence !== null && promotionSequence.square === sq;
+                const moveCapturedSq =
+                  pieceMoveSequence?.capturedSquare ?? pieceMoveSequence?.to;
+                const isHiddenForMoveAnim =
+                  pieceMoveSequence !== null &&
+                  (pieceMoveSequence.from === sq ||
+                    (moveCapturedSq === sq &&
+                      (pieceMoveSequence.kind === 'pawn_katana' ||
+                        pieceMoveSequence.kind === 'queen_medusa' ||
+                        (pieceMoveSequence.kind === 'rook_crush' &&
+                          pieceMoveSequence.phase === 'finish'))));
                 const frozenEntry = piece ? frozenSquares[sq] : undefined;
 
                 return (
@@ -514,7 +578,7 @@ export const ChessBoard: React.FC<ChessBoardProps> = ({
                     )}
 
                     {/* 16x16 Pixel Art Piece OR Transformed Gold Mine Sprite (+ Ice Statue / Fallen King Overlays) */}
-                    {piece && !isHiddenForCastling && !isHiddenForPromotion && (
+                    {piece && !isHiddenForCastling && !isHiddenForPromotion && !isHiddenForMoveAnim && (
                       <div
                         key={frozenEntry ? `piece-frozen-${frozenEntry.seq}` : 'piece-normal'}
                         data-checkmated-king={isCheckmatedKing ? 'true' : undefined}
@@ -948,6 +1012,494 @@ export const ChessBoard: React.FC<ChessBoardProps> = ({
                   {activeForkTaunt.targets.length} TAŞ ÇATALDA!
                 </span>
               </div>
+            </div>
+          )}
+
+          {/* ==============================================================
+              ROOK PIXEL DUST TRAIL OVERLAY (Fades out cleanly at 1000ms)
+              ============================================================== */}
+          {rookDustTrails.length > 0 && (
+            <div
+              data-testid="rook-dust-trail-overlay"
+              aria-hidden="true"
+              className="absolute inset-0 z-25 pointer-events-none overflow-hidden"
+            >
+              {rookDustTrails.map((entry) => {
+                const pos = getSquareGridPos(entry.square, flipped);
+                return (
+                  <div
+                    key={entry.id}
+                    data-testid="rook-dust-puff"
+                    style={{
+                      left: `${pos.col * 12.5}%`,
+                      top: `${pos.row * 12.5}%`,
+                      width: '12.5%',
+                      height: '12.5%',
+                    }}
+                    className="absolute flex items-center justify-center"
+                  >
+                    <svg
+                      viewBox="0 0 16 16"
+                      shapeRendering="crispEdges"
+                      style={{ animationDelay: `${entry.delayMs}ms` }}
+                      className="w-[74%] h-[74%] animate-rook-trail-dust"
+                    >
+                      <rect x="2" y="9" width="4" height="4" fill="#d6cfc2" />
+                      <rect x="3" y="8" width="3" height="2" fill="#f5f0e1" />
+                      <rect x="7" y="7" width="5" height="5" fill="#a8a29e" />
+                      <rect x="8" y="6" width="3" height="3" fill="#e7e0d2" />
+                      <rect x="11" y="10" width="3" height="3" fill="#d6cfc2" />
+                      <rect x="5" y="12" width="4" height="2" fill="#78716c" />
+                      <rect x="2" y="6" width="2" height="2" fill="#e7e0d2" />
+                    </svg>
+                  </div>
+                );
+              })}
+            </div>
+          )}
+
+          {/* ==============================================================
+              CUSTOM PIECE MOVE & CAPTURE OVERLAY (PAWN, KNIGHT, ROOK, QUEEN)
+              Strictly pointer-events-none & overflow-hidden, zero text bubbles
+              ============================================================== */}
+          {pieceMoveSequence && pieceMoveOverlay && (
+            <div
+              data-testid="piece-move-overlay"
+              data-move-kind={pieceMoveSequence.kind}
+              aria-hidden="true"
+              className="absolute inset-0 z-35 pointer-events-none overflow-hidden"
+            >
+              {/* 1A) PAWN NINJA 2-SQUARE TELEPORT: Smoke cloud on `from` -> Materialize on `to` */}
+              {pieceMoveSequence.kind === 'pawn_ninja_dash' && (
+                <>
+                  <div
+                    style={{
+                      left: `${pieceMoveOverlay.fromPos.col * 12.5}%`,
+                      top: `${pieceMoveOverlay.fromPos.row * 12.5}%`,
+                      width: '12.5%',
+                      height: '12.5%',
+                    }}
+                    className="absolute flex items-center justify-center"
+                  >
+                    {pieceMoveSequence.phase === 'act' && (
+                      <div className="w-[82%] h-[82%] animate-ninja-vanish">
+                        <PixelPieceSvg type="p" color={pieceMoveSequence.color} />
+                      </div>
+                    )}
+                    <svg
+                      data-testid="pawn-ninja-smoke"
+                      viewBox="0 0 16 16"
+                      shapeRendering="crispEdges"
+                      className="absolute w-[95%] h-[95%] animate-ninja-smoke"
+                    >
+                      <rect x="5" y="2" width="6" height="3" fill="#f5f5f4" />
+                      <rect x="2" y="4" width="12" height="6" fill="#e7e5e4" />
+                      <rect x="4" y="3" width="8" height="4" fill="#ffffff" />
+                      <rect x="1" y="7" width="14" height="4" fill="#d6d3d1" />
+                      <rect x="3" y="10" width="10" height="3" fill="#a8a29e" />
+                      <rect x="6" y="5" width="4" height="3" fill="#ffffff" />
+                      <rect x="3" y="5" width="2" height="2" fill="#ffffff" />
+                      <rect x="11" y="6" width="2" height="2" fill="#f5f5f4" />
+                    </svg>
+                  </div>
+
+                  {pieceMoveSequence.phase === 'finish' && (
+                    <div
+                      style={{
+                        left: `${pieceMoveOverlay.toPos.col * 12.5}%`,
+                        top: `${pieceMoveOverlay.toPos.row * 12.5}%`,
+                        width: '12.5%',
+                        height: '12.5%',
+                      }}
+                      className="absolute flex items-center justify-center"
+                    >
+                      <div
+                        data-testid="pawn-ninja-appear"
+                        className="w-[82%] h-[82%] animate-ninja-appear"
+                      >
+                        <PixelPieceSvg type="p" color={pieceMoveSequence.color} />
+                      </div>
+                      <svg
+                        viewBox="0 0 16 16"
+                        shapeRendering="crispEdges"
+                        className="absolute w-[82%] h-[82%] opacity-65 animate-ninja-smoke"
+                      >
+                        <rect x="3" y="11" width="10" height="3" fill="#e7e5e4" />
+                        <rect x="5" y="10" width="6" height="2" fill="#ffffff" />
+                      </svg>
+                    </div>
+                  )}
+                </>
+              )}
+
+              {/* 1B) PAWN KATANA CAPTURE: Silver Katana Slash -> Target Cut -> Pawn Advances */}
+              {pieceMoveSequence.kind === 'pawn_katana' && (
+                <>
+                  {pieceMoveSequence.phase === 'act' && (
+                    <div
+                      style={{
+                        left: `${pieceMoveOverlay.capPos.col * 12.5}%`,
+                        top: `${pieceMoveOverlay.capPos.row * 12.5}%`,
+                        width: '12.5%',
+                        height: '12.5%',
+                      }}
+                      className="absolute flex items-center justify-center"
+                    >
+                      {pieceMoveSequence.capturedPiece && pieceMoveSequence.capturedColor && (
+                        <div className="w-[82%] h-[82%] animate-katana-victim">
+                          <PixelPieceSvg
+                            type={pieceMoveSequence.capturedPiece}
+                            color={pieceMoveSequence.capturedColor}
+                          />
+                        </div>
+                      )}
+                      <svg
+                        data-testid="pawn-katana-slash"
+                        viewBox="0 0 24 24"
+                        shapeRendering="crispEdges"
+                        className="absolute -inset-1 w-[calc(100%+0.5rem)] h-[calc(100%+0.5rem)] animate-katana-slash"
+                      >
+                        <line x1="2" y1="22" x2="22" y2="2" stroke="#94a3b8" strokeWidth="4.5" />
+                        <line x1="3" y1="21" x2="21" y2="3" stroke="#f8fafc" strokeWidth="2.4" />
+                        <rect x="19" y="1" width="3" height="3" fill="#ffffff" />
+                        <rect x="3" y="18" width="2" height="2" fill="#e2e8f0" />
+                      </svg>
+                    </div>
+                  )}
+
+                  <div
+                    style={
+                      {
+                        left: `${pieceMoveOverlay.fromPos.col * 12.5}%`,
+                        top: `${pieceMoveOverlay.fromPos.row * 12.5}%`,
+                        width: '12.5%',
+                        height: '12.5%',
+                        '--mx': pieceMoveOverlay.dxPct,
+                        '--my': pieceMoveOverlay.dyPct,
+                      } as React.CSSProperties
+                    }
+                    className={`absolute flex items-center justify-center ${
+                      pieceMoveSequence.phase === 'finish' ? 'animate-piece-glide-fast' : ''
+                    }`}
+                  >
+                    <div className="relative w-[82%] h-[82%]">
+                      <PixelPieceSvg type="p" color={pieceMoveSequence.color} />
+                      {pieceMoveSequence.phase === 'act' && (
+                        <svg
+                          data-testid="pawn-katana-blade"
+                          viewBox="0 0 16 16"
+                          shapeRendering="crispEdges"
+                          className="absolute -right-2 -top-2 w-7 h-7 animate-katana-swing"
+                        >
+                          <rect x="11" y="1" width="2" height="2" fill="#ffffff" />
+                          <rect x="9" y="3" width="2" height="2" fill="#f8fafc" />
+                          <rect x="7" y="5" width="2" height="2" fill="#e2e8f0" />
+                          <rect x="5" y="7" width="2" height="2" fill="#cbd5e1" />
+                          <rect x="3" y="8" width="3" height="1" fill="#eab308" />
+                          <rect x="4" y="9" width="2" height="2" fill="#1c1917" />
+                          <rect x="2" y="11" width="2" height="2" fill="#44403c" />
+                        </svg>
+                      )}
+                    </div>
+                  </div>
+                </>
+              )}
+
+              {/* 3A) KNIGHT JUMP ARC (Blocked Path): Scales up in parabolic leap + shrinking ground shadow */}
+              {pieceMoveSequence.kind === 'knight_jump' && (
+                <div
+                  data-testid="knight-jump-arc"
+                  style={
+                    {
+                      left: `${pieceMoveOverlay.fromPos.col * 12.5}%`,
+                      top: `${pieceMoveOverlay.fromPos.row * 12.5}%`,
+                      width: '12.5%',
+                      height: '12.5%',
+                      '--mx': pieceMoveOverlay.dxPct,
+                      '--my': pieceMoveOverlay.dyPct,
+                    } as React.CSSProperties
+                  }
+                  className="absolute flex items-center justify-center animate-knight-arc-xy"
+                >
+                  <span
+                    aria-hidden="true"
+                    className="absolute bottom-[10%] w-[56%] h-[16%] bg-[#0c0a09]/70 animate-knight-shadow"
+                  />
+                  <div className="relative z-10 w-[82%] h-[82%] animate-knight-arc-lift">
+                    <PixelPieceSvg type="n" color={pieceMoveSequence.color} />
+                  </div>
+                </div>
+              )}
+
+              {/* 3B) KNIGHT SMOOTH L-WALK (Clear Path): Glides cleanly around the 90deg L corner */}
+              {pieceMoveSequence.kind === 'knight_l_walk' && (
+                <div
+                  data-testid="knight-l-walk"
+                  style={
+                    {
+                      left: `${pieceMoveOverlay.fromPos.col * 12.5}%`,
+                      top: `${pieceMoveOverlay.fromPos.row * 12.5}%`,
+                      width: '12.5%',
+                      height: '12.5%',
+                      '--kx1': pieceMoveOverlay.cornerDxPct,
+                      '--ky1': pieceMoveOverlay.cornerDyPct,
+                      '--kx2': pieceMoveOverlay.dxPct,
+                      '--ky2': pieceMoveOverlay.dyPct,
+                    } as React.CSSProperties
+                  }
+                  className="absolute flex items-center justify-center animate-knight-l-walk"
+                >
+                  <div className="w-[82%] h-[82%]">
+                    <PixelPieceSvg type="n" color={pieceMoveSequence.color} />
+                  </div>
+                </div>
+              )}
+
+              {/* 4A) ROOK NORMAL SLIDE: Smooth stone glide leaving 1000ms pixel dust trail behind */}
+              {pieceMoveSequence.kind === 'rook_slide' && (
+                <div
+                  data-testid="rook-slide-piece"
+                  style={
+                    {
+                      left: `${pieceMoveOverlay.fromPos.col * 12.5}%`,
+                      top: `${pieceMoveOverlay.fromPos.row * 12.5}%`,
+                      width: '12.5%',
+                      height: '12.5%',
+                      '--mx': pieceMoveOverlay.dxPct,
+                      '--my': pieceMoveOverlay.dyPct,
+                    } as React.CSSProperties
+                  }
+                  className="absolute flex items-center justify-center animate-rook-slide-xy"
+                >
+                  <div className="w-[82%] h-[82%]">
+                    <PixelPieceSvg type="r" color={pieceMoveSequence.color} />
+                  </div>
+                </div>
+              )}
+
+              {/* 4B) ROOK CRUSH CAPTURE: Accelerates into target -> squashes & flings victim off square */}
+              {pieceMoveSequence.kind === 'rook_crush' && (
+                <>
+                  {pieceMoveSequence.phase === 'act' ? (
+                    <div
+                      data-testid="rook-crush-charge"
+                      style={
+                        {
+                          left: `${pieceMoveOverlay.fromPos.col * 12.5}%`,
+                          top: `${pieceMoveOverlay.fromPos.row * 12.5}%`,
+                          width: '12.5%',
+                          height: '12.5%',
+                          '--mx': pieceMoveOverlay.dxPct,
+                          '--my': pieceMoveOverlay.dyPct,
+                        } as React.CSSProperties
+                      }
+                      className="absolute flex items-center justify-center z-20 animate-rook-charge-xy"
+                    >
+                      <div className="w-[82%] h-[82%]">
+                        <PixelPieceSvg type="r" color={pieceMoveSequence.color} />
+                      </div>
+                    </div>
+                  ) : (
+                    <>
+                      {pieceMoveSequence.capturedPiece && pieceMoveSequence.capturedColor && (
+                        <div
+                          data-testid="rook-crush-victim"
+                          style={
+                            {
+                              left: `${pieceMoveOverlay.toPos.col * 12.5}%`,
+                              top: `${pieceMoveOverlay.toPos.row * 12.5}%`,
+                              width: '12.5%',
+                              height: '12.5%',
+                              '--fx': pieceMoveOverlay.flingX,
+                              '--fy': pieceMoveOverlay.flingY,
+                            } as React.CSSProperties
+                          }
+                          className="absolute flex items-center justify-center z-10 animate-rook-crush-victim"
+                        >
+                          <div className="w-[82%] h-[82%]">
+                            <PixelPieceSvg
+                              type={pieceMoveSequence.capturedPiece}
+                              color={pieceMoveSequence.capturedColor}
+                            />
+                          </div>
+                        </div>
+                      )}
+                      <div
+                        style={{
+                          left: `${pieceMoveOverlay.toPos.col * 12.5}%`,
+                          top: `${pieceMoveOverlay.toPos.row * 12.5}%`,
+                          width: '12.5%',
+                          height: '12.5%',
+                        }}
+                        className="absolute flex items-center justify-center z-20"
+                      >
+                        <div className="w-[82%] h-[82%]">
+                          <PixelPieceSvg type="r" color={pieceMoveSequence.color} />
+                        </div>
+                      </div>
+                    </>
+                  )}
+                </>
+              )}
+
+              {/* 5) QUEEN MEDUSA CAPTURE: Crown Snakes -> Petrify & Shatter -> Serpent-Tail Glide */}
+              {pieceMoveSequence.kind === 'queen_medusa' && (
+                <>
+                  {pieceMoveSequence.phase === 'act' && (
+                    <svg
+                      viewBox="0 0 800 800"
+                      shapeRendering="crispEdges"
+                      className="absolute inset-0 w-full h-full opacity-75"
+                    >
+                      <line
+                        x1={pieceMoveOverlay.fromCenter.x}
+                        y1={pieceMoveOverlay.fromCenter.y}
+                        x2={pieceMoveOverlay.toCenter.x}
+                        y2={pieceMoveOverlay.toCenter.y}
+                        stroke="#22c55e"
+                        strokeWidth="8"
+                        strokeDasharray="14 10"
+                      />
+                      <line
+                        x1={pieceMoveOverlay.fromCenter.x}
+                        y1={pieceMoveOverlay.fromCenter.y}
+                        x2={pieceMoveOverlay.toCenter.x}
+                        y2={pieceMoveOverlay.toCenter.y}
+                        stroke="#fef08a"
+                        strokeWidth="3"
+                        strokeDasharray="14 10"
+                      />
+                    </svg>
+                  )}
+
+                  {(pieceMoveSequence.phase === 'act' || pieceMoveSequence.phase === 'shatter') &&
+                    pieceMoveSequence.capturedPiece &&
+                    pieceMoveSequence.capturedColor && (
+                      <div
+                        style={{
+                          left: `${pieceMoveOverlay.toPos.col * 12.5}%`,
+                          top: `${pieceMoveOverlay.toPos.row * 12.5}%`,
+                          width: '12.5%',
+                          height: '12.5%',
+                        }}
+                        className="absolute flex items-center justify-center"
+                      >
+                        <div
+                          data-testid="medusa-petrified-target"
+                          className={`relative w-[82%] h-[82%] ${
+                            pieceMoveSequence.phase === 'act'
+                              ? 'animate-medusa-petrify'
+                              : 'animate-medusa-shatter'
+                          }`}
+                        >
+                          <PixelPieceSvg
+                            type={pieceMoveSequence.capturedPiece}
+                            color={pieceMoveSequence.capturedColor}
+                          />
+                          <svg
+                            viewBox="0 0 16 16"
+                            shapeRendering="crispEdges"
+                            className="absolute inset-0 w-full h-full"
+                          >
+                            <path
+                              d="M7 3 L6 6 L9 8 L7 12"
+                              fill="none"
+                              stroke="#1c1917"
+                              strokeWidth="1.2"
+                            />
+                            <path
+                              d="M11 5 L9 8 L12 10"
+                              fill="none"
+                              stroke="#44403c"
+                              strokeWidth="1"
+                            />
+                          </svg>
+                        </div>
+
+                        {pieceMoveSequence.phase === 'shatter' && (
+                          <span
+                            data-testid="medusa-stone-rubble"
+                            className="absolute inset-0 flex items-center justify-center"
+                          >
+                            {PARTICLE_VECTORS.map((vec, i) => (
+                              <span
+                                key={i}
+                                style={{ '--px': vec.px, '--py': vec.py } as React.CSSProperties}
+                                className={`absolute w-2 h-2 border border-[#1c1917] animate-pixel-particle ${
+                                  i % 3 === 0
+                                    ? 'bg-[#a8a29e]'
+                                    : i % 3 === 1
+                                      ? 'bg-[#78716c]'
+                                      : 'bg-[#d6d3d1]'
+                                }`}
+                              />
+                            ))}
+                          </span>
+                        )}
+                      </div>
+                    )}
+
+                  <div
+                    style={
+                      {
+                        left: `${pieceMoveOverlay.fromPos.col * 12.5}%`,
+                        top: `${pieceMoveOverlay.fromPos.row * 12.5}%`,
+                        width: '12.5%',
+                        height: '12.5%',
+                        '--mx': pieceMoveOverlay.dxPct,
+                        '--my': pieceMoveOverlay.dyPct,
+                      } as React.CSSProperties
+                    }
+                    className={`absolute flex items-center justify-center z-20 ${
+                      pieceMoveSequence.phase === 'finish' ? 'animate-medusa-glide' : ''
+                    }`}
+                  >
+                    <div className="relative w-[82%] h-[82%]">
+                      {pieceMoveSequence.phase === 'finish' && (
+                        <svg
+                          data-testid="queen-medusa-tail"
+                          viewBox="0 0 16 16"
+                          shapeRendering="crispEdges"
+                          className="absolute -bottom-2 left-1/2 -translate-x-1/2 w-8 h-5 animate-medusa-tail"
+                        >
+                          <rect x="2" y="9" width="3" height="3" fill="#15803d" />
+                          <rect x="4" y="7" width="4" height="3" fill="#22c55e" />
+                          <rect x="7" y="9" width="4" height="3" fill="#eab308" />
+                          <rect x="10" y="7" width="3" height="3" fill="#22c55e" />
+                          <rect x="12" y="8" width="2" height="2" fill="#fef08a" />
+                        </svg>
+                      )}
+
+                      <PixelPieceSvg type="q" color={pieceMoveSequence.color} />
+
+                      {(pieceMoveSequence.phase === 'act' ||
+                        pieceMoveSequence.phase === 'shatter') && (
+                        <svg
+                          data-testid="queen-medusa-snakes"
+                          viewBox="0 0 20 12"
+                          shapeRendering="crispEdges"
+                          className="absolute -top-2.5 left-1/2 -translate-x-1/2 w-[112%] h-[52%] animate-medusa-snakes"
+                        >
+                          <rect x="2" y="7" width="2" height="4" fill="#15803d" />
+                          <rect x="1" y="4" width="2" height="3" fill="#22c55e" />
+                          <rect x="2" y="2" width="3" height="2" fill="#4ade80" />
+                          <rect x="2" y="2" width="1" height="1" fill="#ef4444" />
+                          <rect x="0" y="2" width="1" height="1" fill="#facc15" />
+                          <rect x="9" y="6" width="2" height="5" fill="#15803d" />
+                          <rect x="8" y="3" width="2" height="3" fill="#eab308" />
+                          <rect x="9" y="1" width="3" height="2" fill="#4ade80" />
+                          <rect x="11" y="1" width="1" height="1" fill="#ef4444" />
+                          <rect x="16" y="7" width="2" height="4" fill="#15803d" />
+                          <rect x="17" y="4" width="2" height="3" fill="#22c55e" />
+                          <rect x="15" y="2" width="3" height="2" fill="#4ade80" />
+                          <rect x="17" y="2" width="1" height="1" fill="#ef4444" />
+                          <rect x="19" y="2" width="1" height="1" fill="#facc15" />
+                        </svg>
+                      )}
+                    </div>
+                  </div>
+                </>
+              )}
             </div>
           )}
 

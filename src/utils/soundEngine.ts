@@ -1251,6 +1251,278 @@ export function playHeroicFanfare(): void {
   });
 }
 
+/** Short crisp 8-bit white-noise "puf" smoke cloud SFX for Pawn 2-square ninja teleport. */
+export function playPawnSmoke(): void {
+  runSfx('playPawnSmoke', (ctx) => {
+    playNoiseBurst(ctx, {
+      duration: 0.16,
+      delay: 0,
+      volume: 0.3,
+      filterType: 'bandpass',
+      filterFreq: 1650,
+      filterEndFreq: 420,
+    });
+    playOsc(ctx, {
+      type: 'triangle',
+      startFreq: 210,
+      endFreq: 95,
+      duration: 0.1,
+      delay: 0.02,
+      volume: 0.24,
+    });
+    // Subtle soft re-appear shimmer on destination
+    playOsc(ctx, {
+      type: 'sine',
+      startFreq: 740,
+      endFreq: 1120,
+      duration: 0.08,
+      delay: 0.24,
+      volume: 0.18,
+    });
+  });
+}
+
+/** Razor-sharp ultra-short metallic "şink!" katana slash SFX for Pawn capture. */
+export function playPawnKatana(): void {
+  runSfx('playPawnKatana', (ctx) => {
+    // High metallic glint ("şink!")
+    playOsc(ctx, {
+      type: 'triangle',
+      startFreq: 2650,
+      endFreq: 3750,
+      duration: 0.07,
+      delay: 0,
+      volume: 0.28,
+      rampMode: 'linear',
+    });
+    playOsc(ctx, {
+      type: 'square',
+      startFreq: 1950,
+      endFreq: 680,
+      duration: 0.1,
+      delay: 0.03,
+      volume: 0.24,
+    });
+    playNoiseBurst(ctx, {
+      duration: 0.12,
+      delay: 0.025,
+      volume: 0.28,
+      filterType: 'highpass',
+      filterFreq: 4200,
+      filterEndFreq: 1100,
+    });
+  });
+}
+
+/** Retro 8-bit "boing!" jump arc + soft landing "thump" SFX for Knight leaping over pieces. */
+export function playKnightJump(): void {
+  runSfx('playKnightJump', (ctx) => {
+    // Bouncy "boing!" launch
+    playOsc(ctx, {
+      type: 'triangle',
+      startFreq: 210,
+      endFreq: 590,
+      duration: 0.22,
+      delay: 0,
+      volume: 0.32,
+      rampMode: 'linear',
+    });
+    playOsc(ctx, {
+      type: 'sine',
+      startFreq: 320,
+      endFreq: 720,
+      duration: 0.18,
+      delay: 0.04,
+      volume: 0.2,
+    });
+    // Landing "thump" right as Knight touches down (~540ms)
+    playOsc(ctx, {
+      type: 'triangle',
+      startFreq: 155,
+      endFreq: 52,
+      duration: 0.12,
+      delay: 0.54,
+      volume: 0.34,
+    });
+    playNoiseBurst(ctx, {
+      duration: 0.08,
+      delay: 0.54,
+      volume: 0.22,
+      filterType: 'lowpass',
+      filterFreq: 520,
+    });
+  });
+}
+
+/** Light retro 3-step clip-clop footsteps for Knight gliding along an open L-path. */
+export function playKnightWalk(): void {
+  runSfx('playKnightWalk', (ctx) => {
+    const steps = [
+      { delay: 0.02, freq: 340 },
+      { delay: 0.22, freq: 390 },
+      { delay: 0.44, freq: 310 },
+    ];
+    steps.forEach(({ delay, freq }) => {
+      playOsc(ctx, {
+        type: 'triangle',
+        startFreq: freq,
+        endFreq: 135,
+        duration: 0.07,
+        delay,
+        volume: 0.28,
+      });
+      playOsc(ctx, {
+        type: 'square',
+        startFreq: freq * 1.6,
+        endFreq: freq * 0.9,
+        duration: 0.04,
+        delay: delay + 0.01,
+        volume: 0.18,
+        rampMode: 'step',
+      });
+    });
+  });
+}
+
+/** Light stone friction slide/roll SFX for normal Rook movement. */
+export function playRookSlide(): void {
+  runSfx('playRookSlide', (ctx) => {
+    playNoiseBurst(ctx, {
+      duration: 0.46,
+      delay: 0,
+      volume: 0.22,
+      filterType: 'bandpass',
+      filterFreq: 560,
+      filterEndFreq: 320,
+    });
+    playOsc(ctx, {
+      type: 'triangle',
+      startFreq: 125,
+      endFreq: 88,
+      duration: 0.44,
+      delay: 0,
+      volume: 0.24,
+      rampMode: 'linear',
+    });
+    // Crisp stop settle click
+    playOsc(ctx, {
+      type: 'square',
+      startFreq: 210,
+      endFreq: 95,
+      duration: 0.06,
+      delay: 0.44,
+      volume: 0.22,
+      rampMode: 'step',
+    });
+  });
+}
+
+/** Heavy accelerating ram + punchy crush impact SFX for Rook capture. */
+export function playRookCrush(): void {
+  runSfx('playRookCrush', (ctx) => {
+    // Accelerating charge roll
+    playNoiseBurst(ctx, {
+      duration: 0.36,
+      delay: 0,
+      volume: 0.24,
+      filterType: 'bandpass',
+      filterFreq: 480,
+      filterEndFreq: 980,
+    });
+    playOsc(ctx, {
+      type: 'sawtooth',
+      startFreq: 95,
+      endFreq: 155,
+      duration: 0.34,
+      delay: 0,
+      volume: 0.22,
+      rampMode: 'linear',
+    });
+    // Heavy crush impact at 0.36s
+    playOsc(ctx, {
+      type: 'sawtooth',
+      startFreq: 185,
+      endFreq: 38,
+      duration: 0.24,
+      delay: 0.36,
+      volume: 0.36,
+    });
+    playNoiseBurst(ctx, {
+      duration: 0.22,
+      delay: 0.36,
+      volume: 0.34,
+      filterType: 'lowpass',
+      filterFreq: 920,
+      filterEndFreq: 140,
+    });
+  });
+}
+
+/** Medusa stone petrification freeze + shattering rubble crackle for Queen capture. */
+export function playQueenMedusa(): void {
+  runSfx('playQueenMedusa', (ctx) => {
+    // 1) 0.00s–0.32s: Serpent hiss + crystalline stone petrification freeze
+    playNoiseBurst(ctx, {
+      duration: 0.26,
+      delay: 0,
+      volume: 0.24,
+      filterType: 'bandpass',
+      filterFreq: 3600,
+      filterEndFreq: 1800,
+    });
+    [1318.5, 1174.7, 987.8, 784.0].forEach((freq, i) => {
+      playOsc(ctx, {
+        type: 'triangle',
+        startFreq: freq,
+        endFreq: freq * 0.92,
+        duration: 0.09,
+        delay: i * 0.065,
+        volume: 0.24,
+      });
+    });
+
+    // 2) 0.36s–0.68s: Petrified statue tips over and shatters into stone rubble
+    playOsc(ctx, {
+      type: 'sawtooth',
+      startFreq: 170,
+      endFreq: 48,
+      duration: 0.16,
+      delay: 0.36,
+      volume: 0.32,
+    });
+    playNoiseBurst(ctx, {
+      duration: 0.24,
+      delay: 0.38,
+      volume: 0.32,
+      filterType: 'bandpass',
+      filterFreq: 2100,
+      filterEndFreq: 480,
+    });
+    // Scattered stone chip clicks
+    [0.44, 0.52, 0.6].forEach((d, idx) => {
+      playOsc(ctx, {
+        type: 'square',
+        startFreq: 860 - idx * 140,
+        endFreq: 320,
+        duration: 0.045,
+        delay: d,
+        volume: 0.2,
+        rampMode: 'step',
+      });
+    });
+
+    // 3) 0.72s: Soft serpent-tail glide whoosh
+    playNoiseBurst(ctx, {
+      duration: 0.28,
+      delay: 0.72,
+      volume: 0.18,
+      filterType: 'bandpass',
+      filterFreq: 1400,
+      filterEndFreq: 700,
+    });
+  });
+}
+
 export const soundEngine = {
   unlock: unlockAudio,
   setMuted: setSoundMuted,
@@ -1265,6 +1537,13 @@ export const soundEngine = {
   playErrorBuzzer,
   playSwordSlash,
   playHeroicFanfare,
+  playPawnSmoke,
+  playPawnKatana,
+  playKnightJump,
+  playKnightWalk,
+  playRookSlide,
+  playRookCrush,
+  playQueenMedusa,
   playEnPassant,
   playMineComplete,
   playMineRaid,
