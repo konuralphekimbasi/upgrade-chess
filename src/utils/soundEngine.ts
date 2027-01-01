@@ -424,6 +424,31 @@ export function playGameOver(): void {
   });
 }
 
+/** Celebratory rising 8-bit combo fanfare for En Passant (+2 COIN)! */
+export function playEnPassant(): void {
+  if (muted) return;
+  const ctx = getAudioContext();
+  if (!ctx) return;
+
+  const fanfare = [523.25, 659.25, 783.99, 1046.5, 1318.51]; // C5 -> E5 -> G5 -> C6 -> E6
+  fanfare.forEach((freq, i) => {
+    playOsc(ctx, {
+      type: 'square',
+      startFreq: freq,
+      duration: i === fanfare.length - 1 ? 0.22 : 0.06,
+      delay: i * 0.052,
+      volume: 0.075,
+    });
+    playOsc(ctx, {
+      type: 'triangle',
+      startFreq: freq * 0.5,
+      duration: i === fanfare.length - 1 ? 0.22 : 0.06,
+      delay: i * 0.052,
+      volume: 0.06,
+    });
+  });
+}
+
 export const soundEngine = {
   unlock: unlockAudio,
   setMuted: setSoundMuted,
@@ -433,6 +458,7 @@ export const soundEngine = {
   playSniperLock,
   playBishopSniper,
   playCoin,
+  playEnPassant,
   playShieldBreak,
   playBuy,
   playArmorPierce,

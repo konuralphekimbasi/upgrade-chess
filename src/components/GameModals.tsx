@@ -211,6 +211,12 @@ export const RulesModal: React.FC<RulesModalProps> = ({ onClose }) => {
                 <div className="text-[#facc15] mt-1">+9 COIN</div>
               </div>
             </div>
+            <p className="text-[11px] text-[#4ade80] mt-2.5 font-bold">
+              ★ En Passant (Geçerken Alma) özel bonusu: +2 COIN!
+            </p>
+            <p className="text-[11px] text-[#38bdf8] mt-1">
+              ★ Blöf Kuralı: Kalkan ve Zırh Delici yalnızca taş sahibinin sırası geldiğinde görünür.
+            </p>
           </div>
 
           <div className="space-y-2">

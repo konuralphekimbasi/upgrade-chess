@@ -252,6 +252,16 @@ export function canApplyUpgrade(
   if (hasModifier(state.pieceModifiers, square, upgradeType)) {
     return { ok: false, reason: `Bu taşta zaten ${def.name} var.` };
   }
+  // Gold Mine restrictions: cannot receive Shield or Double Step; shielded pawn cannot become Gold Mine
+  if (upgradeType === 'shield' && hasModifier(state.pieceModifiers, square, 'gold_mine')) {
+    return { ok: false, reason: 'Altın madenine kalkan eklenemez!' };
+  }
+  if (upgradeType === 'gold_mine' && hasModifier(state.pieceModifiers, square, 'shield')) {
+    return { ok: false, reason: 'Kalkanlı piyona altın madeni kurulamaz!' };
+  }
+  if (upgradeType === 'double_step' && hasModifier(state.pieceModifiers, square, 'gold_mine')) {
+    return { ok: false, reason: 'Altın madeni hareket edemez!' };
+  }
 
   return { ok: true };
 }
@@ -270,10 +280,9 @@ export function getEligibleSquaresForUpgrade(
   for (const row of chess.board()) {
     for (const cell of row) {
       if (!cell) continue;
-      if (cell.color !== state.turn) continue;
-      if (!def.eligiblePieces.includes(cell.type)) continue;
-      if (hasModifier(state.pieceModifiers, cell.square, upgradeType)) continue;
-      eligible.push(cell.square);
+      if (canApplyUpgrade(state, cell.square, upgradeType).ok) {
+        eligible.push(cell.square);
+      }
     }
   }
   return eligible;
@@ -316,20 +325,28 @@ export function purchaseUpgrade(
   nextModifiers[square] = [...(nextModifiers[square] ?? []), newUpgrade];
 
   const pieceName = PIECE_NAMES_TR[piece.type];
+  const isSecretUpgrade = upgradeType === 'shield' || upgradeType === 'armor_piercing';
+
   const logEntry: GameEventLog = {
     id: nextId('log'),
     turnNumber: state.turnNumber,
     actor,
     kind: 'upgrade',
-    message: `${COLOR_NAMES_TR[actor]} ${pieceName} (${square.toUpperCase()}) için ${def.name} satın aldı (-${def.cost} Coin).`,
-    pointsDelta: -def.cost,
+    message: isSecretUpgrade
+      ? `${COLOR_NAMES_TR[actor]} gizli bir güçlendirme satın aldı.`
+      : upgradeType === 'gold_mine'
+        ? `${COLOR_NAMES_TR[actor]} ${square.toUpperCase()} piyonunu Altın Madenine dönüştürdü (-${def.cost} Coin).`
+        : `${COLOR_NAMES_TR[actor]} ${pieceName} (${square.toUpperCase()}) için ${def.name} satın aldı (-${def.cost} Coin).`,
+    ...(isSecretUpgrade ? {} : { pointsDelta: -def.cost }),
     timestamp: Date.now(),
   };
 
   const toast: ToastNotification = {
     id: nextId('toast'),
-    title: `${def.name.toUpperCase()} AKTİF!`,
-    subtitle: `${square.toUpperCase()} ${pieceName} güçlendirildi (-${def.cost} Coin).`,
+    title: isSecretUpgrade ? `GİZLİ ${def.name.toUpperCase()} AKTİF!` : `${def.name.toUpperCase()} AKTİF!`,
+    subtitle: isSecretUpgrade
+      ? `${square.toUpperCase()} ${pieceName} gizlice güçlendirildi (-${def.cost} Coin).`
+      : `${square.toUpperCase()} ${pieceName} güçlendirildi (-${def.cost} Coin).`,
     variant:
       upgradeType === 'shield'
         ? 'shield'
@@ -338,6 +355,7 @@ export function purchaseUpgrade(
           : upgradeType === 'gold_mine'
             ? 'gold'
             : 'success',
+    ...(isSecretUpgrade ? { secretForColor: actor } : {}),
   };
 
   const effect: BoardEffect = {
@@ -375,6 +393,10 @@ export function purchaseUpgrade(
 
 export function getLegalMovesForSquare(state: GameState, square: Square): Move[] {
   if (state.gameOver) return [];
+  // Gold Mine pawns are immobile structures: cannot move or capture
+  if (hasModifier(state.pieceModifiers, square, 'gold_mine')) {
+    return [];
+  }
   if (state.doubleStep && state.doubleStep.activeSquare !== square) {
     return [];
   }
@@ -454,6 +476,11 @@ export function applyMove(
   promotion: PieceSymbol = 'q',
 ): GameState {
   if (state.gameOver) return state;
+
+  // Gold Mine pawns cannot move or capture
+  if (hasModifier(state.pieceModifiers, from, 'gold_mine')) {
+    return state;
+  }
 
   // During Double Step's 2nd move, only the active piece may move
   if (state.doubleStep && state.doubleStep.activeSquare !== from) {
@@ -634,13 +661,48 @@ export function applyMove(
   };
 
   let capturePoints = 0;
+  const executedEnPassant = executed.flags.includes('e');
   if (executed.captured) {
-    capturePoints = CAPTURE_POINTS[executed.captured];
+    // En Passant special rule: awards +2 COIN instead of standard +1 pawn value
+    capturePoints = executedEnPassant ? 2 : CAPTURE_POINTS[executed.captured];
     nextScores[mover] += capturePoints;
     nextCapturedBy[mover].push(executed.captured);
 
     const targetName = PIECE_NAMES_TR[executed.captured];
-    if (armorPierced) {
+    if (executedEnPassant) {
+      newEffects.push({
+        id: nextId('fx'),
+        kind: 'en_passant',
+        square: to,
+        label: 'EN PASSANT!!!',
+        coinsAmount: capturePoints,
+        createdAt: Date.now(),
+      });
+      newEffects.push({
+        id: nextId('fx'),
+        kind: 'points_gain',
+        square: to,
+        label: `+${capturePoints}`,
+        coinsAmount: capturePoints,
+        createdAt: Date.now(),
+      });
+      newLogs.push({
+        id: nextId('log'),
+        turnNumber: state.turnNumber,
+        actor: mover,
+        kind: 'capture',
+        san: executed.san,
+        pointsDelta: capturePoints,
+        message: `EN PASSANT!!! ${COLOR_NAMES_TR[mover]} (${executed.san}) geçerken alma ile +${capturePoints} Coin kazandı!`,
+        timestamp: Date.now(),
+      });
+      newToasts.push({
+        id: nextId('toast'),
+        title: `EN PASSANT!!! +${capturePoints} COIN`,
+        subtitle: `${COLOR_NAMES_TR[mover]} özel geçerken alma hamlesi yaptı!`,
+        variant: 'gold',
+      });
+    } else if (armorPierced) {
       newEffects.push({
         id: nextId('fx'),
         kind: 'armor_pierce',

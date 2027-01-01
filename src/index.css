@@ -426,6 +426,38 @@
   animation: sniperTargetHit 0.2s steps(4);
 }
 
+/* En Passant celebratory neon/gold rising jitter banner */
+@keyframes enPassantBanner {
+  0% {
+    opacity: 0;
+    transform: translate(-50%, 10px) scale(0.75);
+  }
+  15% {
+    opacity: 1;
+    transform: translate(-50%, -4px) scale(1.16) rotate(-2deg);
+  }
+  30% {
+    opacity: 1;
+    transform: translate(-50%, -10px) scale(1.06) rotate(2deg);
+  }
+  45% {
+    opacity: 1;
+    transform: translate(-50%, -14px) scale(1.12) rotate(-1deg);
+  }
+  75% {
+    opacity: 1;
+    transform: translate(-50%, -26px) scale(1.04) rotate(0deg);
+  }
+  100% {
+    opacity: 0;
+    transform: translate(-50%, -44px) scale(0.95);
+  }
+}
+
+.animate-en-passant {
+  animation: enPassantBanner 1.65s steps(8) forwards;
+}
+
 /* Retro square scrollbar */
 ::-webkit-scrollbar {
   width: 8px;

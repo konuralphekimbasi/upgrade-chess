@@ -227,35 +227,87 @@ describe('Tactical Upgrade Chess Engine', () => {
   });
 
   describe('Gold Mine Mechanic', () => {
-    it('awards +1 KP every 2 full turns the upgraded pawn survives', () => {
-      let state = createInitialGameState({ startingScores: { w: 2, b: 0 } });
+    it('makes Gold Mine pawn immobile, forbids Shield, allows enemy capture, and pays +1 Coin every 2 turns', () => {
+      let state = createInitialGameState({ startingScores: { w: 10, b: 0 } });
       state = purchaseUpgrade(state, 'a2', 'gold_mine');
-      expect(state.scores.w).toBe(0);
+      expect(state.scores.w).toBe(8);
+
+      // Gold Mine pawn cannot move
+      expect(getLegalMovesForSquare(state, 'a2')).toHaveLength(0);
+      const attemptedMove = applyMove(state, 'a2', 'a3');
+      expect(new Chess(attemptedMove.fen).get('a2')).toEqual({ color: 'w', type: 'p' });
+      expect(attemptedMove.turn).toBe('w');
+
+      // Cannot apply Shield to a Gold Mine pawn
+      const shieldCheck = canApplyUpgrade(state, 'a2', 'shield');
+      expect(shieldCheck.ok).toBe(false);
+      expect(shieldCheck.reason).toBe('Altın madenine kalkan eklenemez!');
 
       // Turn 1: White moves, Black moves -> White's turn starts (survived 1)
       state = applyMove(state, 'e2', 'e4');
       state = applyMove(state, 'e7', 'e5');
-      expect(state.scores.w).toBe(0);
+      expect(state.scores.w).toBe(8);
       expect(state.pieceModifiers['a2']?.[0]?.turnsSurvived).toBe(1);
 
-      // Turn 2: White moves, Black moves -> White's turn starts (survived 2 -> +1 KP!)
+      // Turn 2: White moves, Black moves -> White's turn starts (survived 2 -> +1 Coin!)
       state = applyMove(state, 'd2', 'd3');
       state = applyMove(state, 'd7', 'd6');
-      expect(state.scores.w).toBe(1);
+      expect(state.scores.w).toBe(9);
       expect(state.stats.goldMinePayouts).toBe(1);
       expect(state.pieceModifiers['a2']?.[0]?.turnsSurvived).toBe(2);
 
-      // Turn 3: survived 3 (no payout yet)
-      state = applyMove(state, 'a2', 'a3'); // pawn moves with its Gold Mine!
-      expect(hasModifier(state.pieceModifiers, 'a3', 'gold_mine')).toBe(true);
-      state = applyMove(state, 'h7', 'h6');
-      expect(state.scores.w).toBe(1);
-
-      // Turn 4: survived 4 -> +1 KP! (total 2)
+      // Turn 3 & 4: stays on a2, generates another +1 Coin on turn 4
       state = applyMove(state, 'h2', 'h3');
+      state = applyMove(state, 'h7', 'h6');
+      state = applyMove(state, 'g2', 'g3');
       state = applyMove(state, 'g7', 'g6');
-      expect(state.scores.w).toBe(2);
+      expect(state.scores.w).toBe(10);
       expect(state.stats.goldMinePayouts).toBe(2);
+    });
+
+    it('allows enemy pieces to capture a stationary Gold Mine pawn normally for +1 Coin', () => {
+      const fen = '4k3/8/8/8/8/1q6/P7/4K3 b - - 0 1';
+      let state = createInitialGameState({
+        fen,
+        initialModifiers: {
+          a2: [{ id: 'gm1', type: 'gold_mine', turnsSurvived: 1, purchasedOnTurn: 1 }],
+        },
+      });
+      state = applyMove(state, 'b3', 'a2');
+      expect(state.scores.b).toBe(1);
+      expect(new Chess(state.fen).get('a2')).toEqual({ color: 'b', type: 'q' });
+      expect(hasModifier(state.pieceModifiers, 'a2', 'gold_mine')).toBe(false);
+    });
+  });
+
+  describe('En Passant Special Reward (+2 Coin)', () => {
+    it('awards +2 Coin and emits en_passant effect on en passant capture', () => {
+      // White pawn on e5, Black pawn double-pushes d7->d5, White captures exd6 en passant
+      const fen = '4k3/3p4/8/4P3/8/8/8/4K3 b - - 0 1';
+      let state = createInitialGameState({ fen });
+      state = applyMove(state, 'd7', 'd5');
+      state = applyMove(state, 'e5', 'd6');
+
+      expect(state.scores.w).toBe(2);
+      expect(state.capturedBy.w).toEqual(['p']);
+      expect(state.effects.some((e) => e.kind === 'en_passant' && e.label === 'EN PASSANT!!!')).toBe(true);
+      expect(state.logs[0].message).toContain('EN PASSANT!!!');
+    });
+  });
+
+  describe('Secret Buff Logs (Bluffing)', () => {
+    it('does not leak square, piece name, or upgrade type in event log for Shield or Armor Piercing', () => {
+      let state = createInitialGameState({ startingScores: { w: 10, b: 0 } });
+      state = purchaseUpgrade(state, 'd1', 'shield');
+      expect(state.logs[0].message).toBe('Beyaz gizli bir güçlendirme satın aldı.');
+      expect(state.logs[0].message).not.toContain('D1');
+      expect(state.logs[0].message).not.toContain('Kalkan');
+      expect(state.toasts[0].secretForColor).toBe('w');
+
+      state = purchaseUpgrade(state, 'd1', 'armor_piercing');
+      expect(state.logs[0].message).toBe('Beyaz gizli bir güçlendirme satın aldı.');
+      expect(state.logs[0].message).not.toContain('Zırh Delici');
+      expect(state.toasts[0].secretForColor).toBe('w');
     });
   });
 

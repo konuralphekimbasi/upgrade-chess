@@ -3,6 +3,7 @@ import { Chess, type Square } from 'chess.js';
 import { ArrowUpDown, BookOpen, Palette, RotateCcw } from 'lucide-react';
 import { ChessBoard } from './components/ChessBoard';
 import { MarketPanel } from './components/MarketPanel';
+import { QuickMarketBar } from './components/QuickMarketBar';
 import { PlayerStatusPanel } from './components/PlayerStatusPanel';
 import { EventLogPanel } from './components/EventLogPanel';
 import { ToastStack } from './components/ToastStack';
@@ -26,13 +27,14 @@ import {
   needsPromotion,
 } from './logic/upgradeEngine';
 import { soundEngine } from './utils/soundEngine';
-import type {
-  BoardEffect,
-  BoardTheme,
-  PieceSymbol,
-  SniperAnimationState,
-  ToastNotification,
-  UpgradeType,
+import {
+  UPGRADE_LIST,
+  type BoardEffect,
+  type BoardTheme,
+  type PieceSymbol,
+  type SniperAnimationState,
+  type ToastNotification,
+  type UpgradeType,
 } from './types/game';
 
 interface PendingPromotion {
@@ -58,12 +60,14 @@ export function App() {
   const [showRules, setShowRules] = useState(false);
   const [gameOverDismissed, setGameOverDismissed] = useState(false);
   const [shakeKey, setShakeKey] = useState(0);
+  const [quickBarDismissedKey, setQuickBarDismissedKey] = useState<string | null>(null);
 
   const [visibleToasts, setVisibleToasts] = useState<ToastNotification[]>([]);
   const [activeEffects, setActiveEffects] = useState<BoardEffect[]>([]);
 
   const isAnimating = sniperSequence !== null;
   const lastLogIdRef = useRef<string | null>(state.logs[0]?.id ?? null);
+  const prevTurnRef = useRef(state.turn);
   const sniperTimersRef = useRef<number[]>([]);
   const lastMoveWasSniperRef = useRef<{ blocked: boolean; pierced: boolean } | null>(null);
 
@@ -76,7 +80,6 @@ export function App() {
 
   useEffect(() => clearSniperTimers, [clearSniperTimers]);
 
-  // Keep soundEngine mute state synchronized
   useEffect(() => {
     soundEngine.setMuted(!soundEnabled);
   }, [soundEnabled]);
@@ -93,6 +96,17 @@ export function App() {
       setGameOverDismissed(false);
     }
   }, [state.gameOver]);
+
+  // Immediately purge any secret toasts & upgrade flashes when active turn changes
+  useEffect(() => {
+    if (prevTurnRef.current !== state.turn) {
+      prevTurnRef.current = state.turn;
+      setVisibleToasts((prev) =>
+        prev.filter((t) => !t.secretForColor || t.secretForColor === state.turn),
+      );
+      setActiveEffects((prev) => prev.filter((e) => e.kind !== 'upgrade_applied'));
+    }
+  }, [state.turn]);
 
   useEffect(() => {
     if (state.toasts.length === 0) return;
@@ -114,7 +128,8 @@ export function App() {
       (e) =>
         e.kind === 'points_gain' ||
         e.kind === 'armor_pierce' ||
-        e.kind === 'shield_break',
+        e.kind === 'shield_break' ||
+        e.kind === 'en_passant',
     );
     if (hasImpact) {
       setShakeKey((k) => k + 1);
@@ -123,7 +138,7 @@ export function App() {
     const ids = state.effects.map((e) => e.id);
     const timer = window.setTimeout(() => {
       setActiveEffects((prev) => prev.filter((e) => !ids.includes(e.id)));
-    }, 1450);
+    }, 1650);
 
     return () => window.clearTimeout(timer);
   }, [state.effects]);
@@ -144,11 +159,8 @@ export function App() {
 
     const kinds = new Set(state.effects.map((e) => e.kind));
 
-    // If this transition was committed by the Bishop Sniper sequence,
-    // playBishopSniper() already fired; layer the coin chime or check cleanly.
     if (sniperMeta) {
       if (sniperMeta.blocked) {
-        // Shield break already triggered right as the sniper shot hit the shield
         if (kinds.has('gold_mine_payout')) {
           window.setTimeout(() => soundEngine.playCoin(), 140);
         }
@@ -164,7 +176,9 @@ export function App() {
       return;
     }
 
-    if (kinds.has('shield_break')) {
+    if (kinds.has('en_passant')) {
+      soundEngine.playEnPassant();
+    } else if (kinds.has('shield_break')) {
       soundEngine.playShieldBreak();
     } else if (kinds.has('armor_pierce')) {
       soundEngine.playArmorPierce();
@@ -195,6 +209,36 @@ export function App() {
     return getEligibleSquaresForUpgrade(state, targetingUpgrade);
   }, [state, targetingUpgrade, isAnimating]);
 
+  // Smart Quick Market Suggestion Bar: only upgrades affordable & applicable right now
+  const activeCoins = state.scores[state.turn];
+  const quickBarTurnKey = `${state.turn}-${state.turnNumber}-${activeCoins}`;
+  const affordableUpgrades = useMemo(() => {
+    if (state.gameOver || state.doubleStep || targetingUpgrade || isAnimating) {
+      return [];
+    }
+    return UPGRADE_LIST.filter(
+      (def) =>
+        activeCoins >= def.cost && getEligibleSquaresForUpgrade(state, def.type).length > 0,
+    );
+  }, [state, activeCoins, targetingUpgrade, isAnimating]);
+
+  const showQuickMarketBar =
+    affordableUpgrades.length > 0 && quickBarDismissedKey !== quickBarTurnKey;
+
+  // Strictly filter secret toasts on render so previous player's buff never leaks for even 1 frame
+  const safeVisibleToasts = useMemo(
+    () => visibleToasts.filter((t) => !t.secretForColor || t.secretForColor === state.turn),
+    [visibleToasts, state.turn],
+  );
+
+  const pushLocalToast = useCallback((toast: Omit<ToastNotification, 'id'>) => {
+    const id = `local_toast_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
+    setVisibleToasts((prev) => [{ ...toast, id }, ...prev].slice(0, 3));
+    window.setTimeout(() => {
+      setVisibleToasts((prev) => prev.filter((t) => t.id !== id));
+    }, 3200);
+  }, []);
+
   const handleDismissToast = useCallback((id: string) => {
     setVisibleToasts((prev) => prev.filter((t) => t.id !== id));
   }, []);
@@ -211,6 +255,7 @@ export function App() {
     setActiveEffects([]);
     setVisibleToasts([]);
     setGameOverDismissed(false);
+    setQuickBarDismissedKey(null);
     setShakeKey(0);
   }, [clearSniperTimers]);
 
@@ -241,6 +286,16 @@ export function App() {
     [isAnimating, selectedSquare, state, targetingUpgrade],
   );
 
+  const handlePickFromQuickBar = useCallback(
+    (upgradeType: UpgradeType) => {
+      soundEngine.unlock();
+      if (isAnimating) return;
+      setSelectedSquare(null);
+      setTargetingUpgrade(upgradeType);
+    },
+    [isAnimating],
+  );
+
   /** Triggers the 450ms Bishop Sniper sequence (Aim -> Fire -> Commit). */
   const triggerBishopSniperAttack = useCallback(
     (from: Square, to: Square) => {
@@ -267,7 +322,6 @@ export function App() {
       });
       soundEngine.playSniperLock();
 
-      // Phase 2: Fire sniper shot (muzzle flash, tracer, screen shake, audio)
       const fireTimer = window.setTimeout(() => {
         setSniperSequence((prev) => (prev ? { ...prev, phase: 'fire' } : null));
         soundEngine.playBishopSniper();
@@ -281,7 +335,6 @@ export function App() {
         }
       }, SNIPER_AIM_MS);
 
-      // Phase 3: Commit actual move to engine & release lock
       const commitTimer = window.setTimeout(() => {
         lastMoveWasSniperRef.current = { blocked: willBeBlocked, pierced: willPierce };
         setSniperSequence(null);
@@ -298,7 +351,25 @@ export function App() {
       soundEngine.unlock();
       if (state.gameOver || isAnimating) return;
 
+      const chess = new Chess(state.fen);
+      const clickedPiece = chess.get(square);
+
       if (targetingUpgrade) {
+        // Explicit warning when trying to put Shield on a friendly Gold Mine pawn
+        if (
+          targetingUpgrade === 'shield' &&
+          clickedPiece?.color === state.turn &&
+          hasModifier(state.pieceModifiers, square, 'gold_mine')
+        ) {
+          soundEngine.playReject();
+          pushLocalToast({
+            title: 'KALKAN EKLENEMEZ!',
+            subtitle: 'Altın madenine kalkan eklenemez!',
+            variant: 'warning',
+          });
+          return;
+        }
+
         if (canApplyUpgrade(state, square, targetingUpgrade).ok) {
           dispatch({ type: 'BUY_UPGRADE', square, upgradeType: targetingUpgrade });
           setTargetingUpgrade(null);
@@ -308,9 +379,6 @@ export function App() {
         }
         return;
       }
-
-      const chess = new Chess(state.fen);
-      const clickedPiece = chess.get(square);
 
       if (selectedSquare) {
         if (selectedSquare === square) {
@@ -327,7 +395,6 @@ export function App() {
             return;
           }
 
-          // Special Bishop Sniper capture sequence!
           if (matchingMove.piece === 'b' && Boolean(matchingMove.captured)) {
             triggerBishopSniperAttack(selectedSquare, square);
             return;
@@ -340,6 +407,13 @@ export function App() {
       }
 
       if (clickedPiece && clickedPiece.color === state.turn) {
+        // Gold Mine pawns are immobile structures: clicking shows no legal moves
+        if (hasModifier(state.pieceModifiers, square, 'gold_mine')) {
+          if (!state.doubleStep) {
+            setSelectedSquare(null);
+          }
+          return;
+        }
         if (state.doubleStep && state.doubleStep.activeSquare !== square) {
           return;
         }
@@ -354,6 +428,7 @@ export function App() {
       targetingUpgrade,
       selectedSquare,
       legalMoves,
+      pushLocalToast,
       triggerBishopSniperAttack,
     ],
   );
@@ -413,7 +488,7 @@ export function App() {
                 TACTICAL UPGRADE CHESS
               </h1>
               <p className="text-xs text-[#a599d4] mt-0.5">
-                8-BIT COIN EKONOMİSİ • FİL SNIPER FX • PASS &amp; PLAY
+                8-BIT COIN • GİZLİ BLÖF • FİL SNIPER • EN PASSANT +2
               </p>
             </div>
           </div>
@@ -452,7 +527,6 @@ export function App() {
               <span className="hidden sm:inline">Çevir</span>
             </button>
 
-            {/* Pixel-Art Mute / Unmute Button */}
             <button
               type="button"
               onClick={handleToggleSound}
@@ -499,8 +573,18 @@ export function App() {
       {/* Main Arcade Layout */}
       <main className="relative z-10 flex-1 max-w-7xl w-full mx-auto px-3 sm:px-6 py-4 sm:py-6">
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
-          {/* Left / Center: Atari Pixel Chessboard + Buff Legend */}
+          {/* Left / Center: Quick Market Suggestion Bar + Chessboard + Legend */}
           <div className="lg:col-span-7 xl:col-span-7 flex flex-col items-center gap-3.5">
+            {showQuickMarketBar && (
+              <QuickMarketBar
+                turn={state.turn}
+                coins={activeCoins}
+                affordableUpgrades={affordableUpgrades}
+                onPickUpgrade={handlePickFromQuickBar}
+                onDismiss={() => setQuickBarDismissedKey(quickBarTurnKey)}
+              />
+            )}
+
             <ChessBoard
               state={state}
               selectedSquare={selectedSquare}
@@ -522,7 +606,7 @@ export function App() {
                 <span className="w-5 h-5 bg-[#0b233d] border-2 border-[#38bdf8] inline-flex items-center justify-center p-0.5">
                   <PixelShieldIcon className="w-full h-full" />
                 </span>
-                Kalkan (1x Block)
+                Kalkan (Gizli)
               </span>
               <span className="inline-flex items-center gap-1.5">
                 <span className="w-5 h-5 bg-[#2b1c07] border-2 border-[#facc15] inline-flex items-center justify-center p-0.5">
@@ -534,13 +618,13 @@ export function App() {
                 <span className="w-5 h-5 bg-[#310a18] border-2 border-[#fb7185] inline-flex items-center justify-center p-0.5">
                   <PixelSwordIcon className="w-full h-full" />
                 </span>
-                Zırh Delici
+                Zırh Delici (Gizli)
               </span>
               <span className="inline-flex items-center gap-1.5">
                 <span className="w-5 h-5 bg-[#08291b] border-2 border-[#4ade80] inline-flex items-center justify-center p-0.5">
                   <PixelCoinIcon className="w-full h-full" />
                 </span>
-                Altın Madeni (+1 Coin/2 Tur)
+                Altın Madeni (Sabit)
               </span>
             </div>
           </div>
@@ -566,8 +650,8 @@ export function App() {
         </div>
       </main>
 
-      {/* Live Retro Toast Notifications */}
-      <ToastStack toasts={visibleToasts} onDismiss={handleDismissToast} />
+      {/* Live Retro Toast Notifications (filtered for hidden buff privacy) */}
+      <ToastStack toasts={safeVisibleToasts} onDismiss={handleDismissToast} />
 
       {/* Modals */}
       {pendingPromotion && (

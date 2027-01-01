@@ -98,9 +98,9 @@ export const UPGRADE_CATALOG: Record<UpgradeType, UpgradeDefinition> = {
     cost: 2,
     eligiblePieces: ['p'],
     eligibleLabel: 'Sadece Piyon',
-    shortDesc: 'Hayatta kaldığı her 2 turda sahibine +1 Coin kazandırır.',
+    shortDesc: 'Sabit altın madenine dönüşür; her 2 turda +1 Coin üretir.',
     detailedDesc:
-      'Piyon tahtada hayatta kaldığı her 2 tam turda bir hazinene +1 ekstra Coin ekler.',
+      'Piyon sabit bir Altın Madenine dönüşür (hareket edemez, kalkan alamaz). Hayatta kaldığı her 2 tam turda +1 Coin üretir.',
     accent: 'emerald',
   },
 };
@@ -148,6 +148,8 @@ export interface ToastNotification {
   title: string;
   subtitle?: string;
   variant: ToastVariant;
+  /** Secret upgrade toasts are cleared immediately when turn changes */
+  secretForColor?: Color;
 }
 
 export type BoardEffectKind =
@@ -156,7 +158,8 @@ export type BoardEffectKind =
   | 'points_gain'
   | 'gold_mine_payout'
   | 'upgrade_applied'
-  | 'double_step_trigger';
+  | 'double_step_trigger'
+  | 'en_passant';
 
 export interface BoardEffect {
   id: string;

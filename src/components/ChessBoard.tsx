@@ -4,6 +4,7 @@ import {
   PixelBoltIcon,
   PixelCoinIcon,
   PixelCrosshairIcon,
+  PixelGoldMineSvg,
   PixelPieceSvg,
   PixelShieldIcon,
   PixelSwordIcon,
@@ -17,7 +18,6 @@ import {
   type SniperAnimationState,
   type UpgradeType,
 } from '../types/game';
-import { hasModifier } from '../logic/upgradeEngine';
 
 interface ChessBoardProps {
   state: GameState;
@@ -108,9 +108,6 @@ export const ChessBoard: React.FC<ChessBoardProps> = ({
 
   const eligibleSet = useMemo(() => new Set(eligibleTargetSquares), [eligibleTargetSquares]);
 
-  const selectedHasArmorPiercing =
-    selectedSquare !== null && hasModifier(state.pieceModifiers, selectedSquare, 'armor_piercing');
-
   const checkedKingSquare = useMemo(() => {
     if (!state.inCheck) return null;
     for (const row of chess.board()) {
@@ -123,6 +120,12 @@ export const ChessBoard: React.FC<ChessBoardProps> = ({
     return null;
   }, [chess, state.inCheck, state.turn]);
 
+  // En Passant celebratory center banner effect
+  const enPassantFx = useMemo(
+    () => activeEffects.find((fx) => fx.kind === 'en_passant') ?? null,
+    [activeEffects],
+  );
+
   // Compute Sniper SVG line, muzzle flash, and ricochet geometry
   const sniperGeometry = useMemo(() => {
     if (!sniperSequence) return null;
@@ -134,11 +137,9 @@ export const ChessBoard: React.FC<ChessBoardProps> = ({
     const ux = dx / dist;
     const uy = dy / dist;
 
-    // Muzzle starts near the edge of the Bishop facing its target
     const muzzleX = start.x + ux * 32;
     const muzzleY = start.y + uy * 32;
 
-    // Deflected cyan ricochet spark vector when target has Shield
     const ricochetX = end.x + (-uy * 0.72 - ux * 0.65) * 95;
     const ricochetY = end.y + (ux * 0.72 - uy * 0.65) * 95;
 
@@ -181,9 +182,9 @@ export const ChessBoard: React.FC<ChessBoardProps> = ({
           </div>
         )}
 
-        {/* Relative wrapper for the 8x8 Grid + Bishop Sniper SVG Overlay */}
+        {/* Relative wrapper for 8x8 Grid + Sniper Overlay + En Passant Banner */}
         <div className="relative">
-          <div className="grid grid-cols-8 aspect-square w-full rounded-none overflow-hidden border-4 border-[#06040d]">
+          <div className="grid grid-cols-8 aspect-square w-full rounded-none overflow-visible border-4 border-[#06040d]">
             {displayRanks.map((rank, rIdx) =>
               displayFiles.map((file, fIdx) => {
                 const sq = `${file}${rank}` as Square;
@@ -197,6 +198,19 @@ export const ChessBoard: React.FC<ChessBoardProps> = ({
                 const hasDoubleStep = modifiers.some((m) => m.type === 'double_step');
                 const hasArmorPiercing = modifiers.some((m) => m.type === 'armor_piercing');
                 const goldMine = modifiers.find((m) => m.type === 'gold_mine');
+
+                // SECRET BLUFF RULE: Shield & Armor Piercing are ONLY visible to the piece's owner during their own turn!
+                const isOwnerActiveTurn = Boolean(piece && piece.color === state.turn);
+                const visibleShield = hasShield && isOwnerActiveTurn;
+                const visibleArmorPiercing = hasArmorPiercing && isOwnerActiveTurn;
+
+                // Tooltip also strictly filters secret buffs so opponent hovering leaks zero info
+                const visibleModifiersForTooltip = modifiers.filter((m) => {
+                  if (m.type === 'shield' || m.type === 'armor_piercing') {
+                    return isOwnerActiveTurn;
+                  }
+                  return true;
+                });
 
                 const isSelected = selectedSquare === sq;
                 const legalMove = legalMoveMap.get(sq);
@@ -224,19 +238,30 @@ export const ChessBoard: React.FC<ChessBoardProps> = ({
                 const shieldBreakFx = sqEffects.find((fx) => fx.kind === 'shield_break');
                 const armorPierceFx = sqEffects.find((fx) => fx.kind === 'armor_pierce');
                 const captureFx = sqEffects.find((fx) => fx.kind === 'points_gain');
-                const upgradeFx = sqEffects.find((fx) => fx.kind === 'upgrade_applied');
-                const floatingLabelFx = sqEffects.find((fx) => Boolean(fx.label));
+                const upgradeFx = sqEffects.find((fx) => {
+                  if (fx.kind !== 'upgrade_applied') return false;
+                  if (fx.upgradeType === 'shield' || fx.upgradeType === 'armor_piercing') {
+                    return isOwnerActiveTurn;
+                  }
+                  return true;
+                });
+                const floatingLabelFx = sqEffects.find((fx) => {
+                  if (!fx.label || fx.kind === 'en_passant') return false;
+                  if (
+                    fx.kind === 'upgrade_applied' &&
+                    (fx.upgradeType === 'shield' || fx.upgradeType === 'armor_piercing')
+                  ) {
+                    return isOwnerActiveTurn;
+                  }
+                  return true;
+                });
 
                 const sniperFireBurst = isSniperTarget && isSniperFiring;
                 const burstFx = shieldBreakFx ?? armorPierceFx ?? captureFx;
 
-                const targetShieldBlocks =
-                  isCaptureTarget && hasShield && !selectedHasArmorPiercing;
-                const targetArmorPierces =
-                  isCaptureTarget && hasShield && selectedHasArmorPiercing;
-
                 const showRankLabel = fIdx === 0;
                 const showFileLabel = rIdx === 7;
+                const isGoldMinePiece = piece?.type === 'p' && Boolean(goldMine);
 
                 return (
                   <button
@@ -244,9 +269,10 @@ export const ChessBoard: React.FC<ChessBoardProps> = ({
                     type="button"
                     onClick={() => onSquareClick(sq)}
                     data-square={sq}
+                    data-gold-mine={isGoldMinePiece ? 'true' : undefined}
                     title={
-                      modifiers.length > 0
-                        ? `${sq.toUpperCase()}: ${modifiers
+                      visibleModifiersForTooltip.length > 0
+                        ? `${sq.toUpperCase()}: ${visibleModifiersForTooltip
                             .map((m) => UPGRADE_CATALOG[m.type].name)
                             .join(', ')}`
                         : sq.toUpperCase()
@@ -287,13 +313,13 @@ export const ChessBoard: React.FC<ChessBoardProps> = ({
                       />
                     )}
 
-                    {/* Shield Blinking Blue Pixel Aura */}
-                    {piece && hasShield && (
+                    {/* Shield Blinking Blue Pixel Aura (OWNER ONLY) */}
+                    {piece && visibleShield && (
                       <span className="absolute inset-1 animate-pixel-aura pointer-events-none z-10" />
                     )}
 
-                    {/* Armor Piercing Crimson Pixel Corner Frame */}
-                    {piece && hasArmorPiercing && !hasShield && (
+                    {/* Armor Piercing Crimson Pixel Frame (OWNER ONLY) */}
+                    {piece && visibleArmorPiercing && !visibleShield && (
                       <span className="absolute inset-1 border-2 border-[#fb7185] pointer-events-none z-10" />
                     )}
 
@@ -302,26 +328,17 @@ export const ChessBoard: React.FC<ChessBoardProps> = ({
                       <span className="w-[26%] h-[26%] bg-[#0d0a1a]/65 border-2 border-[#fef9c3]/80 pointer-events-none z-10" />
                     )}
 
-                    {/* Legal Capture Pixel Frame */}
+                    {/* Legal Capture Pixel Frame (Always uniform red — never leaks enemy hidden shield!) */}
                     {isCaptureTarget && (
-                      <span
-                        className={[
-                          'absolute inset-1 border-4 pointer-events-none z-20',
-                          targetShieldBlocks
-                            ? 'border-[#38bdf8] bg-[#38bdf8]/20'
-                            : targetArmorPierces
-                              ? 'border-[#f43f5e] bg-[#f43f5e]/25'
-                              : 'border-[#ef4444] bg-[#ef4444]/15',
-                        ].join(' ')}
-                      />
+                      <span className="absolute inset-1 border-4 border-[#ef4444] bg-[#ef4444]/15 pointer-events-none z-20" />
                     )}
 
-                    {/* 16x16 Pixel Art Chess Piece */}
+                    {/* 16x16 Pixel Art Piece OR Transformed Gold Mine Sprite */}
                     {piece && (
                       <div
                         className={[
                           'relative z-10 w-[82%] h-[82%]',
-                          isSelected ? 'animate-pixel-bounce' : '',
+                          isSelected && !isGoldMinePiece ? 'animate-pixel-bounce' : '',
                           isRecoiling ? 'animate-pixel-recoil' : '',
                           sniperFireBurst && !sniperSequence?.willBeBlocked
                             ? 'animate-sniper-hit'
@@ -330,7 +347,11 @@ export const ChessBoard: React.FC<ChessBoardProps> = ({
                           .filter(Boolean)
                           .join(' ')}
                       >
-                        <PixelPieceSvg type={piece.type} color={piece.color} />
+                        {isGoldMinePiece ? (
+                          <PixelGoldMineSvg color={piece.color} />
+                        ) : (
+                          <PixelPieceSvg type={piece.type} color={piece.color} />
+                        )}
                       </div>
                     )}
 
@@ -345,9 +366,9 @@ export const ChessBoard: React.FC<ChessBoardProps> = ({
                     )}
 
                     {/* Pixel Buff Badges on Piece Corners */}
-                    {piece && hasShield && (
+                    {piece && visibleShield && (
                       <span
-                        title="Kalkan Aktif"
+                        title="Kalkan Aktif (Gizli)"
                         className="absolute top-0.5 right-0.5 z-20 flex items-center justify-center w-4 h-4 sm:w-5 sm:h-5 bg-[#0c2340] border-2 border-[#38bdf8] p-0.5"
                       >
                         <PixelShieldIcon className="w-full h-full" />
@@ -365,9 +386,9 @@ export const ChessBoard: React.FC<ChessBoardProps> = ({
                       </span>
                     )}
 
-                    {piece && hasArmorPiercing && (
+                    {piece && visibleArmorPiercing && (
                       <span
-                        title="Zırh Delici"
+                        title="Zırh Delici (Gizli)"
                         className="absolute bottom-0.5 right-0.5 z-20 flex items-center justify-center w-4 h-4 sm:w-5 sm:h-5 bg-[#2d0a16] border-2 border-[#fb7185] p-0.5"
                       >
                         <PixelSwordIcon className="w-full h-full" />
@@ -376,7 +397,7 @@ export const ChessBoard: React.FC<ChessBoardProps> = ({
 
                     {piece && goldMine && (
                       <span
-                        title={`Altın Madeni (${(goldMine.turnsSurvived ?? 0) % 2}/2 tur)`}
+                        title={`Altın Madeni (${(goldMine.turnsSurvived ?? 0) % 2}/2 tur • Hareket edemez)`}
                         className="absolute bottom-0.5 left-0.5 z-20 flex items-center gap-0.5 px-1 h-4 sm:h-5 bg-[#082619] border-2 border-[#4ade80] text-[#fef08a] font-pixel-title text-[7px] sm:text-[8px] leading-none"
                       >
                         <span className="inline-block animate-pixel-coin-spin">
@@ -386,7 +407,7 @@ export const ChessBoard: React.FC<ChessBoardProps> = ({
                       </span>
                     )}
 
-                    {/* Shield Break Blue Pixel Flash (including Sniper Shield Ricochet!) */}
+                    {/* Shield Break Blue Pixel Flash */}
                     {(shieldBreakFx || (sniperFireBurst && sniperSequence?.willBeBlocked)) && (
                       <span className="absolute inset-0 animate-pixel-shield-flash pointer-events-none z-30" />
                     )}
@@ -494,6 +515,27 @@ export const ChessBoard: React.FC<ChessBoardProps> = ({
           </div>
 
           {/* ==============================================================
+              EN PASSANT!!! BIG GOLDEN/NEON RETRO BANNER OVER BOARD CENTER
+              ============================================================== */}
+          {enPassantFx && (
+            <div
+              key={enPassantFx.id}
+              data-testid="en-passant-banner"
+              className="absolute left-1/2 top-1/2 z-40 pointer-events-none animate-en-passant"
+            >
+              <div className="px-4 py-2.5 bg-[#1b1038] border-4 border-[#facc15] pixel-shadow-lg flex flex-col items-center gap-1">
+                <span className="font-pixel-title text-sm sm:text-lg text-[#fef08a] tracking-wider drop-shadow-[0_3px_0_#ea580c] whitespace-nowrap">
+                  EN PASSANT!!!
+                </span>
+                <span className="inline-flex items-center gap-1.5 font-pixel-title text-[10px] sm:text-xs text-[#4ade80]">
+                  <span>+2 COIN BONUS</span>
+                  <PixelCoinIcon className="w-4 h-4" />
+                </span>
+              </div>
+            </div>
+          )}
+
+          {/* ==============================================================
               BISHOP SNIPER FULL-BOARD PIXEL SVG OVERLAY (Laser, Muzzle, Tracer)
               ============================================================== */}
           {sniperSequence && sniperGeometry && (
@@ -503,7 +545,6 @@ export const ChessBoard: React.FC<ChessBoardProps> = ({
               className="absolute inset-0 w-full h-full pointer-events-none z-30"
               aria-hidden="true"
             >
-              {/* Phase 1: Red Dashed Pixel Laser Sightline */}
               {sniperSequence.phase === 'aim' && (
                 <g className="animate-sniper-laser">
                   <line
@@ -524,7 +565,6 @@ export const ChessBoard: React.FC<ChessBoardProps> = ({
                     strokeWidth="5"
                     strokeDasharray="14 12"
                   />
-                  {/* Scope laser emitter gleam at Bishop */}
                   <rect
                     x={sniperGeometry.muzzleX - 7}
                     y={sniperGeometry.muzzleY - 7}
@@ -537,10 +577,8 @@ export const ChessBoard: React.FC<ChessBoardProps> = ({
                 </g>
               )}
 
-              {/* Phase 2: Muzzle Flash + High-Velocity Tracer Bullet + Shield Ricochet */}
               {sniperSequence.phase === 'fire' && (
                 <g>
-                  {/* Pixel Tracer Outer Beam */}
                   <line
                     x1={sniperGeometry.muzzleX}
                     y1={sniperGeometry.muzzleY}
@@ -550,7 +588,6 @@ export const ChessBoard: React.FC<ChessBoardProps> = ({
                     strokeWidth="12"
                     className="animate-sniper-tracer"
                   />
-                  {/* Pixel Tracer Bright Core */}
                   <line
                     x1={sniperGeometry.muzzleX}
                     y1={sniperGeometry.muzzleY}
@@ -561,7 +598,6 @@ export const ChessBoard: React.FC<ChessBoardProps> = ({
                     className="animate-sniper-tracer"
                   />
 
-                  {/* Pixel Muzzle Flash Starburst at Bishop */}
                   <g transform={`translate(${sniperGeometry.muzzleX}, ${sniperGeometry.muzzleY})`}>
                     <g className="animate-muzzle-flash">
                       <rect x="-22" y="-6" width="44" height="12" fill="#f97316" />
@@ -571,7 +607,6 @@ export const ChessBoard: React.FC<ChessBoardProps> = ({
                     </g>
                   </g>
 
-                  {/* If Shield Blocks: Cyan Pixel Ricochet Deflection Beam */}
                   {sniperSequence.willBeBlocked ? (
                     <g>
                       <line
@@ -604,7 +639,6 @@ export const ChessBoard: React.FC<ChessBoardProps> = ({
                       />
                     </g>
                   ) : (
-                    /* Direct Hit Pixel Impact Flash */
                     <g transform={`translate(${sniperGeometry.end.x}, ${sniperGeometry.end.y})`}>
                       <g className="animate-muzzle-flash">
                         <rect

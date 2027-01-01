@@ -443,3 +443,74 @@ export const PixelSoundOffIcon: React.FC<PixelIconProps> = ({ className = 'w-4 h
 export const PixelCrosshairIcon: React.FC<PixelIconProps> = ({
   className = 'w-full h-full',
 }) => renderPixelIcon(CROSSHAIR_SPRITE, CROSSHAIR_PALETTE, 16, 16, className);
+
+/* ============================================================================
+ * 16x16 PIXEL-ART GOLD MINE SPRITE (Replaces Pawn when upgraded to Altın Madeni)
+ * Features glowing gold ingots, a crossed pixel pickaxe, and team-colored cart/base
+ * ============================================================================ */
+const GOLD_MINE_SPRITE = [
+  '.........OOO....',
+  '..S.....OIIIO...',
+  '.SSS...OIIWIIO..',
+  '..S....OOOWOOO..',
+  '......OO.OWO....',
+  '.....OGG.OWO....',
+  '....OGHHGOWO....',
+  '...OGHGGGOO.G...',
+  '..OGHGGHGGOGHO..',
+  '..OGGGGGGGGGGO..',
+  '.OOOOOOOOOOOOOO.',
+  '.OBBBBBBBBBBBBO.',
+  '.OBTTBBBBBBTTBO.',
+  '.OBBBBBBBBBBBBO.',
+  '..OOOOOOOOOOOO..',
+  '...OO......OO...',
+];
+
+const GOLD_MINE_PALETTES: Record<Color, Record<string, string>> = {
+  // White owner: warm cream-gold cart base with bright emerald & gold ingots
+  w: {
+    O: '#140c1f',
+    G: '#facc15', // gold ingot
+    H: '#fef9c3', // gold highlight
+    S: '#fef08a', // sparkle
+    I: '#cbd5e1', // pickaxe iron head
+    W: '#a16207', // pickaxe wood handle
+    B: '#f7d98b', // white team cart body
+    T: '#c9973e', // white team cart trim
+  },
+  // Black owner: deep navy/anthracite cart base with lavender trim & gold ingots
+  b: {
+    O: '#07040f',
+    G: '#facc15', // gold ingot
+    H: '#fef9c3', // gold highlight
+    S: '#fef08a', // sparkle
+    I: '#e2e8f0', // pickaxe iron head
+    W: '#b45309', // pickaxe wood handle
+    B: '#2d2952', // black team cart body
+    T: '#c4b5fd', // black team lavender trim
+  },
+};
+
+export const PixelGoldMineSvg: React.FC<{ color: Color; className?: string }> = ({
+  color,
+  className = 'w-full h-full',
+}) => {
+  const rects = useMemo(
+    () => buildRunLengthRects(GOLD_MINE_SPRITE, GOLD_MINE_PALETTES[color]),
+    [color],
+  );
+
+  return (
+    <svg
+      viewBox="0 0 16 16"
+      shapeRendering="crispEdges"
+      className={`${className} pixelated select-none pointer-events-none drop-shadow-[0_2px_0_rgba(6,4,13,0.85)]`}
+      aria-hidden="true"
+    >
+      {rects.map((r, idx) => (
+        <rect key={idx} x={r.x} y={r.y} width={r.w} height={1} fill={r.fill} />
+      ))}
+    </svg>
+  );
+};
