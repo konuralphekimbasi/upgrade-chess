@@ -21,6 +21,7 @@ import {
   type CheckAlert,
   type ForkAlert,
   type GameState,
+  type HeroicMoveAlert,
   type PieceUpgrade,
   type PromotionAnimationState,
   type SniperAnimationState,
@@ -44,6 +45,7 @@ interface ChessBoardProps {
   promotionSequence: PromotionAnimationState | null;
   activeForkTaunt: ForkAlert | null;
   activeCheckFx: CheckAlert | null;
+  activeHeroicFx: HeroicMoveAlert | null;
   showCheckmateSequence: boolean;
   frozenSquares: Record<string, FrozenSquareEntry>;
   isAnimating: boolean;
@@ -164,6 +166,7 @@ export const ChessBoard: React.FC<ChessBoardProps> = ({
   promotionSequence,
   activeForkTaunt,
   activeCheckFx,
+  activeHeroicFx,
   showCheckmateSequence,
   frozenSquares,
   isAnimating,
@@ -757,9 +760,44 @@ export const ChessBoard: React.FC<ChessBoardProps> = ({
                       <span className="absolute inset-0 animate-pixel-shield-flash pointer-events-none z-30" />
                     )}
 
-                    {/* Armor Pierce Crimson Pixel Flash */}
+                    {/* Armor Pierce Crimson Pixel Flash + Diagonal Sword Slash & Toppled Enemy Piece */}
                     {(armorPierceFx || (sniperFireBurst && sniperSequence?.willPierce)) && (
                       <span className="absolute inset-0 animate-pixel-pierce-flash pointer-events-none z-30" />
+                    )}
+
+                    {armorPierceFx && (
+                      <span
+                        key={`slash-${armorPierceFx.id}`}
+                        aria-hidden="true"
+                        className="absolute inset-0 z-35 flex items-center justify-center pointer-events-none overflow-visible"
+                      >
+                        {/* Defeated enemy piece toppling sideways from the sword strike */}
+                        {armorPierceFx.capturedPiece && armorPierceFx.capturedColor && (
+                          <span
+                            data-testid="pierced-piece-topple"
+                            className="absolute w-[76%] h-[76%] animate-sword-topple"
+                          >
+                            <PixelPieceSvg
+                              type={armorPierceFx.capturedPiece}
+                              color={armorPierceFx.capturedColor}
+                            />
+                          </span>
+                        )}
+
+                        {/* Razor-sharp diagonal 8-bit pixel sword slash arc */}
+                        <svg
+                          data-testid="sword-slash-fx"
+                          viewBox="0 0 32 32"
+                          shapeRendering="crispEdges"
+                          className="absolute -inset-2 w-[calc(100%+1rem)] h-[calc(100%+1rem)] animate-sword-slash"
+                        >
+                          <line x1="3" y1="29" x2="29" y2="3" stroke="#991b1b" strokeWidth="7" />
+                          <line x1="4" y1="28" x2="28" y2="4" stroke="#ef4444" strokeWidth="4.5" />
+                          <line x1="5" y1="27" x2="27" y2="5" stroke="#fef9c3" strokeWidth="2.2" />
+                          <rect x="24" y="2" width="4" height="4" fill="#ffffff" />
+                          <rect x="4" y="24" width="3" height="3" fill="#facc15" />
+                        </svg>
+                      </span>
                     )}
 
                     {/* Upgrade Equipped Pixel Flash */}
@@ -1408,6 +1446,30 @@ export const ChessBoard: React.FC<ChessBoardProps> = ({
                 </div>
               </div>
             </>
+          )}
+
+          {/* ==============================================================
+              HEROIC MOVE! (ŞAH MAT ÖNLENDİ!) HIGH Z-INDEX BANNER OVER BOARD
+              ============================================================== */}
+          {activeHeroicFx && (
+            <div
+              key={activeHeroicFx.id}
+              data-testid="heroic-move-banner"
+              className="absolute left-1/2 top-1/2 z-50 pointer-events-none animate-heroic-banner"
+            >
+              <div className="px-6 py-3.5 bg-[#290909] border-[5px] border-[#1c1917] shadow-[0_0_0_4px_#facc15,0_0_28px_rgba(250,204,21,0.75),8px_8px_0px_#0c0a09] flex flex-col items-center gap-1.5">
+                <div className="flex items-center gap-2">
+                  <PixelSwordIcon className="w-6 h-6 shrink-0" />
+                  <span className="font-pixel-title text-lg sm:text-2xl tracking-wider bg-gradient-to-b from-[#fef9c3] via-[#facc15] to-[#f97316] bg-clip-text text-transparent drop-shadow-[0_4px_0_#1c1917] whitespace-nowrap">
+                    HEROIC MOVE!
+                  </span>
+                  <PixelSwordIcon className="w-6 h-6 shrink-0 scale-x-[-1]" />
+                </div>
+                <span className="font-pixel-title text-[9px] sm:text-[11px] text-[#fef08a] tracking-wide whitespace-nowrap">
+                  şah mat önlendi!
+                </span>
+              </div>
+            </div>
           )}
 
           {/* ==============================================================

@@ -8,12 +8,14 @@ import {
   UPGRADE_CATALOG,
   type BoardEffect,
   type CheckAlert,
+  type CheckmateDangerState,
   type Color,
   type CreateGameOptions,
   type ForkAlert,
   type GameEventLog,
   type GameOverState,
   type GameState,
+  type HeroicMoveAlert,
   type PieceModifiersMap,
   type PieceUpgrade,
   type PromotionPiece,
@@ -66,22 +68,61 @@ export function flipTurnInFen(fen: string, advanceClocks = true): string {
   return parts.join(' ');
 }
 
+function findKingSquare(chess: Chess, color: Color): Square | undefined {
+  for (const row of chess.board()) {
+    for (const cell of row) {
+      if (cell && cell.type === 'k' && cell.color === color) {
+        return cell.square;
+      }
+    }
+  }
+  return undefined;
+}
+
+/**
+ * Checks whether `color` can legally capture `targetSquare` with Armor Piercing
+ * (Zırh Delici — 5 Coin) to save themselves from checkmate danger:
+ *  1) Either `color` already has a friendly piece with `armor_piercing` that can
+ *     legally capture `targetSquare`, OR
+ *  2) `color` has enough Coin (>= 5) AND at least one eligible non-Gold-Mine
+ *     piece (Knight, Bishop, Queen) that can legally capture `targetSquare`.
+ */
+function canSaveWithArmorPiercing(
+  state: GameState,
+  chess: Chess,
+  color: Color,
+  targetSquare: Square,
+): boolean {
+  const apDef = UPGRADE_CATALOG.armor_piercing;
+  const legalMoves = chess.moves({ verbose: true });
+
+  // Already equipped with Armor Piercing on a piece that can capture targetSquare
+  const alreadyEquippedCanCapture = legalMoves.some(
+    (m) =>
+      m.to === targetSquare &&
+      hasModifier(state.pieceModifiers, m.from, 'armor_piercing') &&
+      !hasModifier(state.pieceModifiers, m.from, 'gold_mine'),
+  );
+  if (alreadyEquippedCanCapture) return true;
+
+  // Or has enough Coin to buy Armor Piercing for an eligible N/B/Q that can capture targetSquare
+  if (state.scores[color] < apDef.cost) return false;
+
+  return legalMoves.some((m) => {
+    if (m.to !== targetSquare) return false;
+    if (!apDef.eligiblePieces.includes(m.piece)) return false;
+    if (hasModifier(state.pieceModifiers, m.from, 'gold_mine')) return false;
+    return true;
+  });
+}
+
 function detectGameOver(chess: Chess): GameOverState | null {
   if (!chess.isGameOver()) return null;
 
   if (chess.isCheckmate()) {
     const loser: Color = chess.turn();
     const winner: Color = loser === 'w' ? 'b' : 'w';
-    let checkmatedKingSquare: Square | undefined;
-    for (const row of chess.board()) {
-      for (const cell of row) {
-        if (cell && cell.type === 'k' && cell.color === loser) {
-          checkmatedKingSquare = cell.square;
-          break;
-        }
-      }
-      if (checkmatedKingSquare) break;
-    }
+    const checkmatedKingSquare = findKingSquare(chess, loser);
 
     return {
       reason: 'checkmate',
@@ -376,8 +417,10 @@ export function createInitialGameState(options: CreateGameOptions = {}): GameSta
     capturedBy: { w: [], b: [] },
     lastMove: null,
     doubleStep: null,
+    checkmateDanger: null,
     forkAlert: null,
     checkAlert: null,
+    heroicMoveAlert: null,
     logs: [
       {
         id: nextId('log'),
@@ -569,6 +612,7 @@ export function purchaseUpgrade(
       [actor]: state.scores[actor] - def.cost,
     },
     pieceModifiers: nextModifiers,
+    heroicMoveAlert: null,
     logs: [logEntry, ...state.logs].slice(0, 120),
     toasts: [toast],
     effects: [effect],
@@ -729,13 +773,7 @@ export function applyMove(
     const attackerName = PIECE_NAMES_TR[candidate.piece];
     const targetName = candidate.captured ? PIECE_NAMES_TR[candidate.captured] : 'Taş';
 
-    // Safety check: if the mover's King is currently in check, flipping the turn
-    // without moving would leave their King exposed (invalid FEN in chess.js).
-    // In that edge case, the shield still shatters and the player must still answer check.
     const moverWasInCheck = chess.inCheck();
-    let nextFen = state.fen;
-    let nextTurn: Color = mover;
-    let nextTurnNumber = state.turnNumber;
     const newLogs: GameEventLog[] = [];
     const newToasts: ToastNotification[] = [];
     const newEffects: BoardEffect[] = [
@@ -749,27 +787,176 @@ export function applyMove(
       },
     ];
 
-    // Note: Do NOT tick Gold Mines on a cancelled/intercepted Shield Break move;
-    // Gold Mines only advance after a valid move actually completes.
-    let flippedTurnSucceeded = false;
-    let nextInCheck = moverWasInCheck;
+    // =======================================================================
+    // CASE 1: Mover was IN CHECK when attacking a shielded piece (without Sword)
+    // Bouncing off the Shield leaves mover's King exposed to check!
+    //  - If mover has enough Coin (>= 5) AND an eligible N/B/Q to buy Armor
+    //    Piercing (Kılıç) and capture the checking piece -> grant one last
+    //    chance to buy the Sword (keep Shield intact so it cannot be broken
+    //    for free without buying the Sword!).
+    //  - Otherwise (insufficient Coin or no eligible Sword piece) -> NEVER
+    //    grant a free second move! Immediately declare CHECKMATE for opponent!
+    // =======================================================================
+    if (moverWasInCheck) {
+      const canSaveWithSword = canSaveWithArmorPiercing(
+        state,
+        chess,
+        mover,
+        capturedSquare,
+      );
 
-    if (!moverWasInCheck) {
-      const candidateFen = flipTurnInFen(state.fen, true);
-      try {
-        const flippedChess = new Chess(candidateFen);
-        nextFen = flippedChess.fen();
-        nextTurn = flippedChess.turn();
-        nextTurnNumber = flippedChess.moveNumber();
-        nextInCheck = flippedChess.inCheck();
-        flippedTurnSucceeded = true;
-      } catch {
-        // Fallback if flipped FEN is rejected by chess.js (e.g. opponent king in check)
-        flippedTurnSucceeded = false;
+      if (canSaveWithSword) {
+        const swordCost = UPGRADE_CATALOG.armor_piercing.cost;
+        const dangerState: CheckmateDangerState = {
+          defenderColor: mover,
+          targetSquare: capturedSquare,
+        };
+        newLogs.unshift({
+          id: nextId('log'),
+          turnNumber: state.turnNumber,
+          actor: mover,
+          kind: 'shield_break',
+          message: `Kalkan saldırıyı püskürttü! ${COLOR_NAMES_TR[mover]} Zırh Delici (${swordCost} Coin) ile ${capturedSquare.toUpperCase()} taşını kırıp matı önleyebilir!`,
+          timestamp: Date.now(),
+        });
+        newToasts.unshift({
+          id: nextId('toast'),
+          title: 'KALKANLI ŞAH! KILIÇ AL!',
+          subtitle: `Marketten Zırh Delici (${swordCost} Coin) alıp şah çeken taşı kırabilirsin!`,
+          variant: 'warning',
+        });
+
+        return {
+          ...state,
+          fen: state.fen,
+          turn: mover,
+          turnNumber: state.turnNumber,
+          scores: state.scores,
+          // Keep Shield intact on capturedSquare so mover must actually use Armor Piercing
+          pieceModifiers: state.pieceModifiers,
+          lastMove: { from, to, intercepted: true },
+          doubleStep: null,
+          checkmateDanger: dangerState,
+          forkAlert: null,
+          checkAlert: null,
+          heroicMoveAlert: null,
+          logs: [...newLogs, ...state.logs].slice(0, 120),
+          toasts: newToasts,
+          effects: newEffects,
+          inCheck: true,
+          gameOver: null,
+          stats: {
+            ...state.stats,
+            totalMoves: state.stats.totalMoves + 1,
+          },
+        };
       }
+
+      // No Armor Piercing rescue possible -> Immediate CHECKMATE for opponent!
+      const checkmatedKingSquare = findKingSquare(chess, mover);
+      const shieldCheckmate: GameOverState = {
+        reason: 'checkmate',
+        winner: opponent,
+        headline: `${COLOR_NAMES_TR[opponent]} Kazandı!`,
+        detail: `Kalkan saldırıyı püskürttü ve ${COLOR_NAMES_TR[mover]} Şah kurtarılamadı — Şah Mat!`,
+        checkmatedKingSquare,
+      };
+
+      newLogs.unshift({
+        id: nextId('log'),
+        turnNumber: state.turnNumber,
+        actor: opponent,
+        kind: 'game_over',
+        message: `ŞAH MAT! ${capturedSquare.toUpperCase()} kalkanı ${attackerName} saldırısını engelledi ve kurtuluş kalmadı — ${COLOR_NAMES_TR[opponent]} kazandı!`,
+        timestamp: Date.now(),
+      });
+      newToasts.unshift({
+        id: nextId('toast'),
+        title: 'CHECKMATE!',
+        subtitle: `${COLOR_NAMES_TR[opponent]} kalkan korumasıyla Şah Mat yaptı!`,
+        variant: 'danger',
+      });
+
+      return {
+        ...state,
+        fen: state.fen,
+        turn: mover,
+        turnNumber: state.turnNumber,
+        scores: state.scores,
+        pieceModifiers: nextModifiers,
+        lastMove: { from, to, intercepted: true },
+        doubleStep: null,
+        checkmateDanger: null,
+        forkAlert: null,
+        checkAlert: null,
+        heroicMoveAlert: null,
+        logs: [...newLogs, ...state.logs].slice(0, 120),
+        toasts: newToasts,
+        effects: newEffects,
+        inCheck: true,
+        gameOver: shieldCheckmate,
+        stats: {
+          ...state.stats,
+          totalMoves: state.stats.totalMoves + 1,
+          shieldsBroken: state.stats.shieldsBroken + 1,
+        },
+      };
     }
 
-    if (flippedTurnSucceeded) {
+    // =======================================================================
+    // CASE 2: Mover was NOT in check -> Flip turn safely via FEN & re-check
+    // isCheck() / isCheckmate() on the new Chess instance!
+    // =======================================================================
+    // Note: Do NOT tick Gold Mines on a cancelled/intercepted Shield Break move;
+    // Gold Mines only advance after a valid move actually completes.
+    let nextFen = state.fen;
+    let nextTurn: Color = opponent;
+    let nextTurnNumber = state.turnNumber;
+    let nextInCheck = false;
+    let nextGameOver: GameOverState | null = null;
+    let nextCheckAlert: CheckAlert | null = null;
+
+    const candidateFen = flipTurnInFen(state.fen, true);
+    try {
+      const flippedChess = new Chess(candidateFen);
+      nextFen = flippedChess.fen();
+      nextTurn = flippedChess.turn();
+      nextTurnNumber = flippedChess.moveNumber();
+      nextInCheck = flippedChess.inCheck();
+      nextGameOver = detectGameOver(flippedChess);
+      if (!nextGameOver && nextInCheck) {
+        nextCheckAlert = detectCheckAlert(nextFen, from);
+      }
+    } catch {
+      // If flipped FEN is invalid because mover's King would remain exposed,
+      // treat as immediate checkmate for opponent rather than granting a 2nd move.
+      nextGameOver = {
+        reason: 'checkmate',
+        winner: opponent,
+        headline: `${COLOR_NAMES_TR[opponent]} Kazandı!`,
+        detail: `Kalkan saldırıyı püskürttü ve ${COLOR_NAMES_TR[mover]} Şah kurtarılamadı — Şah Mat!`,
+        checkmatedKingSquare: findKingSquare(chess, mover),
+      };
+      nextTurn = mover;
+      nextInCheck = true;
+    }
+
+    if (nextGameOver) {
+      newLogs.unshift({
+        id: nextId('log'),
+        turnNumber: state.turnNumber,
+        actor: nextGameOver.winner ?? opponent,
+        kind: 'game_over',
+        message: `${nextGameOver.headline} ${nextGameOver.detail}`,
+        timestamp: Date.now(),
+      });
+      newToasts.unshift({
+        id: nextId('toast'),
+        title: nextGameOver.reason === 'checkmate' ? 'CHECKMATE!' : nextGameOver.headline,
+        subtitle: nextGameOver.detail,
+        variant: 'danger',
+      });
+    } else {
       newLogs.unshift({
         id: nextId('log'),
         turnNumber: state.turnNumber,
@@ -785,21 +972,6 @@ export function applyMove(
         subtitle: `${capturedSquare.toUpperCase()} ${targetName} korundu. Sıra ${COLOR_NAMES_TR[opponent]} oyuncuya geçti!`,
         variant: 'shield',
       });
-    } else {
-      newLogs.unshift({
-        id: nextId('log'),
-        turnNumber: state.turnNumber,
-        actor: mover,
-        kind: 'shield_break',
-        message: `Kalkan kırıldı! ${capturedSquare.toUpperCase()} kalkanı düştü ancak ${COLOR_NAMES_TR[mover]} Şah hâlâ tehdit altında.`,
-        timestamp: Date.now(),
-      });
-      newToasts.unshift({
-        id: nextId('toast'),
-        title: 'Kalkan Kırıldı! (Şah Tehdidi Sürüyor)',
-        subtitle: 'Şahını kurtaracak bir hamle yapmalısın.',
-        variant: 'warning',
-      });
     }
 
     return {
@@ -811,12 +983,15 @@ export function applyMove(
       pieceModifiers: nextModifiers,
       lastMove: { from, to, intercepted: true },
       doubleStep: null,
+      checkmateDanger: null,
       forkAlert: null,
-      checkAlert: null,
+      checkAlert: nextCheckAlert,
+      heroicMoveAlert: null,
       logs: [...newLogs, ...state.logs].slice(0, 120),
       toasts: newToasts,
       effects: newEffects,
       inCheck: nextInCheck,
+      gameOver: nextGameOver,
       stats: {
         ...state.stats,
         totalMoves: state.stats.totalMoves + 1,
@@ -825,17 +1000,31 @@ export function applyMove(
     };
   }
 
-  // Capture Gold Mine vault info BEFORE modifiers are cleared on capture
+  // Capture Gold Mine vault info & checkmate-danger status BEFORE executing the move
   const raidedGoldMine =
     isCapture && capturedSquare
       ? (state.pieceModifiers[capturedSquare] ?? []).find((u) => u.type === 'gold_mine')
       : undefined;
+
+  const moverWasInCheckBeforeMove = chess.inCheck();
+  const nonShieldEscapes =
+    moverWasInCheckBeforeMove && capturedSquare
+      ? chess.moves({ verbose: true }).filter((m) => m.to !== capturedSquare)
+      : [];
+  const wasInCheckmateDanger =
+    (state.checkmateDanger?.defenderColor === mover &&
+      state.checkmateDanger?.targetSquare === capturedSquare) ||
+    (moverWasInCheckBeforeMove && targetHasShield && nonShieldEscapes.length === 0);
 
   // =========================================================================
   // STANDARD OR ARMOR-PIERCING MOVE EXECUTION
   // =========================================================================
   const executed = chess.move({ from, to, promotion });
   const armorPierced = targetHasShield && attackerHasArmorPiercing;
+  const heroicMoveAlert: HeroicMoveAlert | null =
+    armorPierced && wasInCheckmateDanger
+      ? { id: nextId('heroic'), color: mover, square: to }
+      : null;
 
   let nextModifiers = relocateModifiersAfterMove(
     state.pieceModifiers,
@@ -945,6 +1134,8 @@ export function applyMove(
         square: to,
         label: `PIERCE! +${totalMovePoints}`,
         coinsAmount: totalMovePoints,
+        capturedPiece: executed.captured,
+        capturedColor: opponent,
         createdAt: Date.now(),
       });
       newLogs.push({
@@ -954,14 +1145,20 @@ export function applyMove(
         kind: 'armor_pierce',
         san: executed.san,
         pointsDelta: totalMovePoints,
-        message: `Zırh Delici! ${COLOR_NAMES_TR[mover]} (${executed.san}) kalkanı parçalayıp ${targetName} aldı${promoNote} (+${totalMovePoints} Coin)!`,
+        message: heroicMoveAlert
+          ? `HEROIC MOVE! ${COLOR_NAMES_TR[mover]} (${executed.san}) Zırh Delici ile kalkanlı ${targetName} taşını kırarak şah matı önledi${promoNote} (+${totalMovePoints} Coin)!`
+          : `Zırh Delici! ${COLOR_NAMES_TR[mover]} (${executed.san}) kalkanı parçalayıp ${targetName} aldı${promoNote} (+${totalMovePoints} Coin)!`,
         timestamp: Date.now(),
       });
       newToasts.push({
         id: nextId('toast'),
-        title: `ZIRH DELİCİ! +${totalMovePoints} COIN`,
-        subtitle: `Kalkan parçalandı ve ${targetName} doğrudan ele geçirildi!`,
-        variant: 'pierce',
+        title: heroicMoveAlert
+          ? `HEROIC MOVE! +${totalMovePoints} COIN`
+          : `ZIRH DELİCİ! +${totalMovePoints} COIN`,
+        subtitle: heroicMoveAlert
+          ? `Şah mat önlendi! Kalkanlı ${targetName} kılıçla devrildi!`
+          : `Kalkan parçalandı ve ${targetName} doğrudan ele geçirildi!`,
+        variant: heroicMoveAlert ? 'gold' : 'pierce',
       });
     } else {
       newEffects.push({
@@ -1063,8 +1260,10 @@ export function applyMove(
       capturedBy: nextCapturedBy,
       lastMove: { from, to },
       doubleStep: null,
+      checkmateDanger: null,
       forkAlert: null,
       checkAlert: null,
+      heroicMoveAlert,
       logs: [...newLogs, ...state.logs].slice(0, 120),
       toasts: newToasts,
       effects: newEffects,
@@ -1214,8 +1413,10 @@ export function applyMove(
     capturedBy: nextCapturedBy,
     lastMove: { from, to },
     doubleStep: nextDoubleStep,
+    checkmateDanger: null,
     forkAlert,
     checkAlert,
+    heroicMoveAlert,
     logs: [...newLogs, ...state.logs].slice(0, 120),
     toasts: newToasts,
     effects: newEffects,
@@ -1229,6 +1430,52 @@ export function applyMove(
       goldMinePayouts: state.stats.goldMinePayouts + payoutCount,
       pointsEarned: nextPointsEarned,
     },
+  };
+}
+
+/**
+ * Allows the player in checkmateDanger (facing a shielded checking piece) to
+ * concede / pass instead of buying Armor Piercing, awarding Checkmate to opponent.
+ */
+export function concedeCheckmateDanger(state: GameState): GameState {
+  if (!state.checkmateDanger || state.gameOver) return state;
+
+  const loser = state.checkmateDanger.defenderColor;
+  const winner: Color = loser === 'w' ? 'b' : 'w';
+  const chess = new Chess(state.fen);
+  const checkmatedKingSquare = findKingSquare(chess, loser);
+
+  const gameOver: GameOverState = {
+    reason: 'checkmate',
+    winner,
+    headline: `${COLOR_NAMES_TR[winner]} Kazandı!`,
+    detail: `${COLOR_NAMES_TR[loser]} kalkanlı şahı kırmadan pas geçti — Şah Mat!`,
+    checkmatedKingSquare,
+  };
+
+  const mateLog: GameEventLog = {
+    id: nextId('log'),
+    turnNumber: state.turnNumber,
+    actor: winner,
+    kind: 'game_over',
+    message: `ŞAH MAT! ${gameOver.detail}`,
+    timestamp: Date.now(),
+  };
+
+  return {
+    ...state,
+    checkmateDanger: null,
+    heroicMoveAlert: null,
+    gameOver,
+    logs: [mateLog, ...state.logs].slice(0, 120),
+    toasts: [
+      {
+        id: nextId('toast'),
+        title: 'CHECKMATE!',
+        subtitle: gameOver.detail,
+        variant: 'danger',
+      },
+    ],
   };
 }
 

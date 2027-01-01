@@ -36,6 +36,7 @@ import {
   type CheckAlert,
   type Color,
   type ForkAlert,
+  type HeroicMoveAlert,
   type PieceSymbol,
   type PromotionAnimationState,
   type PromotionPiece,
@@ -85,6 +86,7 @@ export function App() {
   const [activeForkTaunt, setActiveForkTaunt] = useState<ForkAlert | null>(null);
   const [usedForkAlertId, setUsedForkAlertId] = useState<string | null>(null);
   const [activeCheckFx, setActiveCheckFx] = useState<CheckAlert | null>(null);
+  const [activeHeroicFx, setActiveHeroicFx] = useState<HeroicMoveAlert | null>(null);
   const [frozenSquares, setFrozenSquares] = useState<Record<string, FrozenSquareEntry>>({});
   const [coinGainByColor, setCoinGainByColor] = useState<Partial<Record<Color, CoinGainBadge>>>(
     {},
@@ -97,6 +99,7 @@ export function App() {
     const marketWrapperRef = useRef<HTMLDivElement | null>(null);
   const lastLogIdRef = useRef<string | null>(state.logs[0]?.id ?? null);
   const lastCheckAlertIdRef = useRef<string | null>(null);
+  const lastHeroicAlertIdRef = useRef<string | null>(null);
   const prevTurnRef = useRef(state.turn);
   const prevScoresRef = useRef(state.scores);
   const sniperTimersRef = useRef<number[]>([]);
@@ -104,6 +107,7 @@ export function App() {
   const promotionTimersRef = useRef<number[]>([]);
   const forkTauntTimerRef = useRef<number | null>(null);
   const checkFxTimerRef = useRef<number | null>(null);
+  const heroicFxTimerRef = useRef<number | null>(null);
   const checkmateModalTimerRef = useRef<number | null>(null);
   const inlineAlertTimerRef = useRef<number | null>(null);
   const coinGainTimersRef = useRef<Partial<Record<Color, number>>>({});
@@ -205,6 +209,9 @@ export function App() {
       if (checkFxTimerRef.current !== null) {
         window.clearTimeout(checkFxTimerRef.current);
       }
+      if (heroicFxTimerRef.current !== null) {
+        window.clearTimeout(heroicFxTimerRef.current);
+      }
       if (checkmateModalTimerRef.current !== null) {
         window.clearTimeout(checkmateModalTimerRef.current);
       }
@@ -243,6 +250,33 @@ export function App() {
       checkFxTimerRef.current = null;
     }, 1150);
   }, [state.checkAlert, state.gameOver]);
+
+  // Trigger high z-index HEROIC MOVE! ("şah mat önlendi!") banner for ~1.65s
+  useEffect(() => {
+    const alert = state.heroicMoveAlert;
+    if (!alert) return;
+    if (alert.id === lastHeroicAlertIdRef.current) return;
+    lastHeroicAlertIdRef.current = alert.id;
+
+    setActiveHeroicFx(alert);
+    setShakeKey((k) => k + 1);
+
+    if (heroicFxTimerRef.current !== null) {
+      window.clearTimeout(heroicFxTimerRef.current);
+    }
+    heroicFxTimerRef.current = window.setTimeout(() => {
+      setActiveHeroicFx(null);
+      heroicFxTimerRef.current = null;
+    }, 1650);
+  }, [state.heroicMoveAlert]);
+
+  // Auto-highlight Market & reopen Quick Market when checkmateDanger activates (Sword Rescue!)
+  useEffect(() => {
+    if (state.checkmateDanger && !state.gameOver) {
+      setMarketFocusSeq((n) => n + 1);
+      setQuickBarDismissedKey(null);
+    }
+  }, [state.checkmateDanger, state.gameOver]);
 
   useEffect(() => {
     soundEngine.setMuted(!soundEnabled);
@@ -421,7 +455,10 @@ export function App() {
         return;
       }
       if (sniperMeta.pierced) {
-        soundEngine.playArmorPierce();
+        soundEngine.playSwordSlash();
+        if (state.heroicMoveAlert) {
+          window.setTimeout(() => soundEngine.playHeroicFanfare(), 160);
+        }
       }
       if (kinds.has('gold_mine_raid')) {
         soundEngine.playMineRaid();
@@ -449,8 +486,12 @@ export function App() {
     } else if (kinds.has('shield_break')) {
       soundEngine.playShieldBreak();
     } else if (kinds.has('armor_pierce')) {
-      soundEngine.playArmorPierce();
-      window.setTimeout(() => soundEngine.playCoin(), 110);
+      soundEngine.playSwordSlash();
+      if (state.heroicMoveAlert) {
+        window.setTimeout(() => soundEngine.playHeroicFanfare(), 160);
+      } else {
+        window.setTimeout(() => soundEngine.playCoin(), 140);
+      }
     } else if (kinds.has('upgrade_applied')) {
       setCoinDropSeq((n) => n + 1);
       // Sync metallic coin-drop "tık-çın!" right when the vertical spinning coin enters the slit
@@ -494,7 +535,7 @@ export function App() {
     ) {
       window.setTimeout(() => soundEngine.playMineComplete(), 220);
     }
-  }, [state.logs, state.effects, state.gameOver, state.checkAlert]);
+  }, [state.logs, state.effects, state.gameOver, state.checkAlert, state.heroicMoveAlert]);
 
   const legalMoves = useMemo(() => {
     if (!selectedSquare || targetingUpgrade || isAnimating) return [];
@@ -604,7 +645,9 @@ export function App() {
     setActiveForkTaunt(null);
     setUsedForkAlertId(null);
     setActiveCheckFx(null);
+    setActiveHeroicFx(null);
     lastCheckAlertIdRef.current = null;
+    lastHeroicAlertIdRef.current = null;
     if (forkTauntTimerRef.current !== null) {
       window.clearTimeout(forkTauntTimerRef.current);
       forkTauntTimerRef.current = null;
@@ -612,6 +655,10 @@ export function App() {
     if (checkFxTimerRef.current !== null) {
       window.clearTimeout(checkFxTimerRef.current);
       checkFxTimerRef.current = null;
+    }
+    if (heroicFxTimerRef.current !== null) {
+      window.clearTimeout(heroicFxTimerRef.current);
+      heroicFxTimerRef.current = null;
     }
     if (checkmateModalTimerRef.current !== null) {
       window.clearTimeout(checkmateModalTimerRef.current);
@@ -953,6 +1000,14 @@ export function App() {
     setSelectedSquare(null);
   }, [isAnimating]);
 
+  const handleConcedeCheckmateDanger = useCallback(() => {
+    soundEngine.unlock();
+    if (isAnimating) return;
+    dispatch({ type: 'CONCEDE_CHECKMATE_DANGER' });
+    setSelectedSquare(null);
+    setTargetingUpgrade(null);
+  }, [isAnimating]);
+
   const handleInsertCoin = useCallback(() => {
     soundEngine.unlock();
     if (affordableUpgrades.length === 0) {
@@ -1090,6 +1145,7 @@ export function App() {
                     promotionSequence={promotionSequence}
                     activeForkTaunt={activeForkTaunt}
                     activeCheckFx={activeCheckFx}
+                    activeHeroicFx={activeHeroicFx}
                     showCheckmateSequence={showCheckmateSequence}
                     frozenSquares={frozenSquares}
                     isAnimating={isAnimating}
@@ -1153,6 +1209,7 @@ export function App() {
                     coinSlotErrorSeq={coinSlotErrorSeq}
                     onInsertCoin={handleInsertCoin}
                     onSkipDoubleStep={handleSkipDoubleStep}
+                    onConcedeCheckmateDanger={handleConcedeCheckmateDanger}
                   />
 
                   <div ref={marketWrapperRef} className="shrink-0">

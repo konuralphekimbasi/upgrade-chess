@@ -1,5 +1,6 @@
 import {
   applyMove,
+  concedeCheckmateDanger,
   createInitialGameState,
   purchaseUpgrade,
   skipDoubleStep,
@@ -18,6 +19,8 @@ export function gameReducer(state: GameState, action: GameAction): GameState {
       return purchaseUpgrade(state, action.square, action.upgradeType);
     case 'SKIP_DOUBLE_STEP':
       return skipDoubleStep(state);
+    case 'CONCEDE_CHECKMATE_DANGER':
+      return concedeCheckmateDanger(state);
     case 'RESET_GAME':
       return createInitialGameState(action.options);
     default:

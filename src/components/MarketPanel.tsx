@@ -88,6 +88,8 @@ export const MarketPanel: React.FC<MarketPanelProps> = ({
 
   const activeCoins = state.scores[state.turn];
   const marketLocked = Boolean(state.gameOver || state.doubleStep);
+  const swordRescueActive =
+    !marketLocked && state.checkmateDanger?.defenderColor === state.turn;
   const affordableCount = marketLocked
     ? 0
     : UPGRADE_LIST.filter(
@@ -162,6 +164,8 @@ export const MarketPanel: React.FC<MarketPanelProps> = ({
 
           const directTargetOk =
             selectedSquare !== null && canApplyUpgrade(state, selectedSquare, def.type).ok;
+          const isSwordRescueCard =
+            swordRescueActive && def.type === 'armor_piercing' && isAvailable;
 
           const handleClick = () => {
             if (!isAvailable) {
@@ -176,11 +180,14 @@ export const MarketPanel: React.FC<MarketPanelProps> = ({
             <button
               key={isShaking ? `${def.type}-rej-${rejectedKey?.seq}` : def.type}
               type="button"
+              data-testid={`market-card-${def.type}`}
+              data-sword-rescue={isSwordRescueCard ? 'true' : undefined}
               aria-disabled={!isAvailable}
               onClick={handleClick}
               className={[
                 'group text-left rounded-md p-2 border-[3px] flex flex-col justify-between gap-1.5 arcade-btn',
                 isShaking ? 'animate-pixel-reject border-[#ef4444]' : '',
+                isSwordRescueCard ? 'animate-market-focus border-[#facc15] bg-[#450a0a]' : '',
                 isTargeting
                   ? accent.activeCard
                   : isAvailable
@@ -194,9 +201,16 @@ export const MarketPanel: React.FC<MarketPanelProps> = ({
                 <div className={`p-1 shrink-0 ${accent.iconBox}`}>
                   {UPGRADE_ICONS[def.type]}
                 </div>
-                <div className="min-w-0">
-                  <div className="font-pixel-title text-[8px] sm:text-[9px] text-[#f5f0e1] leading-snug truncate">
-                    {def.name}
+                <div className="min-w-0 flex-1">
+                  <div className="flex items-center justify-between gap-1">
+                    <span className="font-pixel-title text-[8px] sm:text-[9px] text-[#f5f0e1] leading-snug truncate">
+                      {def.name}
+                    </span>
+                    {isSwordRescueCard && (
+                      <span className="px-1 py-0.5 bg-[#eab308] text-[#1c1917] font-pixel-title text-[6px] shrink-0 animate-pixel-target">
+                        KILIÇ AL!
+                      </span>
+                    )}
                   </div>
                   <div className="text-[10px] text-[#a8a29e] truncate">
                     {def.eligibleLabel}

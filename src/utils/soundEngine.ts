@@ -1165,6 +1165,92 @@ export function playCoinInsert(): void {
   });
 }
 
+/**
+ * Crisp 8-bit metallic sword slash ("SHING-SLASH!") when an Armor-Piercing
+ * piece slices through a Shielded target and topples it.
+ */
+export function playSwordSlash(): void {
+  runSfx('playSwordSlash', (ctx) => {
+    // 1) High metallic blade unsheathe gleam ("shing!")
+    playOsc(ctx, {
+      type: 'triangle',
+      startFreq: 1850,
+      endFreq: 2950,
+      duration: 0.08,
+      delay: 0,
+      volume: 0.28,
+      rampMode: 'linear',
+    });
+    // 2) Rapid downward sword air-slice ("SLASH!")
+    playNoiseBurst(ctx, {
+      duration: 0.19,
+      delay: 0.04,
+      volume: 0.34,
+      filterType: 'highpass',
+      filterFreq: 3800,
+      filterEndFreq: 680,
+    });
+    playOsc(ctx, {
+      type: 'sawtooth',
+      startFreq: 1450,
+      endFreq: 175,
+      duration: 0.18,
+      delay: 0.045,
+      volume: 0.32,
+    });
+    // 3) Heavy impact cut + piece topple thud
+    playOsc(ctx, {
+      type: 'square',
+      startFreq: 240,
+      endFreq: 68,
+      duration: 0.14,
+      delay: 0.13,
+      volume: 0.3,
+    });
+  });
+}
+
+/**
+ * Triumphant 8-bit heroic brass fanfare when a player prevents checkmate
+ * with an Armor-Piercing Sword ("HEROIC MOVE! / şah mat önlendi!").
+ */
+export function playHeroicFanfare(): void {
+  runSfx('playHeroicFanfare', (ctx) => {
+    const fanfare: Array<{ freq: number; delay: number; dur: number }> = [
+      { freq: 392.0, delay: 0.0, dur: 0.09 }, // G4
+      { freq: 523.25, delay: 0.095, dur: 0.09 }, // C5
+      { freq: 659.25, delay: 0.19, dur: 0.09 }, // E5
+      { freq: 783.99, delay: 0.29, dur: 0.19 }, // G5
+      { freq: 659.25, delay: 0.5, dur: 0.1 }, // E5
+      { freq: 1046.5, delay: 0.61, dur: 0.44 }, // C6 heroic hold!
+    ];
+    fanfare.forEach(({ freq, delay, dur }) => {
+      playOsc(ctx, {
+        type: 'square',
+        startFreq: freq,
+        duration: dur,
+        delay,
+        volume: 0.3,
+      });
+      playOsc(ctx, {
+        type: 'triangle',
+        startFreq: freq * 0.5,
+        duration: dur,
+        delay,
+        volume: 0.28,
+      });
+    });
+    // Bright heroic upper sparkle chord on final C6
+    playOsc(ctx, {
+      type: 'sine',
+      startFreq: 1567.98, // G6
+      duration: 0.36,
+      delay: 0.63,
+      volume: 0.2,
+    });
+  });
+}
+
 export const soundEngine = {
   unlock: unlockAudio,
   setMuted: setSoundMuted,
@@ -1177,6 +1263,8 @@ export const soundEngine = {
   playCoin,
   playCoinInsert,
   playErrorBuzzer,
+  playSwordSlash,
+  playHeroicFanfare,
   playEnPassant,
   playMineComplete,
   playMineRaid,

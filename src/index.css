@@ -1553,6 +1553,83 @@
   animation: promoEyeLaser 0.36s steps(4) infinite;
 }
 
+/* ============================================================
+   SWORD SLASH TOPPLE & HEROIC MOVE! (ŞAH MAT ÖNLENDİ!) FX
+   ============================================================ */
+
+@keyframes swordSlashArc {
+  0% {
+    opacity: 0;
+    transform: translate(-18px, -18px) scale(0.45);
+  }
+  20% {
+    opacity: 1;
+    transform: translate(-4px, -4px) scale(1.15);
+  }
+  55% {
+    opacity: 1;
+    transform: translate(6px, 6px) scale(1.22);
+  }
+  100% {
+    opacity: 0;
+    transform: translate(16px, 16px) scale(0.95);
+  }
+}
+
+@keyframes swordPieceTopple {
+  0% {
+    opacity: 0.95;
+    transform: translate(0px, 0px) rotate(0deg) scale(0.92);
+  }
+  30% {
+    opacity: 0.9;
+    transform: translate(8px, -8px) rotate(42deg) scale(0.9);
+  }
+  65% {
+    opacity: 0.72;
+    transform: translate(18px, 6px) rotate(95deg) scale(0.84);
+  }
+  100% {
+    opacity: 0;
+    transform: translate(26px, 16px) rotate(125deg) scale(0.72);
+  }
+}
+
+@keyframes heroicMoveBanner {
+  0% {
+    opacity: 0;
+    transform: translate(-50%, -42%) scale(0.5);
+  }
+  14% {
+    opacity: 1;
+    transform: translate(-50%, -52%) scale(1.16) rotate(-2deg);
+  }
+  24% {
+    opacity: 1;
+    transform: translate(-50%, -50%) scale(1) rotate(1deg);
+  }
+  78% {
+    opacity: 1;
+    transform: translate(-50%, -50%) scale(1.03) rotate(0deg);
+  }
+  100% {
+    opacity: 0;
+    transform: translate(-50%, -62%) scale(0.94);
+  }
+}
+
+.animate-sword-slash {
+  animation: swordSlashArc 0.44s steps(5) forwards;
+}
+
+.animate-sword-topple {
+  animation: swordPieceTopple 0.62s steps(6) forwards;
+}
+
+.animate-heroic-banner {
+  animation: heroicMoveBanner 1.65s steps(8) forwards;
+}
+
 /* Retro square scrollbar (vintage warm charcoal) */
 ::-webkit-scrollbar {
   width: 8px;

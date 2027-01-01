@@ -175,22 +175,119 @@ describe('Tactical Upgrade Chess Engine', () => {
       expect(state.turn).toBe('b');
     });
 
-    it('handles Shield intercept safely when attacker is already in check (no invalid FEN)', () => {
-      // White King on e1 is in check from shielded Black Rook on e4; White Rook on a4 attacks e4
+    it('immediately triggers CHECKMATE when in check, bouncing off a Shield without enough Coin for Armor Piercing (no 2nd move)', () => {
+      // White King on e1 is in check from shielded Black Rook on e4; White has 0 Coin (< 5)
       const fen = '4k3/8/8/8/R3r3/8/8/4K3 w - - 0 1';
       let state = createInitialGameState({
         fen,
+        startingScores: { w: 0, b: 0 },
         initialModifiers: {
           e4: [{ id: 's1', type: 'shield', charges: 1, purchasedOnTurn: 1 }],
         },
       });
 
       state = applyMove(state, 'a4', 'e4');
-      // Shield shattered, valid FEN preserved, still White's turn to answer check
-      expect(hasModifier(state.pieceModifiers, 'e4', 'shield')).toBe(false);
-      expect(state.inCheck).toBe(true);
-      expect(state.turn).toBe('w');
+      expect(state.gameOver).not.toBeNull();
+      expect(state.gameOver?.reason).toBe('checkmate');
+      expect(state.gameOver?.winner).toBe('b');
+      expect(state.gameOver?.checkmatedKingSquare).toBe('e1');
       expect(() => new Chess(state.fen)).not.toThrow();
+
+      // Further moves are completely blocked after checkmate (no free 2nd move!)
+      const afterRetry = applyMove(state, 'a4', 'e4');
+      expect(afterRetry).toBe(state);
+    });
+
+    it('immediately triggers CHECKMATE even with >= 5 Coin if no Armor-Piercing-eligible piece (N/B/Q) can capture the checking shielded piece', () => {
+      // White has 10 Coin, but only Rook (a4) can capture shielded Black Rook (e4) — Rooks cannot equip Armor Piercing
+      const fen = '4k3/8/8/8/R3r3/8/8/4K3 w - - 0 1';
+      let state = createInitialGameState({
+        fen,
+        startingScores: { w: 10, b: 0 },
+        initialModifiers: {
+          e4: [{ id: 's1', type: 'shield', charges: 1, purchasedOnTurn: 1 }],
+        },
+      });
+
+      state = applyMove(state, 'a4', 'e4');
+      expect(state.gameOver?.reason).toBe('checkmate');
+      expect(state.gameOver?.winner).toBe('b');
+      expect(state.gameOver?.checkmatedKingSquare).toBe('e1');
+    });
+
+    it('grants a last-chance Armor Piercing (Sword) rescue when in check with >= 5 Coin and an eligible N/B/Q, triggering HEROIC MOVE! on capture', () => {
+      // White King on e1 is in check from shielded Black Queen on e4; White has 5 Coin and a Queen on a4
+      const fen = '4k3/8/8/8/Q3q3/8/8/4K3 w - - 0 1';
+      let state = createInitialGameState({
+        fen,
+        startingScores: { w: 5, b: 0 },
+        initialModifiers: {
+          e4: [{ id: 's1', type: 'shield', charges: 1, purchasedOnTurn: 1 }],
+        },
+      });
+
+      // Attempting capture without Armor Piercing bounces, sets checkmateDanger (NO premature checkmate!), keeps Shield intact
+      state = applyMove(state, 'a4', 'e4');
+      expect(state.gameOver).toBeNull();
+      expect(state.turn).toBe('w');
+      expect(state.inCheck).toBe(true);
+      expect(state.checkmateDanger).toEqual({ defenderColor: 'w', targetSquare: 'e4' });
+      expect(hasModifier(state.pieceModifiers, 'e4', 'shield')).toBe(true);
+
+      // Now White buys Armor Piercing (5 Coin) on Queen (a4) — checkmateDanger stays active until capture
+      state = purchaseUpgrade(state, 'a4', 'armor_piercing');
+      expect(state.scores.w).toBe(0);
+      expect(state.checkmateDanger).toEqual({ defenderColor: 'w', targetSquare: 'e4' });
+
+      // White pierces Black Queen on e4 -> HEROIC MOVE! triggers and checkmateDanger clears!
+      state = applyMove(state, 'a4', 'e4');
+      expect(state.gameOver).toBeNull();
+      expect(state.checkmateDanger).toBeNull();
+      expect(state.heroicMoveAlert).not.toBeNull();
+      expect(state.heroicMoveAlert?.color).toBe('w');
+      expect(state.heroicMoveAlert?.square).toBe('e4');
+      expect(state.effects.some((e) => e.kind === 'armor_pierce' && e.capturedPiece === 'q')).toBe(true);
+      expect(state.logs[0].message).toContain('HEROIC MOVE!');
+      expect(state.turn).toBe('b');
+      expect(state.scores.w).toBe(9);
+      expect(state.stats.armorPierces).toBe(1);
+      expect(new Chess(state.fen).get('e4')).toEqual({ color: 'w', type: 'q' });
+    });
+
+    it('does NOT trigger HEROIC MOVE! when Armor Piercing captures a shielded piece outside checkmate danger', () => {
+      // Normal non-check position: White Queen (d1) with Armor Piercing captures shielded Black Rook (d5)
+      const fen = '4k3/8/8/3r4/8/8/8/3QK3 w - - 0 1';
+      let state = createInitialGameState({
+        fen,
+        startingScores: { w: 5, b: 0 },
+        initialModifiers: {
+          d5: [{ id: 's1', type: 'shield', charges: 1, purchasedOnTurn: 1 }],
+        },
+      });
+
+      state = purchaseUpgrade(state, 'd1', 'armor_piercing');
+      state = applyMove(state, 'd1', 'd5');
+      expect(state.effects.some((e) => e.kind === 'armor_pierce' && e.capturedPiece === 'r')).toBe(true);
+      expect(state.heroicMoveAlert).toBeNull();
+      expect(state.logs[0].message).not.toContain('HEROIC MOVE!');
+    });
+
+    it('awards CHECKMATE to opponent if player concedes/passes during checkmateDanger', () => {
+      const fen = '4k3/8/8/8/Q3q3/8/8/4K3 w - - 0 1';
+      let state = createInitialGameState({
+        fen,
+        startingScores: { w: 5, b: 0 },
+        initialModifiers: {
+          e4: [{ id: 's1', type: 'shield', charges: 1, purchasedOnTurn: 1 }],
+        },
+      });
+
+      state = applyMove(state, 'a4', 'e4');
+      expect(state.checkmateDanger).not.toBeNull();
+      state = gameReducer(state, { type: 'CONCEDE_CHECKMATE_DANGER' });
+      expect(state.gameOver?.reason).toBe('checkmate');
+      expect(state.gameOver?.winner).toBe('b');
+      expect(state.gameOver?.checkmatedKingSquare).toBe('e1');
     });
   });
 

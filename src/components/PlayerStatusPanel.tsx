@@ -31,6 +31,7 @@ interface PlayerStatusPanelProps {
   coinSlotErrorSeq: number;
   onInsertCoin: () => void;
   onSkipDoubleStep: () => void;
+  onConcedeCheckmateDanger: () => void;
 }
 
 const ALERT_STYLES: Record<ToastVariant, { box: string; icon: React.ReactNode }> = {
@@ -84,6 +85,7 @@ export const PlayerStatusPanel: React.FC<PlayerStatusPanelProps> = ({
   coinSlotErrorSeq,
   onInsertCoin,
   onSkipDoubleStep,
+  onConcedeCheckmateDanger,
 }) => {
   const whiteMines = countGoldMines(state, 'w');
   const blackMines = countGoldMines(state, 'b');
@@ -200,6 +202,36 @@ export const PlayerStatusPanel: React.FC<PlayerStatusPanelProps> = ({
           )}
         </div>
       </div>
+
+      {/* Checkmate Danger Last-Chance Sword Rescue Callout */}
+      {state.checkmateDanger && !state.gameOver && (
+        <div
+          data-testid="checkmate-danger-callout"
+          className="p-2 bg-[#450a0a] border-[3px] border-[#facc15] flex flex-wrap items-center justify-between gap-2 animate-pixel-toast"
+        >
+          <div className="flex items-center gap-1.5 text-xs text-[#fef9c3]">
+            <PixelSwordIcon className="w-4 h-4 shrink-0 animate-pixel-bounce" />
+            <span>
+              <strong className="font-pixel-title text-[8px] text-[#facc15]">
+                MAT TEHLİKESİ!
+              </strong>{' '}
+              Zırh Delici alıp{' '}
+              <span className="uppercase font-bold text-[#fde047]">
+                {state.checkmateDanger.targetSquare}
+              </span>{' '}
+              taşını kır!
+            </span>
+          </div>
+          <button
+            type="button"
+            data-testid="concede-danger-btn"
+            onClick={onConcedeCheckmateDanger}
+            className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-[#dc2626] hover:bg-[#ef4444] border-2 border-[#1c1917] text-[#fef9c3] font-pixel-title text-[7px] arcade-btn cursor-pointer"
+          >
+            PAS GEÇ
+          </button>
+        </div>
+      )}
 
       {/* Double Step Active Callout */}
       {state.doubleStep && (

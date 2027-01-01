@@ -195,7 +195,23 @@ export interface BoardEffect {
   /** When set, floating FX displays the pixel coin icon alongside the value */
   coinsAmount?: number;
   upgradeType?: UpgradeType;
+  /** Captured piece info used for Armor-Piercing sword-slash topple visual */
+  capturedPiece?: PieceSymbol;
+  capturedColor?: Color;
   createdAt: number;
+}
+
+export interface CheckmateDangerState {
+  /** Player currently facing checkmate from a shielded checking piece who can save themselves with Armor Piercing */
+  defenderColor: Color;
+  /** Square of the shielded checking piece that must be pierced (or escaped) */
+  targetSquare: Square;
+}
+
+export interface HeroicMoveAlert {
+  id: string;
+  color: Color;
+  square: Square;
 }
 
 export interface DoubleStepState {
@@ -284,8 +300,10 @@ export interface GameState {
   capturedBy: Record<Color, PieceSymbol[]>;
   lastMove: { from: Square; to: Square; intercepted?: boolean } | null;
   doubleStep: DoubleStepState | null;
+  checkmateDanger: CheckmateDangerState | null;
   forkAlert: ForkAlert | null;
   checkAlert: CheckAlert | null;
+  heroicMoveAlert: HeroicMoveAlert | null;
   logs: GameEventLog[];
   toasts: ToastNotification[];
   effects: BoardEffect[];
@@ -299,6 +317,7 @@ export type GameAction =
   | { type: 'MAKE_MOVE'; from: Square; to: Square; promotion?: PieceSymbol }
   | { type: 'BUY_UPGRADE'; square: Square; upgradeType: UpgradeType }
   | { type: 'SKIP_DOUBLE_STEP' }
+  | { type: 'CONCEDE_CHECKMATE_DANGER' }
   | { type: 'RESET_GAME'; options?: CreateGameOptions };
 
 export interface CreateGameOptions {
