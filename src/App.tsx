@@ -3,6 +3,7 @@ import { Chess, type Square } from 'chess.js';
 import { ArrowUpDown, BookOpen, Palette, RotateCcw } from 'lucide-react';
 import { ChessBoard, type FrozenSquareEntry } from './components/ChessBoard';
 import { MarketPanel } from './components/MarketPanel';
+import { QuickMarketBar } from './components/QuickMarketBar';
 import { PlayerStatusPanel, type CoinGainBadge } from './components/PlayerStatusPanel';
 import { EventLogPanel } from './components/EventLogPanel';
 import { GameOverModal, PromotionModal, RulesModal } from './components/GameModals';
@@ -28,6 +29,7 @@ import {
 import { soundEngine } from './utils/soundEngine';
 import {
   COLOR_NAMES_TR,
+  UPGRADE_LIST,
   type BoardEffect,
   type BoardTheme,
   type CheckAlert,
@@ -65,6 +67,7 @@ export function App() {
   const [gameOverModalReady, setGameOverModalReady] = useState(false);
   const [showCheckmateSequence, setShowCheckmateSequence] = useState(false);
   const [shakeKey, setShakeKey] = useState(0);
+  const [quickBarDismissedKey, setQuickBarDismissedKey] = useState<string | null>(null);
   const [activeForkTaunt, setActiveForkTaunt] = useState<ForkAlert | null>(null);
   const [usedForkAlertId, setUsedForkAlertId] = useState<string | null>(null);
   const [activeCheckFx, setActiveCheckFx] = useState<CheckAlert | null>(null);
@@ -432,6 +435,28 @@ export function App() {
     return getEligibleSquaresForUpgrade(state, targetingUpgrade);
   }, [state, targetingUpgrade, isAnimating]);
 
+  const activeCoins = state.scores[state.turn];
+  const quickBarTurnKey = `${state.turn}-${state.turnNumber}-${activeCoins}`;
+  const affordableUpgrades = useMemo(() => {
+    if (state.gameOver || state.doubleStep || isAnimating) {
+      return [];
+    }
+    return UPGRADE_LIST.filter(
+      (def) =>
+        activeCoins >= def.cost && getEligibleSquaresForUpgrade(state, def.type).length > 0,
+    );
+  }, [state, activeCoins, isAnimating]);
+
+  const handlePickFromQuickBar = useCallback(
+    (upgradeType: UpgradeType) => {
+      soundEngine.unlock();
+      if (isAnimating) return;
+      setSelectedSquare(null);
+      setTargetingUpgrade(upgradeType);
+    },
+    [isAnimating],
+  );
+
   const showForkTauntButton = Boolean(
     state.forkAlert &&
       state.forkAlert.id !== usedForkAlertId &&
@@ -495,6 +520,7 @@ export function App() {
     setGameOverDismissed(false);
     setGameOverModalReady(false);
     setShowCheckmateSequence(false);
+    setQuickBarDismissedKey(null);
     setActiveForkTaunt(null);
     setUsedForkAlertId(null);
     setActiveCheckFx(null);
@@ -875,6 +901,21 @@ export function App() {
               flipped={flipped}
               theme={theme}
               onSquareClick={handleSquareClick}
+            />
+
+            {/* In-flow Fixed-Height Quick Market Bar (directly below board, zero overlap & zero jump) */}
+            <QuickMarketBar
+              turn={state.turn}
+              coins={activeCoins}
+              affordableUpgrades={affordableUpgrades}
+              targetingUpgrade={targetingUpgrade}
+              doubleStepActive={Boolean(state.doubleStep)}
+              gameOver={Boolean(state.gameOver)}
+              dismissedForTurn={quickBarDismissedKey === quickBarTurnKey}
+              onPickUpgrade={handlePickFromQuickBar}
+              onCancelTargeting={() => setTargetingUpgrade(null)}
+              onDismiss={() => setQuickBarDismissedKey(quickBarTurnKey)}
+              onReopen={() => setQuickBarDismissedKey(null)}
             />
 
             {/* Retro Pixel Buff Legend */}
