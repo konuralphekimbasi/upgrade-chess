@@ -268,11 +268,13 @@ export interface CastlingAnimationState {
 export type PieceMoveAnimKind =
   | 'pawn_ninja_dash'
   | 'pawn_katana'
+  | 'bishop_sneak'
   | 'knight_jump'
   | 'knight_l_walk'
   | 'rook_slide'
   | 'rook_crush'
-  | 'queen_medusa';
+  | 'queen_medusa'
+  | 'queen_glide';
 
 export interface PieceMoveAnimationState {
   id: string;
@@ -281,7 +283,7 @@ export interface PieceMoveAnimationState {
   color: Color;
   from: Square;
   to: Square;
-  phase: 'act' | 'shatter' | 'finish';
+  phase: 'stare' | 'act' | 'eat_1' | 'eat_2' | 'eat_3' | 'shatter' | 'finish' | 'retract';
   capturedPiece?: PieceSymbol;
   capturedColor?: Color;
   /** En passant captured pawn square (may differ from `to`) */

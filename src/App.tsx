@@ -972,8 +972,8 @@ export function App() {
           : to
         : undefined;
 
-      // Never intercept Bishop or Shield collisions (Shield Break / HEROIC MOVE! stay 100% intact)
-      if (move.piece === 'b') return false;
+      // Never intercept Bishop captures (Sniper) or Shield collisions (Shield Break / HEROIC MOVE! stay 100% intact)
+      if (move.piece === 'b' && isCapture) return false;
       if (capturedSq && hasModifier(state.pieceModifiers, capturedSq, 'shield')) {
         return false;
       }
@@ -1041,41 +1041,85 @@ export function App() {
         return true;
       }
 
-      // 3) KNIGHT: Blocked path -> Parabolic Jump Arc + Thump; Clear path -> Smooth L-Walk (~700ms)
+      // 2) BISHOP NORMAL MOVE (Non-Capture): Sneaky bush rustle + tiptoe footsteps (~560ms)
+      // Bishop Sniper captures & Bishop Check neon lasers stay 100% untouched!
+      if (move.piece === 'b' && !isCapture) {
+        clearPieceMoveTimers();
+        setSelectedSquare(null);
+        setTargetingUpgrade(null);
+        setPieceMoveSequence({
+          id: seqId,
+          kind: 'bishop_sneak',
+          piece: 'b',
+          color,
+          from,
+          to,
+          phase: 'act',
+        });
+        soundEngine.playBishopSneak();
+
+        const tCommit = window.setTimeout(commitMove, 560);
+        pieceMoveTimersRef.current = [tCommit];
+        return true;
+      }
+
+      // 3) KNIGHT: Blocked path -> Jump Arc; Clear path -> L-Walk; Capture -> Silver Fork-Eat ("ham-ham / nom!")
       if (move.piece === 'n') {
         clearPieceMoveTimers();
         setSelectedSquare(null);
         setTargetingUpgrade(null);
         const pathInfo = analyzeKnightPath(chess, from, to);
+        const knightKind = pathInfo.blocked ? 'knight_jump' : 'knight_l_walk';
+
+        setPieceMoveSequence({
+          id: seqId,
+          kind: knightKind,
+          piece: 'n',
+          color,
+          from,
+          to,
+          phase: 'act',
+          ...(isCapture && move.captured
+            ? {
+                capturedPiece: move.captured,
+                capturedColor: opponentColor,
+                capturedSquare: to,
+              }
+            : {}),
+          ...(!pathInfo.blocked ? { knightCorner: pathInfo.corner } : {}),
+        });
 
         if (pathInfo.blocked) {
-          setPieceMoveSequence({
-            id: seqId,
-            kind: 'knight_jump',
-            piece: 'n',
-            color,
-            from,
-            to,
-            phase: 'act',
-          });
           soundEngine.playKnightJump();
+        } else {
+          soundEngine.playKnightWalk();
+        }
 
+        if (isCapture && move.captured) {
+          // 0–560ms: Jump or L-walk -> 560ms eat_1 (top 1/3) -> 840ms eat_2 (middle 1/3) -> 1120ms eat_3 (bottom 1/3 + joy hop) -> 1440ms commit
+          const tEat1 = window.setTimeout(() => {
+            setPieceMoveSequence((prev) =>
+              prev?.id === seqId ? { ...prev, phase: 'eat_1' } : prev,
+            );
+            soundEngine.playKnightEat();
+          }, 560);
+          const tEat2 = window.setTimeout(() => {
+            setPieceMoveSequence((prev) =>
+              prev?.id === seqId ? { ...prev, phase: 'eat_2' } : prev,
+            );
+          }, 840);
+          const tEat3 = window.setTimeout(() => {
+            setPieceMoveSequence((prev) =>
+              prev?.id === seqId ? { ...prev, phase: 'eat_3' } : prev,
+            );
+          }, 1120);
+          const tCommit = window.setTimeout(commitMove, 1440);
+          pieceMoveTimersRef.current = [tEat1, tEat2, tEat3, tCommit];
+        } else if (pathInfo.blocked) {
           const tThump = window.setTimeout(() => setShakeKey((k) => k + 1), 560);
           const tCommit = window.setTimeout(commitMove, 700);
           pieceMoveTimersRef.current = [tThump, tCommit];
         } else {
-          setPieceMoveSequence({
-            id: seqId,
-            kind: 'knight_l_walk',
-            piece: 'n',
-            color,
-            from,
-            to,
-            phase: 'act',
-            knightCorner: pathInfo.corner,
-          });
-          soundEngine.playKnightWalk();
-
           const tCommit = window.setTimeout(commitMove, 700);
           pieceMoveTimersRef.current = [tCommit];
         }
@@ -1130,7 +1174,7 @@ export function App() {
         return true;
       }
 
-      // 5) QUEEN: Medusa Capture -> Crown Snakes & Petrify -> Fall/Shatter -> Serpent-Tail Glide (~1160ms)
+      // 5A) QUEEN CAPTURE: 1s Stare & Fear Tremble -> 0.7s Bottom-to-Top Petrify -> 0.4s Heavy Fall & Shatter -> Thick-Tail Glide & Retract (~2660ms)
       if (move.piece === 'q' && isCapture && move.captured) {
         clearPieceMoveTimers();
         setSelectedSquare(null);
@@ -1142,26 +1186,80 @@ export function App() {
           color,
           from,
           to,
-          phase: 'act',
+          phase: 'stare',
           capturedPiece: move.captured,
           capturedColor: opponentColor,
           capturedSquare: to,
         });
-        soundEngine.playQueenMedusa();
+        soundEngine.playQueenHiss();
 
+        // 0–1000ms: 1s Medusa stare + crown snake tongues & hiss while target trembles in fear
+        const tHiss2 = window.setTimeout(() => {
+          soundEngine.playQueenHiss();
+        }, 480);
+        // 1000–1700ms: Target stops shaking and smoothly petrifies bottom-to-top
+        const tPetrify = window.setTimeout(() => {
+          setPieceMoveSequence((prev) =>
+            prev?.id === seqId ? { ...prev, phase: 'act' } : prev,
+          );
+          soundEngine.playQueenMedusa();
+        }, 1000);
+        // 1700–2100ms: Brief stone freeze, then heavy fall & stone shatter
         const tShatter = window.setTimeout(() => {
-          setShakeKey((k) => k + 1);
           setPieceMoveSequence((prev) =>
             prev?.id === seqId ? { ...prev, phase: 'shatter' } : prev,
           );
-        }, 360);
+        }, 1700);
+        const tFallShake = window.setTimeout(() => {
+          setShakeKey((k) => k + 1);
+        }, 1820);
+        // 2100–2500ms: Thick serpent-tail glide -> 2500–2660ms: tail retract -> commit
         const tGlide = window.setTimeout(() => {
           setPieceMoveSequence((prev) =>
             prev?.id === seqId ? { ...prev, phase: 'finish' } : prev,
           );
-        }, 740);
-        const tCommit = window.setTimeout(commitMove, 1160);
-        pieceMoveTimersRef.current = [tShatter, tGlide, tCommit];
+        }, 2100);
+        const tRetract = window.setTimeout(() => {
+          setPieceMoveSequence((prev) =>
+            prev?.id === seqId ? { ...prev, phase: 'retract' } : prev,
+          );
+        }, 2500);
+        const tCommit = window.setTimeout(commitMove, 2660);
+        pieceMoveTimersRef.current = [
+          tHiss2,
+          tPetrify,
+          tShatter,
+          tFallShake,
+          tGlide,
+          tRetract,
+          tCommit,
+        ];
+        return true;
+      }
+
+      // 5B) QUEEN NORMAL MOVE: Prominent Piece-Colored Serpent Tail Glide -> Smooth Retract (~630ms)
+      if (move.piece === 'q' && !isCapture) {
+        clearPieceMoveTimers();
+        setSelectedSquare(null);
+        setTargetingUpgrade(null);
+        setPieceMoveSequence({
+          id: seqId,
+          kind: 'queen_glide',
+          piece: 'q',
+          color,
+          from,
+          to,
+          phase: 'act',
+        });
+        soundEngine.playMove();
+
+        const tRetract = window.setTimeout(() => {
+          setPieceMoveSequence((prev) =>
+            prev?.id === seqId ? { ...prev, phase: 'retract' } : prev,
+          );
+        }, 460);
+        const tCommit = window.setTimeout(commitMove, 630);
+        pieceMoveTimersRef.current = [tRetract, tCommit];
         return true;
       }
 

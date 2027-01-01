@@ -312,6 +312,9 @@ export const ChessBoard: React.FC<ChessBoardProps> = ({
 
     const fromCenter = getSquareCenter(pieceMoveSequence.from, flipped);
     const toCenter = getSquareCenter(pieceMoveSequence.to, flipped);
+    // Angle pointing directly BEHIND the piece's travel direction (for Queen's trailing serpent tail)
+    const tailAngleDeg =
+      Math.atan2(fromPos.row - toPos.row, fromPos.col - toPos.col) * (180 / Math.PI);
 
     return {
       fromPos,
@@ -327,6 +330,7 @@ export const ChessBoard: React.FC<ChessBoardProps> = ({
       flingY,
       fromCenter,
       toCenter,
+      tailAngleDeg,
     };
   }, [pieceMoveSequence, flipped]);
 
@@ -483,12 +487,20 @@ export const ChessBoard: React.FC<ChessBoardProps> = ({
                   promotionSequence !== null && promotionSequence.square === sq;
                 const moveCapturedSq =
                   pieceMoveSequence?.capturedSquare ?? pieceMoveSequence?.to;
+                const isKnightEatPhase =
+                  pieceMoveSequence !== null &&
+                  (pieceMoveSequence.phase === 'eat_1' ||
+                    pieceMoveSequence.phase === 'eat_2' ||
+                    pieceMoveSequence.phase === 'eat_3');
                 const isHiddenForMoveAnim =
                   pieceMoveSequence !== null &&
                   (pieceMoveSequence.from === sq ||
                     (moveCapturedSq === sq &&
                       (pieceMoveSequence.kind === 'pawn_katana' ||
                         pieceMoveSequence.kind === 'queen_medusa' ||
+                        ((pieceMoveSequence.kind === 'knight_jump' ||
+                          pieceMoveSequence.kind === 'knight_l_walk') &&
+                          isKnightEatPhase) ||
                         (pieceMoveSequence.kind === 'rook_crush' &&
                           pieceMoveSequence.phase === 'finish'))));
                 const frozenEntry = piece ? frozenSquares[sq] : undefined;
@@ -1066,6 +1078,7 @@ export const ChessBoard: React.FC<ChessBoardProps> = ({
             <div
               data-testid="piece-move-overlay"
               data-move-kind={pieceMoveSequence.kind}
+              data-move-phase={pieceMoveSequence.phase}
               aria-hidden="true"
               className="absolute inset-0 z-35 pointer-events-none overflow-hidden"
             >
@@ -1205,8 +1218,167 @@ export const ChessBoard: React.FC<ChessBoardProps> = ({
                 </>
               )}
 
-              {/* 3A) KNIGHT JUMP ARC (Blocked Path): Scales up in parabolic leap + shrinking ground shadow */}
-              {pieceMoveSequence.kind === 'knight_jump' && (
+              {/* 2) BISHOP SNEAK (Non-Capture): Subtle Rustling Pixel Bush/Leaves + Quiet Glide */}
+              {pieceMoveSequence.kind === 'bishop_sneak' && (
+                <>
+                  {/* Subtle rustling leaf tufts on origin & destination */}
+                  {[pieceMoveOverlay.fromPos, pieceMoveOverlay.toPos].map((bPos, idx) => (
+                    <div
+                      key={idx}
+                      data-testid={idx === 0 ? 'bishop-sneak-bush' : undefined}
+                      style={{
+                        left: `${bPos.col * 12.5}%`,
+                        top: `${bPos.row * 12.5}%`,
+                        width: '12.5%',
+                        height: '12.5%',
+                      }}
+                      className="absolute flex items-end justify-center pb-1 z-10"
+                    >
+                      <svg
+                        viewBox="0 0 18 10"
+                        shapeRendering="crispEdges"
+                        style={{ animationDelay: `${idx * 170}ms` }}
+                        className="w-[74%] h-[42%] animate-bush-rustle"
+                      >
+                        <rect x="2" y="5" width="4" height="4" fill="#15803d" stroke="#1c1917" strokeWidth="0.6" />
+                        <rect x="3" y="4" width="3" height="2" fill="#22c55e" />
+                        <rect x="7" y="3" width="5" height="6" fill="#166534" stroke="#1c1917" strokeWidth="0.6" />
+                        <rect x="8" y="2" width="3" height="3" fill="#4ade80" />
+                        <rect x="12" y="5" width="4" height="4" fill="#15803d" stroke="#1c1917" strokeWidth="0.6" />
+                        <rect x="13" y="4" width="2" height="2" fill="#22c55e" />
+                      </svg>
+                    </div>
+                  ))}
+
+                  {/* Smooth sneaky diagonal Bishop glide */}
+                  <div
+                    data-testid="bishop-sneak-piece"
+                    style={
+                      {
+                        left: `${pieceMoveOverlay.fromPos.col * 12.5}%`,
+                        top: `${pieceMoveOverlay.fromPos.row * 12.5}%`,
+                        width: '12.5%',
+                        height: '12.5%',
+                        '--mx': pieceMoveOverlay.dxPct,
+                        '--my': pieceMoveOverlay.dyPct,
+                      } as React.CSSProperties
+                    }
+                    className="absolute flex items-center justify-center z-20 animate-bishop-sneak-glide"
+                  >
+                    <div className="w-[82%] h-[82%]">
+                      <PixelPieceSvg type="b" color={pieceMoveSequence.color} />
+                    </div>
+                  </div>
+                </>
+              )}
+
+              {/* 3A/3B) KNIGHT 3-BITE EATING OVERLAY (Small Silver Fork taking 1/3 -> 1/3 -> 1/3) */}
+              {(pieceMoveSequence.kind === 'knight_jump' ||
+                pieceMoveSequence.kind === 'knight_l_walk') &&
+                (pieceMoveSequence.phase === 'eat_1' ||
+                  pieceMoveSequence.phase === 'eat_2' ||
+                  pieceMoveSequence.phase === 'eat_3') &&
+                (() => {
+                  const bitePhase = pieceMoveSequence.phase;
+                  const remainClip =
+                    bitePhase === 'eat_1'
+                      ? 'inset(33% 0 0 0)'
+                      : bitePhase === 'eat_2'
+                        ? 'inset(67% 0 0 0)'
+                        : null;
+                  const morselClip =
+                    bitePhase === 'eat_1'
+                      ? 'inset(0 0 67% 0)'
+                      : bitePhase === 'eat_2'
+                        ? 'inset(33% 0 33% 0)'
+                        : 'inset(67% 0 0 0)';
+                  const forkTopPct =
+                    bitePhase === 'eat_1' ? '6%' : bitePhase === 'eat_2' ? '26%' : '46%';
+
+                  return (
+                    <div
+                      data-testid="knight-eat-stage"
+                      data-bite-phase={bitePhase}
+                      style={{
+                        left: `${pieceMoveOverlay.toPos.col * 12.5}%`,
+                        top: `${pieceMoveOverlay.toPos.row * 12.5}%`,
+                        width: '12.5%',
+                        height: '12.5%',
+                      }}
+                      className="absolute flex items-center justify-center z-20"
+                    >
+                      {/* Knight sits slightly left during bites 1-2, then joyfully hops onto center on bite 3 */}
+                      <div
+                        className={`relative z-10 w-[82%] h-[82%] transition-transform duration-150 ${
+                          bitePhase === 'eat_3'
+                            ? 'animate-knight-joy-hop'
+                            : '-translate-x-[12%]'
+                        }`}
+                      >
+                        <PixelPieceSvg type="n" color={pieceMoveSequence.color} />
+                      </div>
+
+                      {/* Victim: remaining uneaten thirds stay put while active 1/3 morsel pulls into Knight */}
+                      {pieceMoveSequence.capturedPiece && pieceMoveSequence.capturedColor && (
+                        <>
+                          {remainClip && (
+                            <div
+                              data-testid="knight-eat-remaining"
+                              style={{ clipPath: remainClip }}
+                              className="absolute z-20 w-[72%] h-[72%] translate-x-[14%]"
+                            >
+                              <PixelPieceSvg
+                                type={pieceMoveSequence.capturedPiece}
+                                color={pieceMoveSequence.capturedColor}
+                              />
+                            </div>
+                          )}
+
+                          <div
+                            key={`morsel-${bitePhase}`}
+                            data-testid="knight-eat-morsel"
+                            className="absolute z-25 w-[72%] h-[72%] translate-x-[14%] animate-knight-bite-morsel"
+                          >
+                            <div style={{ clipPath: morselClip }} className="w-full h-full">
+                              <PixelPieceSvg
+                                type={pieceMoveSequence.capturedPiece}
+                                color={pieceMoveSequence.capturedColor}
+                              />
+                            </div>
+                          </div>
+                        </>
+                      )}
+
+                      {/* Small Proportional Silver Pixel Dinner Fork (~half piece size) */}
+                      <svg
+                        key={`fork-${bitePhase}`}
+                        data-testid="knight-eat-fork"
+                        viewBox="0 0 12 16"
+                        shapeRendering="crispEdges"
+                        style={{ top: forkTopPct }}
+                        className="absolute right-[6%] w-5 h-6 z-30 animate-knight-fork-bite"
+                      >
+                        {/* 3 crisp silver prongs */}
+                        <rect x="1" y="0" width="2" height="6" fill="#1c1917" />
+                        <rect x="5" y="0" width="2" height="6" fill="#1c1917" />
+                        <rect x="9" y="0" width="2" height="6" fill="#1c1917" />
+                        <rect x="1.5" y="0.5" width="1" height="5" fill="#ffffff" />
+                        <rect x="5.5" y="0.5" width="1" height="5" fill="#f8fafc" />
+                        <rect x="9.5" y="0.5" width="1" height="5" fill="#e2e8f0" />
+                        {/* Fork neck & slim handle */}
+                        <rect x="1" y="5" width="10" height="3" fill="#1c1917" />
+                        <rect x="2" y="6" width="8" height="1.5" fill="#e2e8f0" />
+                        <rect x="2" y="6" width="4" height="0.8" fill="#ffffff" />
+                        <rect x="4.5" y="8" width="3" height="8" fill="#1c1917" />
+                        <rect x="5.2" y="8" width="1.6" height="7.2" fill="#cbd5e1" />
+                        <rect x="5.2" y="8" width="0.8" height="6.8" fill="#ffffff" />
+                      </svg>
+                    </div>
+                  );
+                })()}
+
+              {/* 3A) KNIGHT JUMP ARC (Blocked Path) */}
+              {pieceMoveSequence.kind === 'knight_jump' && pieceMoveSequence.phase === 'act' && (
                 <div
                   data-testid="knight-jump-arc"
                   style={
@@ -1231,8 +1403,8 @@ export const ChessBoard: React.FC<ChessBoardProps> = ({
                 </div>
               )}
 
-              {/* 3B) KNIGHT SMOOTH L-WALK (Clear Path): Glides cleanly around the 90deg L corner */}
-              {pieceMoveSequence.kind === 'knight_l_walk' && (
+              {/* 3B) KNIGHT SMOOTH L-WALK (Clear Path) */}
+              {pieceMoveSequence.kind === 'knight_l_walk' && pieceMoveSequence.phase === 'act' && (
                 <div
                   data-testid="knight-l-walk"
                   style={
@@ -1342,108 +1514,24 @@ export const ChessBoard: React.FC<ChessBoardProps> = ({
                 </>
               )}
 
-              {/* 5) QUEEN MEDUSA CAPTURE: Crown Snakes -> Petrify & Shatter -> Serpent-Tail Glide */}
-              {pieceMoveSequence.kind === 'queen_medusa' && (
-                <>
-                  {pieceMoveSequence.phase === 'act' && (
-                    <svg
-                      viewBox="0 0 800 800"
-                      shapeRendering="crispEdges"
-                      className="absolute inset-0 w-full h-full opacity-75"
-                    >
-                      <line
-                        x1={pieceMoveOverlay.fromCenter.x}
-                        y1={pieceMoveOverlay.fromCenter.y}
-                        x2={pieceMoveOverlay.toCenter.x}
-                        y2={pieceMoveOverlay.toCenter.y}
-                        stroke="#22c55e"
-                        strokeWidth="8"
-                        strokeDasharray="14 10"
-                      />
-                      <line
-                        x1={pieceMoveOverlay.fromCenter.x}
-                        y1={pieceMoveOverlay.fromCenter.y}
-                        x2={pieceMoveOverlay.toCenter.x}
-                        y2={pieceMoveOverlay.toCenter.y}
-                        stroke="#fef08a"
-                        strokeWidth="3"
-                        strokeDasharray="14 10"
-                      />
-                    </svg>
-                  )}
+              {/* 5A) QUEEN NORMAL MOVE: Prominent Piece-Colored Slithering Serpent Tail -> Smooth Retract */}
+              {pieceMoveSequence.kind === 'queen_glide' && (() => {
+                const qPal =
+                  pieceMoveSequence.color === 'w'
+                    ? { O: '#120b1e', H: '#ffffff', M: '#f7f0dc', S: '#cbb88e' }
+                    : { O: '#05030a', H: '#c4b5fd', M: '#221e3f', S: '#100d22' };
+                const isRetracting = pieceMoveSequence.phase === 'retract';
+                const anchorPos = isRetracting
+                  ? pieceMoveOverlay.toPos
+                  : pieceMoveOverlay.fromPos;
 
-                  {(pieceMoveSequence.phase === 'act' || pieceMoveSequence.phase === 'shatter') &&
-                    pieceMoveSequence.capturedPiece &&
-                    pieceMoveSequence.capturedColor && (
-                      <div
-                        style={{
-                          left: `${pieceMoveOverlay.toPos.col * 12.5}%`,
-                          top: `${pieceMoveOverlay.toPos.row * 12.5}%`,
-                          width: '12.5%',
-                          height: '12.5%',
-                        }}
-                        className="absolute flex items-center justify-center"
-                      >
-                        <div
-                          data-testid="medusa-petrified-target"
-                          className={`relative w-[82%] h-[82%] ${
-                            pieceMoveSequence.phase === 'act'
-                              ? 'animate-medusa-petrify'
-                              : 'animate-medusa-shatter'
-                          }`}
-                        >
-                          <PixelPieceSvg
-                            type={pieceMoveSequence.capturedPiece}
-                            color={pieceMoveSequence.capturedColor}
-                          />
-                          <svg
-                            viewBox="0 0 16 16"
-                            shapeRendering="crispEdges"
-                            className="absolute inset-0 w-full h-full"
-                          >
-                            <path
-                              d="M7 3 L6 6 L9 8 L7 12"
-                              fill="none"
-                              stroke="#1c1917"
-                              strokeWidth="1.2"
-                            />
-                            <path
-                              d="M11 5 L9 8 L12 10"
-                              fill="none"
-                              stroke="#44403c"
-                              strokeWidth="1"
-                            />
-                          </svg>
-                        </div>
-
-                        {pieceMoveSequence.phase === 'shatter' && (
-                          <span
-                            data-testid="medusa-stone-rubble"
-                            className="absolute inset-0 flex items-center justify-center"
-                          >
-                            {PARTICLE_VECTORS.map((vec, i) => (
-                              <span
-                                key={i}
-                                style={{ '--px': vec.px, '--py': vec.py } as React.CSSProperties}
-                                className={`absolute w-2 h-2 border border-[#1c1917] animate-pixel-particle ${
-                                  i % 3 === 0
-                                    ? 'bg-[#a8a29e]'
-                                    : i % 3 === 1
-                                      ? 'bg-[#78716c]'
-                                      : 'bg-[#d6d3d1]'
-                                }`}
-                              />
-                            ))}
-                          </span>
-                        )}
-                      </div>
-                    )}
-
+                return (
                   <div
+                    data-testid="queen-glide-piece"
                     style={
                       {
-                        left: `${pieceMoveOverlay.fromPos.col * 12.5}%`,
-                        top: `${pieceMoveOverlay.fromPos.row * 12.5}%`,
+                        left: `${anchorPos.col * 12.5}%`,
+                        top: `${anchorPos.row * 12.5}%`,
                         width: '12.5%',
                         height: '12.5%',
                         '--mx': pieceMoveOverlay.dxPct,
@@ -1451,55 +1539,350 @@ export const ChessBoard: React.FC<ChessBoardProps> = ({
                       } as React.CSSProperties
                     }
                     className={`absolute flex items-center justify-center z-20 ${
-                      pieceMoveSequence.phase === 'finish' ? 'animate-medusa-glide' : ''
+                      !isRetracting ? 'animate-queen-glide-move' : ''
                     }`}
                   >
-                    <div className="relative w-[82%] h-[82%]">
-                      {pieceMoveSequence.phase === 'finish' && (
+                    <div className="relative w-[82%] h-[82%] flex items-center justify-center">
+                      {/* Directional Piece-Colored Pixel Serpent Tail trailing directly behind Queen */}
+                      <span
+                        style={{
+                          transform: `rotate(${pieceMoveOverlay.tailAngleDeg}deg)`,
+                        }}
+                        className="absolute left-1/2 top-[62%] w-0 h-0 pointer-events-none z-0"
+                      >
                         <svg
-                          data-testid="queen-medusa-tail"
-                          viewBox="0 0 16 16"
+                          data-testid="queen-serpent-tail"
+                          data-tail-phase={isRetracting ? 'retract' : 'slither'}
+                          viewBox="0 0 28 18"
                           shapeRendering="crispEdges"
-                          className="absolute -bottom-2 left-1/2 -translate-x-1/2 w-8 h-5 animate-medusa-tail"
+                          className={`absolute left-[1px] top-0 w-14 sm:w-16 h-9 sm:h-11 ${
+                            isRetracting
+                              ? 'animate-queen-tail-retract'
+                              : 'animate-queen-tail-slither'
+                          }`}
                         >
-                          <rect x="2" y="9" width="3" height="3" fill="#15803d" />
-                          <rect x="4" y="7" width="4" height="3" fill="#22c55e" />
-                          <rect x="7" y="9" width="4" height="3" fill="#eab308" />
-                          <rect x="10" y="7" width="3" height="3" fill="#22c55e" />
-                          <rect x="12" y="8" width="2" height="2" fill="#fef08a" />
+                          {/* 2x Thicker Bold Undulating Serpent Tail in Queen's exact piece palette */}
+                          {/* Crisp dark outline */}
+                          <rect x="0" y="4" width="8" height="10" fill={qPal.O} />
+                          <rect x="7" y="6" width="7" height="10" fill={qPal.O} />
+                          <rect x="13" y="3" width="7" height="9" fill={qPal.O} />
+                          <rect x="19" y="5" width="6" height="8" fill={qPal.O} />
+                          <rect x="24" y="7" width="4" height="5" fill={qPal.O} />
+                          {/* Thick main serpent body */}
+                          <rect x="1" y="5" width="7" height="8" fill={qPal.M} />
+                          <rect x="7" y="7" width="7" height="8" fill={qPal.M} />
+                          <rect x="13" y="4" width="7" height="7" fill={qPal.M} />
+                          <rect x="19" y="6" width="5" height="6" fill={qPal.M} />
+                          <rect x="24" y="8" width="3" height="3" fill={qPal.M} />
+                          {/* Upper highlight ridge & lower scale bands */}
+                          <rect x="1" y="5" width="6" height="2" fill={qPal.H} />
+                          <rect x="8" y="7" width="5" height="2" fill={qPal.H} />
+                          <rect x="14" y="4" width="5" height="2" fill={qPal.H} />
+                          <rect x="20" y="6" width="3" height="2" fill={qPal.H} />
+                          <rect x="2" y="11" width="5" height="2" fill={qPal.S} />
+                          <rect x="8" y="13" width="5" height="2" fill={qPal.S} />
+                          <rect x="14" y="9" width="5" height="2" fill={qPal.S} />
+                          <rect x="20" y="10" width="3" height="2" fill={qPal.S} />
                         </svg>
-                      )}
+                      </span>
 
-                      <PixelPieceSvg type="q" color={pieceMoveSequence.color} />
-
-                      {(pieceMoveSequence.phase === 'act' ||
-                        pieceMoveSequence.phase === 'shatter') && (
-                        <svg
-                          data-testid="queen-medusa-snakes"
-                          viewBox="0 0 20 12"
-                          shapeRendering="crispEdges"
-                          className="absolute -top-2.5 left-1/2 -translate-x-1/2 w-[112%] h-[52%] animate-medusa-snakes"
-                        >
-                          <rect x="2" y="7" width="2" height="4" fill="#15803d" />
-                          <rect x="1" y="4" width="2" height="3" fill="#22c55e" />
-                          <rect x="2" y="2" width="3" height="2" fill="#4ade80" />
-                          <rect x="2" y="2" width="1" height="1" fill="#ef4444" />
-                          <rect x="0" y="2" width="1" height="1" fill="#facc15" />
-                          <rect x="9" y="6" width="2" height="5" fill="#15803d" />
-                          <rect x="8" y="3" width="2" height="3" fill="#eab308" />
-                          <rect x="9" y="1" width="3" height="2" fill="#4ade80" />
-                          <rect x="11" y="1" width="1" height="1" fill="#ef4444" />
-                          <rect x="16" y="7" width="2" height="4" fill="#15803d" />
-                          <rect x="17" y="4" width="2" height="3" fill="#22c55e" />
-                          <rect x="15" y="2" width="3" height="2" fill="#4ade80" />
-                          <rect x="17" y="2" width="1" height="1" fill="#ef4444" />
-                          <rect x="19" y="2" width="1" height="1" fill="#facc15" />
-                        </svg>
-                      )}
+                      <div className="relative z-10 w-full h-full">
+                        <PixelPieceSvg type="q" color={pieceMoveSequence.color} />
+                      </div>
                     </div>
                   </div>
-                </>
-              )}
+                );
+              })()}
+
+              {/* 5B) QUEEN MEDUSA CAPTURE: Piece-Colored Crown Snakes + Forked Tongues -> Petrify & Shatter -> Serpent-Tail Glide & Retract */}
+              {pieceMoveSequence.kind === 'queen_medusa' && (() => {
+                const qPal =
+                  pieceMoveSequence.color === 'w'
+                    ? { O: '#120b1e', H: '#ffffff', M: '#f7f0dc', S: '#cbb88e', eye: '#dc2626' }
+                    : { O: '#05030a', H: '#c4b5fd', M: '#221e3f', S: '#100d22', eye: '#f43f5e' };
+                const isRetracting = pieceMoveSequence.phase === 'retract';
+                const isGliding = pieceMoveSequence.phase === 'finish';
+                const queenAnchorPos = isRetracting
+                  ? pieceMoveOverlay.toPos
+                  : pieceMoveOverlay.fromPos;
+
+                return (
+                  <>
+                    {/* Crisp stone-gaze dashed line during 1s stare & petrification (`stare` / `act`) */}
+                    {(pieceMoveSequence.phase === 'stare' || pieceMoveSequence.phase === 'act') && (
+                      <svg
+                        viewBox="0 0 800 800"
+                        shapeRendering="crispEdges"
+                        className="absolute inset-0 w-full h-full opacity-75"
+                      >
+                        <line
+                          x1={pieceMoveOverlay.fromCenter.x}
+                          y1={pieceMoveOverlay.fromCenter.y}
+                          x2={pieceMoveOverlay.toCenter.x}
+                          y2={pieceMoveOverlay.toCenter.y}
+                          stroke="#a8a29e"
+                          strokeWidth="7"
+                          strokeDasharray="14 10"
+                        />
+                        <line
+                          x1={pieceMoveOverlay.fromCenter.x}
+                          y1={pieceMoveOverlay.fromCenter.y}
+                          x2={pieceMoveOverlay.toCenter.x}
+                          y2={pieceMoveOverlay.toCenter.y}
+                          stroke="#fef9c3"
+                          strokeWidth="3"
+                          strokeDasharray="14 10"
+                        />
+                      </svg>
+                    )}
+
+                    {/* Target Square: 1s Fear Tremble (`stare`) -> Bottom-to-Top Petrify (`act`) -> Fall & Shatter (`shatter`) */}
+                    {(pieceMoveSequence.phase === 'stare' ||
+                      pieceMoveSequence.phase === 'act' ||
+                      pieceMoveSequence.phase === 'shatter') &&
+                      pieceMoveSequence.capturedPiece &&
+                      pieceMoveSequence.capturedColor && (
+                        <div
+                          style={{
+                            left: `${pieceMoveOverlay.toPos.col * 12.5}%`,
+                            top: `${pieceMoveOverlay.toPos.row * 12.5}%`,
+                            width: '12.5%',
+                            height: '12.5%',
+                          }}
+                          className="absolute flex items-center justify-center"
+                        >
+                          {pieceMoveSequence.phase === 'stare' ? (
+                            <div
+                              data-testid="medusa-fear-target"
+                              className="relative w-[82%] h-[82%] animate-medusa-fear-shake"
+                            >
+                              <PixelPieceSvg
+                                type={pieceMoveSequence.capturedPiece}
+                                color={pieceMoveSequence.capturedColor}
+                              />
+                            </div>
+                          ) : pieceMoveSequence.phase === 'act' ? (
+                            <div className="relative w-[82%] h-[82%]">
+                              {/* Normal colored piece underneath */}
+                              <PixelPieceSvg
+                                type={pieceMoveSequence.capturedPiece}
+                                color={pieceMoveSequence.capturedColor}
+                              />
+                              {/* Bottom-to-top climbing stone petrification mask (`clip-path: inset(100%->0%)`) */}
+                              <div
+                                data-testid="medusa-petrified-target"
+                                className="absolute inset-0 z-10 animate-medusa-petrify-climb"
+                              >
+                                <PixelPieceSvg
+                                  type={pieceMoveSequence.capturedPiece}
+                                  color={pieceMoveSequence.capturedColor}
+                                />
+                                <svg
+                                  viewBox="0 0 16 16"
+                                  shapeRendering="crispEdges"
+                                  className="absolute inset-0 w-full h-full"
+                                >
+                                  <path
+                                    d="M7 3 L6 6 L9 8 L7 12"
+                                    fill="none"
+                                    stroke="#1c1917"
+                                    strokeWidth="1.2"
+                                  />
+                                  <path
+                                    d="M11 5 L9 8 L12 10"
+                                    fill="none"
+                                    stroke="#44403c"
+                                    strokeWidth="1"
+                                  />
+                                  <path
+                                    d="M4 9 L6 11 L5 14"
+                                    fill="none"
+                                    stroke="#292524"
+                                    strokeWidth="1"
+                                  />
+                                </svg>
+                              </div>
+                            </div>
+                          ) : (
+                            <div
+                              data-testid="medusa-petrified-target"
+                              className="relative w-[82%] h-[82%] animate-medusa-shatter"
+                            >
+                              <PixelPieceSvg
+                                type={pieceMoveSequence.capturedPiece}
+                                color={pieceMoveSequence.capturedColor}
+                              />
+                              <svg
+                                viewBox="0 0 16 16"
+                                shapeRendering="crispEdges"
+                                className="absolute inset-0 w-full h-full"
+                              >
+                                <path
+                                  d="M7 3 L6 6 L9 8 L7 12"
+                                  fill="none"
+                                  stroke="#1c1917"
+                                  strokeWidth="1.2"
+                                />
+                                <path
+                                  d="M11 5 L9 8 L12 10"
+                                  fill="none"
+                                  stroke="#44403c"
+                                  strokeWidth="1"
+                                />
+                              </svg>
+                            </div>
+                          )}
+
+                          {pieceMoveSequence.phase === 'shatter' && (
+                            <span
+                              data-testid="medusa-stone-rubble"
+                              className="absolute inset-0 flex items-center justify-center"
+                            >
+                              {PARTICLE_VECTORS.map((vec, i) => (
+                                <span
+                                  key={i}
+                                  style={{ '--px': vec.px, '--py': vec.py } as React.CSSProperties}
+                                  className={`absolute w-2 h-2 border border-[#1c1917] animate-pixel-particle ${
+                                    i % 3 === 0
+                                      ? 'bg-[#a8a29e]'
+                                      : i % 3 === 1
+                                        ? 'bg-[#78716c]'
+                                        : 'bg-[#d6d3d1]'
+                                  }`}
+                                />
+                              ))}
+                            </span>
+                          )}
+                        </div>
+                      )}
+
+                    {/* Queen: Piece-Colored Crown Snakes + Forked Tongues (`act`/`shatter`) -> Trailing Serpent Tail (`finish`/`retract`) */}
+                    <div
+                      style={
+                        {
+                          left: `${queenAnchorPos.col * 12.5}%`,
+                          top: `${queenAnchorPos.row * 12.5}%`,
+                          width: '12.5%',
+                          height: '12.5%',
+                          '--mx': pieceMoveOverlay.dxPct,
+                          '--my': pieceMoveOverlay.dyPct,
+                        } as React.CSSProperties
+                      }
+                      className={`absolute flex items-center justify-center z-20 ${
+                        isGliding ? 'animate-medusa-glide' : ''
+                      }`}
+                    >
+                      <div className="relative w-[82%] h-[82%] flex items-center justify-center">
+                        {/* Prominent Directional Piece-Colored Serpent Tail during Glide & Retract */}
+                        {(isGliding || isRetracting) && (
+                          <span
+                            style={{
+                              transform: `rotate(${pieceMoveOverlay.tailAngleDeg}deg)`,
+                            }}
+                            className="absolute left-1/2 top-[62%] w-0 h-0 pointer-events-none z-0"
+                          >
+                            <svg
+                              data-testid="queen-serpent-tail"
+                              data-tail-phase={isRetracting ? 'retract' : 'slither'}
+                              viewBox="0 0 28 18"
+                              shapeRendering="crispEdges"
+                              className={`absolute left-[1px] top-0 w-14 sm:w-16 h-9 sm:h-11 ${
+                                isRetracting
+                                  ? 'animate-queen-tail-retract'
+                                  : 'animate-queen-tail-slither'
+                              }`}
+                            >
+                              <rect x="0" y="4" width="8" height="10" fill={qPal.O} />
+                              <rect x="7" y="6" width="7" height="10" fill={qPal.O} />
+                              <rect x="13" y="3" width="7" height="9" fill={qPal.O} />
+                              <rect x="19" y="5" width="6" height="8" fill={qPal.O} />
+                              <rect x="24" y="7" width="4" height="5" fill={qPal.O} />
+                              <rect x="1" y="5" width="7" height="8" fill={qPal.M} />
+                              <rect x="7" y="7" width="7" height="8" fill={qPal.M} />
+                              <rect x="13" y="4" width="7" height="7" fill={qPal.M} />
+                              <rect x="19" y="6" width="5" height="6" fill={qPal.M} />
+                              <rect x="24" y="8" width="3" height="3" fill={qPal.M} />
+                              <rect x="1" y="5" width="6" height="2" fill={qPal.H} />
+                              <rect x="8" y="7" width="5" height="2" fill={qPal.H} />
+                              <rect x="14" y="4" width="5" height="2" fill={qPal.H} />
+                              <rect x="20" y="6" width="3" height="2" fill={qPal.H} />
+                              <rect x="2" y="11" width="5" height="2" fill={qPal.S} />
+                              <rect x="8" y="13" width="5" height="2" fill={qPal.S} />
+                              <rect x="14" y="9" width="5" height="2" fill={qPal.S} />
+                              <rect x="20" y="10" width="3" height="2" fill={qPal.S} />
+                            </svg>
+                          </span>
+                        )}
+
+                        <div className="relative z-10 w-full h-full">
+                          <PixelPieceSvg type="q" color={pieceMoveSequence.color} />
+                        </div>
+
+                        {/* Larger, High-Contrast Piece-Colored S-Curved Crown Snakes + Flickering Red/Pink Forked Tongues */}
+                        {(pieceMoveSequence.phase === 'stare' ||
+                          pieceMoveSequence.phase === 'act' ||
+                          pieceMoveSequence.phase === 'shatter') && (
+                          <svg
+                            data-testid="queen-medusa-snakes"
+                            viewBox="0 0 28 18"
+                            shapeRendering="crispEdges"
+                            className="absolute -top-5 left-1/2 -translate-x-1/2 w-[148%] h-[82%] z-20 animate-medusa-snakes"
+                          >
+                            {/* LEFT BOLD S-CURVED SERPENT */}
+                            <rect x="4" y="11" width="5" height="6" fill={qPal.O} />
+                            <rect x="2" y="7" width="6" height="5" fill={qPal.O} />
+                            <rect x="1" y="3" width="7" height="5" fill={qPal.O} />
+                            <rect x="5" y="12" width="3" height="5" fill={qPal.S} />
+                            <rect x="3" y="8" width="4" height="4" fill={qPal.M} />
+                            <rect x="2" y="4" width="5" height="3" fill={qPal.M} />
+                            <rect x="2" y="4" width="3" height="1" fill={qPal.H} />
+                            <rect x="3" y="5" width="1.4" height="1.4" fill={qPal.eye} />
+
+                            {/* CENTER REARED KING-COBRA SERPENT */}
+                            <rect x="11" y="10" width="6" height="7" fill={qPal.O} />
+                            <rect x="10" y="6" width="7" height="5" fill={qPal.O} />
+                            <rect x="11" y="2" width="8" height="5" fill={qPal.O} />
+                            <rect x="12" y="11" width="4" height="6" fill={qPal.S} />
+                            <rect x="11" y="7" width="5" height="4" fill={qPal.M} />
+                            <rect x="12" y="3" width="6" height="3" fill={qPal.M} />
+                            <rect x="12" y="3" width="3" height="1" fill={qPal.H} />
+                            <rect x="15" y="4" width="1.4" height="1.4" fill={qPal.eye} />
+
+                            {/* RIGHT BOLD S-CURVED SERPENT */}
+                            <rect x="19" y="11" width="5" height="6" fill={qPal.O} />
+                            <rect x="20" y="7" width="6" height="5" fill={qPal.O} />
+                            <rect x="20" y="3" width="7" height="5" fill={qPal.O} />
+                            <rect x="20" y="12" width="3" height="5" fill={qPal.S} />
+                            <rect x="21" y="8" width="4" height="4" fill={qPal.M} />
+                            <rect x="21" y="4" width="5" height="3" fill={qPal.M} />
+                            <rect x="23" y="4" width="3" height="1" fill={qPal.H} />
+                            <rect x="23.5" y="5" width="1.4" height="1.4" fill={qPal.eye} />
+
+                            {/* FLICKERING RED/PINK FORKED PIXEL TONGUES */}
+                            <g
+                              data-testid="queen-snake-tongues"
+                              className="animate-snake-tongue"
+                            >
+                              {/* Left forked tongue */}
+                              <rect x="1" y="1" width="1.5" height="2.5" fill="#f43f5e" />
+                              <rect x="0" y="0" width="1.2" height="1.2" fill="#fb7185" />
+                              <rect x="2.2" y="0" width="1.2" height="1.2" fill="#fb7185" />
+                              {/* Center forked tongue */}
+                              <rect x="17.5" y="0.5" width="1.5" height="2.2" fill="#f43f5e" />
+                              <rect x="16.5" y="0" width="1.2" height="1.2" fill="#fb7185" />
+                              <rect x="18.8" y="0" width="1.2" height="1.2" fill="#fb7185" />
+                              {/* Right forked tongue */}
+                              <rect x="25.5" y="1" width="1.5" height="2.5" fill="#f43f5e" />
+                              <rect x="24.5" y="0" width="1.2" height="1.2" fill="#fb7185" />
+                              <rect x="26.8" y="0" width="1.2" height="1.2" fill="#fb7185" />
+                            </g>
+                          </svg>
+                        )}
+                      </div>
+                    </div>
+                  </>
+                );
+              })()}
             </div>
           )}
 

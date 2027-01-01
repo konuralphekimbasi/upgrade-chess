@@ -1354,6 +1354,110 @@ export function playKnightJump(): void {
   });
 }
 
+/**
+ * Sneaky tiptoe footsteps + soft bush/leaf rustle ("hış-hış-tık-hış") for
+ * non-capture Bishop movement (leaves Sniper & Check Laser untouched).
+ */
+export function playBishopSneak(): void {
+  runSfx('playBishopSneak', (ctx) => {
+    // 3 soft bush/leaf rustle waves
+    [
+      { delay: 0.0, freq: 2700, endFreq: 1450, dur: 0.12 },
+      { delay: 0.16, freq: 2400, endFreq: 1300, dur: 0.11 },
+      { delay: 0.33, freq: 2900, endFreq: 1550, dur: 0.13 },
+    ].forEach(({ delay, freq, endFreq, dur }) => {
+      playNoiseBurst(ctx, {
+        duration: dur,
+        delay,
+        volume: 0.21,
+        filterType: 'bandpass',
+        filterFreq: freq,
+        filterEndFreq: endFreq,
+      });
+    });
+
+    // 3 very light, sneaky tiptoe step clicks
+    [
+      { delay: 0.05, freq: 315 },
+      { delay: 0.22, freq: 365 },
+      { delay: 0.38, freq: 295 },
+    ].forEach(({ delay, freq }) => {
+      playOsc(ctx, {
+        type: 'triangle',
+        startFreq: freq,
+        endFreq: 165,
+        duration: 0.05,
+        delay,
+        volume: 0.19,
+      });
+    });
+  });
+}
+
+/**
+ * 3-bite retro 8-bit eating SFX ("ham / nom / kıtır!") synchronized at 0.28s
+ * intervals with the Knight's small silver dinner fork taking 3 bites (1/3 each).
+ */
+export function playKnightEat(): void {
+  runSfx('playKnightEat', (ctx) => {
+    const bites: Array<{ delay: number; hiFreq: number; loFreq: number; crunchFreq: number }> = [
+      { delay: 0.0, hiFreq: 440, loFreq: 215, crunchFreq: 2300 }, // Bite 1: "ham!"
+      { delay: 0.28, hiFreq: 510, loFreq: 245, crunchFreq: 2650 }, // Bite 2: "nom!"
+      { delay: 0.56, hiFreq: 590, loFreq: 280, crunchFreq: 3050 }, // Bite 3: "kıtır!"
+    ];
+
+    bites.forEach(({ delay, hiFreq, loFreq, crunchFreq }) => {
+      // Tiny light metallic fork touch ("tık")
+      playOsc(ctx, {
+        type: 'triangle',
+        startFreq: 2150,
+        endFreq: 1420,
+        duration: 0.04,
+        delay,
+        volume: 0.2,
+        rampMode: 'step',
+      });
+      // Cheerful retro chomp pitch dip ("ham / nom")
+      playOsc(ctx, {
+        type: 'square',
+        startFreq: hiFreq,
+        endFreq: loFreq,
+        duration: 0.095,
+        delay: delay + 0.045,
+        volume: 0.25,
+      });
+      playOsc(ctx, {
+        type: 'triangle',
+        startFreq: hiFreq * 1.15,
+        endFreq: loFreq * 0.9,
+        duration: 0.09,
+        delay: delay + 0.05,
+        volume: 0.28,
+      });
+      // Crisp tiny crunch ("kıtır")
+      playNoiseBurst(ctx, {
+        duration: 0.045,
+        delay: delay + 0.06,
+        volume: 0.19,
+        filterType: 'bandpass',
+        filterFreq: crunchFreq,
+        filterEndFreq: 950,
+      });
+    });
+
+    // Final satisfied happy hop pop right after 3rd bite
+    playOsc(ctx, {
+      type: 'triangle',
+      startFreq: 330,
+      endFreq: 680,
+      duration: 0.11,
+      delay: 0.74,
+      volume: 0.26,
+      rampMode: 'linear',
+    });
+  });
+}
+
 /** Light retro 3-step clip-clop footsteps for Knight gliding along an open L-path. */
 export function playKnightWalk(): void {
   runSfx('playKnightWalk', (ctx) => {
@@ -1458,67 +1562,105 @@ export function playRookCrush(): void {
   });
 }
 
-/** Medusa stone petrification freeze + shattering rubble crackle for Queen capture. */
-export function playQueenMedusa(): void {
-  runSfx('playQueenMedusa', (ctx) => {
-    // 1) 0.00s–0.32s: Serpent hiss + crystalline stone petrification freeze
+/**
+ * Classic retro 8-bit snake hiss ("tsssss!") via high-frequency bandpass/highpass
+ * white noise synced with the Queen's crown snakes flicking their forked tongues.
+ */
+export function playQueenHiss(): void {
+  runSfx('playQueenHiss', (ctx) => {
+    // Primary sharp "tsssss" sibilant hiss
     playNoiseBurst(ctx, {
-      duration: 0.26,
+      duration: 0.28,
       delay: 0,
+      volume: 0.3,
+      filterType: 'bandpass',
+      filterFreq: 5200,
+      filterEndFreq: 3400,
+    });
+    // Crisp upper air hiss overtone
+    playNoiseBurst(ctx, {
+      duration: 0.22,
+      delay: 0.03,
+      volume: 0.22,
+      filterType: 'highpass',
+      filterFreq: 6200,
+      filterEndFreq: 4200,
+    });
+    // Second short tongue-flick "tss!"
+    playNoiseBurst(ctx, {
+      duration: 0.14,
+      delay: 0.22,
       volume: 0.24,
       filterType: 'bandpass',
-      filterFreq: 3600,
-      filterEndFreq: 1800,
+      filterFreq: 5600,
+      filterEndFreq: 3800,
     });
-    [1318.5, 1174.7, 987.8, 784.0].forEach((freq, i) => {
+  });
+}
+
+/**
+ * Medusa stone petrification climb (0.0s–0.7s) + heavy statue fall & stone shatter (0.7s–1.1s)
+ * + serpent-tail glide whoosh (1.1s), triggered right after the 1.0s stare & hiss phase.
+ */
+export function playQueenMedusa(): void {
+  runSfx('playQueenMedusa', (ctx) => {
+    // 1) 0.00s–0.65s: Gradual bottom-to-top crystalline stone petrification
+    [1318.5, 1174.7, 987.8, 880.0, 740.0, 622.25].forEach((freq, i) => {
       playOsc(ctx, {
         type: 'triangle',
         startFreq: freq,
-        endFreq: freq * 0.92,
-        duration: 0.09,
-        delay: i * 0.065,
-        volume: 0.24,
+        endFreq: freq * 0.9,
+        duration: 0.11,
+        delay: i * 0.1,
+        volume: 0.23,
       });
     });
+    playNoiseBurst(ctx, {
+      duration: 0.62,
+      delay: 0.02,
+      volume: 0.16,
+      filterType: 'bandpass',
+      filterFreq: 1800,
+      filterEndFreq: 680,
+    });
 
-    // 2) 0.36s–0.68s: Petrified statue tips over and shatters into stone rubble
+    // 2) 0.78s–1.08s: Heavy stone statue falls & shatters into rubble
     playOsc(ctx, {
       type: 'sawtooth',
-      startFreq: 170,
-      endFreq: 48,
-      duration: 0.16,
-      delay: 0.36,
-      volume: 0.32,
+      startFreq: 165,
+      endFreq: 42,
+      duration: 0.19,
+      delay: 0.78,
+      volume: 0.35,
     });
     playNoiseBurst(ctx, {
-      duration: 0.24,
-      delay: 0.38,
-      volume: 0.32,
+      duration: 0.26,
+      delay: 0.8,
+      volume: 0.34,
       filterType: 'bandpass',
-      filterFreq: 2100,
-      filterEndFreq: 480,
+      filterFreq: 1950,
+      filterEndFreq: 420,
     });
-    // Scattered stone chip clicks
-    [0.44, 0.52, 0.6].forEach((d, idx) => {
+    [0.86, 0.94, 1.02].forEach((d, idx) => {
       playOsc(ctx, {
         type: 'square',
-        startFreq: 860 - idx * 140,
-        endFreq: 320,
+        startFreq: 840 - idx * 140,
+        endFreq: 300,
         duration: 0.045,
         delay: d,
-        volume: 0.2,
+        volume: 0.21,
         rampMode: 'step',
       });
     });
 
-    // 3) 0.72s: Soft serpent-tail glide whoosh
+    // 3) 1.12s: Soft serpent-tail glide whoosh
     playNoiseBurst(ctx, {
-      duration: 0.28,
-      delay: 0.72,
+      duration: 0.32,
+      delay: 1.12,
       volume: 0.18,
       filterType: 'bandpass',
-      filterFreq: 1400,
-      filterEndFreq: 700,
+      filterFreq: 1350,
+      filterEndFreq: 680,
     });
   });
 }
@@ -1539,10 +1681,13 @@ export const soundEngine = {
   playHeroicFanfare,
   playPawnSmoke,
   playPawnKatana,
+  playBishopSneak,
   playKnightJump,
   playKnightWalk,
+  playKnightEat,
   playRookSlide,
   playRookCrush,
+  playQueenHiss,
   playQueenMedusa,
   playEnPassant,
   playMineComplete,
