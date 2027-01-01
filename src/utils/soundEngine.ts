@@ -504,6 +504,78 @@ export function playReject(): void {
   playOsc(ctx, { type: 'square', startFreq: 110, duration: 0.11, delay: 0.08, volume: 0.075 });
 }
 
+/**
+ * Epic 8-Bit Checkmate Audio:
+ *  1) 0.00s–0.42s: Heavy stepped retro "BOOM!" explosion (low sawtooth + white noise)
+ *  2) 0.35s–1.35s: Classic 8-bit chiptune victory fanfare (C5 -> E5 -> G5 -> C6 + grand finale)
+ */
+export function playCheckmate(): void {
+  if (muted) return;
+  const ctx = getAudioContext();
+  if (!ctx) return;
+
+  // Stage 1: Heavy retro arcade BOOM!
+  playNoiseBurst(ctx, {
+    duration: 0.44,
+    delay: 0,
+    volume: 0.18,
+    filterType: 'lowpass',
+    filterFreq: 1650,
+    filterEndFreq: 95,
+  });
+  playNoiseBurst(ctx, {
+    duration: 0.28,
+    delay: 0.05,
+    volume: 0.12,
+    filterType: 'bandpass',
+    filterFreq: 880,
+    filterEndFreq: 160,
+  });
+  playOsc(ctx, {
+    type: 'sawtooth',
+    startFreq: 175,
+    endFreq: 32,
+    duration: 0.42,
+    delay: 0,
+    volume: 0.12,
+  });
+  playOsc(ctx, {
+    type: 'square',
+    startFreq: 110,
+    endFreq: 28,
+    duration: 0.34,
+    delay: 0.04,
+    volume: 0.08,
+  });
+
+  // Stage 2: Chiptune Victory Fanfare (~0.35s after explosion)
+  const melody: Array<{ freq: number; delay: number; dur: number }> = [
+    { freq: 523.25, delay: 0.36, dur: 0.095 }, // C5
+    { freq: 659.25, delay: 0.46, dur: 0.095 }, // E5
+    { freq: 783.99, delay: 0.56, dur: 0.095 }, // G5
+    { freq: 1046.5, delay: 0.67, dur: 0.18 }, // C6
+    { freq: 783.99, delay: 0.87, dur: 0.1 }, // G5
+    { freq: 1046.5, delay: 0.99, dur: 0.42 }, // C6 (grand finale!)
+  ];
+
+  melody.forEach(({ freq, delay, dur }) => {
+    playOsc(ctx, {
+      type: 'square',
+      startFreq: freq,
+      duration: dur,
+      delay,
+      volume: 0.08,
+    });
+    playOsc(ctx, {
+      type: 'triangle',
+      startFreq: freq * 0.5,
+      duration: dur,
+      delay,
+      volume: 0.075,
+    });
+  });
+}
+
 export function playGameOver(): void {
   if (muted) return;
   const ctx = getAudioContext();
@@ -771,6 +843,7 @@ export const soundEngine = {
   playDoubleStep,
   playCheck,
   playBishopLaser,
+  playCheckmate,
   playReject,
   playGameOver,
 };

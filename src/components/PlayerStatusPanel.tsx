@@ -6,18 +6,60 @@ import {
   PixelCoinIcon,
   PixelCrownIcon,
   PixelPieceSvg,
+  PixelShieldIcon,
+  PixelSwordIcon,
 } from './PixelPieces';
 import {
   CAPTURE_POINTS,
   COLOR_NAMES_TR,
   type Color,
   type GameState,
+  type ToastNotification,
+  type ToastVariant,
 } from '../types/game';
+
+export interface CoinGainBadge {
+  id: string;
+  amount: number;
+}
 
 interface PlayerStatusPanelProps {
   state: GameState;
+  coinGainByColor: Partial<Record<Color, CoinGainBadge>>;
+  inlineAlert: ToastNotification | null;
   onSkipDoubleStep: () => void;
 }
+
+const ALERT_STYLES: Record<ToastVariant, { box: string; icon: React.ReactNode }> = {
+  info: {
+    box: 'bg-[#1b1536] border-[#a78bfa] text-[#f4f1ff]',
+    icon: <PixelBoltIcon className="w-4 h-4" />,
+  },
+  success: {
+    box: 'bg-[#08291b] border-[#4ade80] text-[#dcfce7]',
+    icon: <PixelCoinIcon className="w-4 h-4" />,
+  },
+  shield: {
+    box: 'bg-[#0b233d] border-[#38bdf8] text-[#e0f2fe]',
+    icon: <PixelShieldIcon className="w-4 h-4" />,
+  },
+  pierce: {
+    box: 'bg-[#310a18] border-[#fb7185] text-[#ffe4e6]',
+    icon: <PixelSwordIcon className="w-4 h-4" />,
+  },
+  gold: {
+    box: 'bg-[#2b1c07] border-[#facc15] text-[#fef9c3]',
+    icon: <PixelCoinIcon className="w-4 h-4" />,
+  },
+  warning: {
+    box: 'bg-[#2b1c07] border-[#f59e0b] text-[#fef3c7]',
+    icon: <PixelBoltIcon className="w-4 h-4" />,
+  },
+  danger: {
+    box: 'bg-[#380b12] border-[#ef4444] text-[#fee2e2]',
+    icon: <PixelSwordIcon className="w-4 h-4" />,
+  },
+};
 
 function countGoldMines(state: GameState, color: Color): number {
   const chess = new Chess(state.fen);
@@ -33,6 +75,8 @@ function countGoldMines(state: GameState, color: Color): number {
 
 export const PlayerStatusPanel: React.FC<PlayerStatusPanelProps> = ({
   state,
+  coinGainByColor,
+  inlineAlert,
   onSkipDoubleStep,
 }) => {
   const whiteMines = countGoldMines(state, 'w');
@@ -110,6 +154,7 @@ export const PlayerStatusPanel: React.FC<PlayerStatusPanelProps> = ({
           const sortedCaptured = [...captured].sort(
             (a, b) => CAPTURE_POINTS[b] - CAPTURE_POINTS[a],
           );
+          const coinGain = coinGainByColor[color];
 
           return (
             <div
@@ -137,11 +182,23 @@ export const PlayerStatusPanel: React.FC<PlayerStatusPanelProps> = ({
                 )}
               </div>
 
-              <div className="flex items-center justify-between gap-1">
+              <div className="flex items-center justify-between gap-1 flex-wrap">
                 <div className="flex items-center gap-1.5 text-[#facc15] font-pixel-title text-sm leading-none">
                   <PixelCoinIcon className="w-4 h-4" />
                   <span>{state.scores[color]}</span>
                   <span className="text-[8px] text-[#fde047]">COIN</span>
+
+                  {/* Non-occluding inline Coin gain flash right beside the player's Coin counter */}
+                  {coinGain && (
+                    <span
+                      key={coinGain.id}
+                      data-testid={`coin-gain-flash-${color}`}
+                      className="inline-flex items-center gap-0.5 px-1.5 py-0.5 bg-[#08291b] border-2 border-[#4ade80] text-[#4ade80] font-pixel-title text-[8px] animate-pixel-toast"
+                    >
+                      <span>+{coinGain.amount}</span>
+                      <PixelCoinIcon className="w-2.5 h-2.5" />
+                    </span>
+                  )}
                 </div>
 
                 {mines > 0 && (
@@ -170,6 +227,27 @@ export const PlayerStatusPanel: React.FC<PlayerStatusPanelProps> = ({
           );
         })}
       </div>
+
+      {/* Inline Sidebar Status Strip (never floats over the chessboard!) */}
+      {inlineAlert && (
+        <div
+          key={inlineAlert.id}
+          data-testid="sidebar-status-alert"
+          className={`px-2.5 py-2 border-2 flex items-start gap-2 animate-pixel-toast ${ALERT_STYLES[inlineAlert.variant].box}`}
+        >
+          <span className="mt-0.5 shrink-0">{ALERT_STYLES[inlineAlert.variant].icon}</span>
+          <div className="min-w-0 flex-1">
+            <div className="font-pixel-title text-[8px] leading-snug">
+              {inlineAlert.title}
+            </div>
+            {inlineAlert.subtitle && (
+              <div className="text-[11px] opacity-90 mt-0.5 leading-snug">
+                {inlineAlert.subtitle}
+              </div>
+            )}
+          </div>
+        </div>
+      )}
     </section>
   );
 };

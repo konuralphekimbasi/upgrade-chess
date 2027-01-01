@@ -68,12 +68,25 @@ function detectGameOver(chess: Chess): GameOverState | null {
   if (!chess.isGameOver()) return null;
 
   if (chess.isCheckmate()) {
-    const winner: Color = chess.turn() === 'w' ? 'b' : 'w';
+    const loser: Color = chess.turn();
+    const winner: Color = loser === 'w' ? 'b' : 'w';
+    let checkmatedKingSquare: Square | undefined;
+    for (const row of chess.board()) {
+      for (const cell of row) {
+        if (cell && cell.type === 'k' && cell.color === loser) {
+          checkmatedKingSquare = cell.square;
+          break;
+        }
+      }
+      if (checkmatedKingSquare) break;
+    }
+
     return {
       reason: 'checkmate',
       winner,
       headline: `${COLOR_NAMES_TR[winner]} Kazandı!`,
       detail: `Şah Mat — ${COLOR_NAMES_TR[winner]} taktiksel üstünlükle oyunu bitirdi.`,
+      checkmatedKingSquare,
     };
   }
   if (chess.isStalemate()) {
@@ -733,25 +746,38 @@ export function applyMove(
 
     // Note: Do NOT tick Gold Mines on a cancelled/intercepted Shield Break move;
     // Gold Mines only advance after a valid move actually completes.
-    if (!moverWasInCheck) {
-      nextFen = flipTurnInFen(state.fen, true);
-      const flippedChess = new Chess(nextFen);
-      nextTurn = flippedChess.turn();
-      nextTurnNumber = flippedChess.moveNumber();
+    let flippedTurnSucceeded = false;
+    let nextInCheck = moverWasInCheck;
 
+    if (!moverWasInCheck) {
+      const candidateFen = flipTurnInFen(state.fen, true);
+      try {
+        const flippedChess = new Chess(candidateFen);
+        nextFen = flippedChess.fen();
+        nextTurn = flippedChess.turn();
+        nextTurnNumber = flippedChess.moveNumber();
+        nextInCheck = flippedChess.inCheck();
+        flippedTurnSucceeded = true;
+      } catch {
+        // Fallback if flipped FEN is rejected by chess.js (e.g. opponent king in check)
+        flippedTurnSucceeded = false;
+      }
+    }
+
+    if (flippedTurnSucceeded) {
       newLogs.unshift({
         id: nextId('log'),
         turnNumber: state.turnNumber,
         actor: mover,
         kind: 'shield_break',
-        message: `Kalkan kırıldı! ${COLOR_NAMES_TR[mover]} ${attackerName} (${from.toUpperCase()}→${to.toUpperCase()}) saldırısı ${targetName} kalkanından sekti. Sıra ${COLOR_NAMES_TR[opponent]} oyuncuya geçti.`,
+        message: `Kalkan kırıldı! Sıra geçti. ${COLOR_NAMES_TR[mover]} ${attackerName} (${from.toUpperCase()}→${to.toUpperCase()}) saldırısı ${targetName} kalkanından sekti — sıra ${COLOR_NAMES_TR[opponent]} oyuncuda.`,
         timestamp: Date.now(),
       });
 
       newToasts.unshift({
         id: nextId('toast'),
         title: 'SHIELD BREAK! (BLOCK)',
-        subtitle: `${capturedSquare.toUpperCase()} ${targetName} korundu, ${attackerName} geri döndü.`,
+        subtitle: `${capturedSquare.toUpperCase()} ${targetName} korundu. Sıra ${COLOR_NAMES_TR[opponent]} oyuncuya geçti!`,
         variant: 'shield',
       });
     } else {
@@ -785,7 +811,7 @@ export function applyMove(
       logs: [...newLogs, ...state.logs].slice(0, 120),
       toasts: newToasts,
       effects: newEffects,
-      inCheck: new Chess(nextFen).inCheck(),
+      inCheck: nextInCheck,
       stats: {
         ...state.stats,
         totalMoves: state.stats.totalMoves + 1,

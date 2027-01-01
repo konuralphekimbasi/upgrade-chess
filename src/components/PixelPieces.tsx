@@ -182,10 +182,19 @@ const ICE_PIECE_PALETTE: Record<string, string> = {
   A: '#38bdf8', // vivid cyan crystal accent
 };
 
+const CHARRED_PIECE_PALETTE: Record<string, string> = {
+  O: '#09090b', // dark soot outline
+  H: '#a1a1aa', // ashen light grey
+  M: '#52525b', // charred mid grey
+  S: '#27272a', // burnt dark charcoal
+  A: '#71717a', // dull ash detail
+};
+
 interface PixelPieceSvgProps {
   type: PieceSymbol;
   color: Color;
   ice?: boolean;
+  charred?: boolean;
   className?: string;
 }
 
@@ -193,11 +202,16 @@ export const PixelPieceSvg: React.FC<PixelPieceSvgProps> = ({
   type,
   color,
   ice = false,
+  charred = false,
   className = 'w-full h-full',
 }) => {
   const rects = useMemo(
-    () => buildRunLengthRects(PIECE_SPRITES[type], ice ? ICE_PIECE_PALETTE : PALETTES[color]),
-    [type, color, ice],
+    () =>
+      buildRunLengthRects(
+        PIECE_SPRITES[type],
+        ice ? ICE_PIECE_PALETTE : charred ? CHARRED_PIECE_PALETTE : PALETTES[color],
+      ),
+    [type, color, ice, charred],
   );
 
   return (

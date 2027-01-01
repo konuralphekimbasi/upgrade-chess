@@ -3,10 +3,8 @@ import { Chess, type Square } from 'chess.js';
 import { ArrowUpDown, BookOpen, Palette, RotateCcw } from 'lucide-react';
 import { ChessBoard, type FrozenSquareEntry } from './components/ChessBoard';
 import { MarketPanel } from './components/MarketPanel';
-import { QuickMarketBar } from './components/QuickMarketBar';
-import { PlayerStatusPanel } from './components/PlayerStatusPanel';
+import { PlayerStatusPanel, type CoinGainBadge } from './components/PlayerStatusPanel';
 import { EventLogPanel } from './components/EventLogPanel';
-import { ToastStack } from './components/ToastStack';
 import { GameOverModal, PromotionModal, RulesModal } from './components/GameModals';
 import {
   PixelBoltIcon,
@@ -30,10 +28,10 @@ import {
 import { soundEngine } from './utils/soundEngine';
 import {
   COLOR_NAMES_TR,
-  UPGRADE_LIST,
   type BoardEffect,
   type BoardTheme,
   type CheckAlert,
+  type Color,
   type ForkAlert,
   type PieceSymbol,
   type SniperAnimationState,
@@ -64,23 +62,30 @@ export function App() {
   const [soundEnabled, setSoundEnabled] = useState(true);
   const [showRules, setShowRules] = useState(false);
   const [gameOverDismissed, setGameOverDismissed] = useState(false);
+  const [gameOverModalReady, setGameOverModalReady] = useState(false);
+  const [showCheckmateSequence, setShowCheckmateSequence] = useState(false);
   const [shakeKey, setShakeKey] = useState(0);
-  const [quickBarDismissedKey, setQuickBarDismissedKey] = useState<string | null>(null);
   const [activeForkTaunt, setActiveForkTaunt] = useState<ForkAlert | null>(null);
   const [usedForkAlertId, setUsedForkAlertId] = useState<string | null>(null);
   const [activeCheckFx, setActiveCheckFx] = useState<CheckAlert | null>(null);
   const [frozenSquares, setFrozenSquares] = useState<Record<string, FrozenSquareEntry>>({});
-
-  const [visibleToasts, setVisibleToasts] = useState<ToastNotification[]>([]);
+  const [coinGainByColor, setCoinGainByColor] = useState<Partial<Record<Color, CoinGainBadge>>>(
+    {},
+  );
+  const [inlineAlert, setInlineAlert] = useState<ToastNotification | null>(null);
   const [activeEffects, setActiveEffects] = useState<BoardEffect[]>([]);
 
   const isAnimating = sniperSequence !== null;
   const lastLogIdRef = useRef<string | null>(state.logs[0]?.id ?? null);
   const lastCheckAlertIdRef = useRef<string | null>(null);
   const prevTurnRef = useRef(state.turn);
+  const prevScoresRef = useRef(state.scores);
   const sniperTimersRef = useRef<number[]>([]);
   const forkTauntTimerRef = useRef<number | null>(null);
   const checkFxTimerRef = useRef<number | null>(null);
+  const checkmateModalTimerRef = useRef<number | null>(null);
+  const inlineAlertTimerRef = useRef<number | null>(null);
+  const coinGainTimersRef = useRef<Partial<Record<Color, number>>>({});
   const freezeTimersRef = useRef<Record<string, number>>({});
   const freezeSeqRef = useRef(0);
   const lastMoveWasSniperRef = useRef<{ blocked: boolean; pierced: boolean } | null>(null);
@@ -161,6 +166,15 @@ export function App() {
       if (checkFxTimerRef.current !== null) {
         window.clearTimeout(checkFxTimerRef.current);
       }
+      if (checkmateModalTimerRef.current !== null) {
+        window.clearTimeout(checkmateModalTimerRef.current);
+      }
+      if (inlineAlertTimerRef.current !== null) {
+        window.clearTimeout(inlineAlertTimerRef.current);
+      }
+      for (const timerId of Object.values(coinGainTimersRef.current)) {
+        if (timerId !== undefined) window.clearTimeout(timerId);
+      }
     };
   }, [clearSniperTimers, clearAllFreezeTimers]);
 
@@ -203,30 +217,85 @@ export function App() {
   }, [state.doubleStep]);
 
   useEffect(() => {
+    if (checkmateModalTimerRef.current !== null) {
+      window.clearTimeout(checkmateModalTimerRef.current);
+      checkmateModalTimerRef.current = null;
+    }
+
     if (!state.gameOver) {
       setGameOverDismissed(false);
+      setGameOverModalReady(false);
+      setShowCheckmateSequence(false);
+      return;
+    }
+
+    if (state.gameOver.reason === 'checkmate') {
+      // Stage 1–3 (0.0s–1.5s): Play epic explosion + CHECKMATE! slam, then reveal Results Card at 1.5s
+      setShowCheckmateSequence(true);
+      setGameOverModalReady(false);
+      setShakeKey((k) => k + 1);
+      checkmateModalTimerRef.current = window.setTimeout(() => {
+        setShowCheckmateSequence(false);
+        setGameOverModalReady(true);
+        checkmateModalTimerRef.current = null;
+      }, 1520);
+    } else {
+      setShowCheckmateSequence(false);
+      setGameOverModalReady(true);
     }
   }, [state.gameOver]);
 
-  // Immediately purge any secret toasts & upgrade flashes when active turn changes
+  // Immediately purge any secret alerts, upgrade flashes & stale selections when active turn changes
   useEffect(() => {
     if (prevTurnRef.current !== state.turn) {
       prevTurnRef.current = state.turn;
-      setVisibleToasts((prev) =>
-        prev.filter((t) => !t.secretForColor || t.secretForColor === state.turn),
+      setSelectedSquare(null);
+      setTargetingUpgrade(null);
+      setInlineAlert((prev) =>
+        prev && prev.secretForColor && prev.secretForColor !== state.turn ? null : prev,
       );
       setActiveEffects((prev) => prev.filter((e) => e.kind !== 'upgrade_applied'));
     }
   }, [state.turn]);
 
+  // Show inline Coin gain flash right beside the player's Coin counter whenever balance increases
+  useEffect(() => {
+    const prev = prevScoresRef.current;
+    prevScoresRef.current = state.scores;
+
+    (['w', 'b'] as const).forEach((color) => {
+      const delta = state.scores[color] - prev[color];
+      if (delta > 0) {
+        const badgeId = `cg_${color}_${Date.now()}_${Math.random().toString(36).slice(2, 5)}`;
+        if (coinGainTimersRef.current[color] !== undefined) {
+          window.clearTimeout(coinGainTimersRef.current[color]);
+        }
+        setCoinGainByColor((cur) => ({ ...cur, [color]: { id: badgeId, amount: delta } }));
+        coinGainTimersRef.current[color] = window.setTimeout(() => {
+          setCoinGainByColor((cur) => {
+            if (cur[color]?.id !== badgeId) return cur;
+            const next = { ...cur };
+            delete next[color];
+            return next;
+          });
+          delete coinGainTimersRef.current[color];
+        }, 2200);
+      }
+    });
+  }, [state.scores]);
+
+  // Display engine status alerts strictly inside the sidebar (never floating over the board!)
   useEffect(() => {
     if (state.toasts.length === 0) return;
-    setVisibleToasts((prev) => [...state.toasts, ...prev].slice(0, 3));
-
-    const ids = state.toasts.map((t) => t.id);
-    window.setTimeout(() => {
-      setVisibleToasts((prev) => prev.filter((t) => !ids.includes(t.id)));
-    }, 3600);
+    const latest = state.toasts[0];
+    setInlineAlert(latest);
+    if (inlineAlertTimerRef.current !== null) {
+      window.clearTimeout(inlineAlertTimerRef.current);
+    }
+    inlineAlertTimerRef.current = window.setTimeout(() => {
+      setInlineAlert((cur) => (cur?.id === latest.id ? null : cur));
+      inlineAlertTimerRef.current = null;
+    }, 3200);
   }, [state.toasts]);
 
   useEffect(() => {
@@ -261,7 +330,11 @@ export function App() {
     lastMoveWasSniperRef.current = null;
 
     if (state.gameOver) {
-      soundEngine.playGameOver();
+      if (state.gameOver.reason === 'checkmate') {
+        soundEngine.playCheckmate();
+      } else {
+        soundEngine.playGameOver();
+      }
       return;
     }
 
@@ -359,22 +432,6 @@ export function App() {
     return getEligibleSquaresForUpgrade(state, targetingUpgrade);
   }, [state, targetingUpgrade, isAnimating]);
 
-  // Smart Quick Market Suggestion Bar: only upgrades affordable & applicable right now
-  const activeCoins = state.scores[state.turn];
-  const quickBarTurnKey = `${state.turn}-${state.turnNumber}-${activeCoins}`;
-  const affordableUpgrades = useMemo(() => {
-    if (state.gameOver || state.doubleStep || targetingUpgrade || isAnimating) {
-      return [];
-    }
-    return UPGRADE_LIST.filter(
-      (def) =>
-        activeCoins >= def.cost && getEligibleSquaresForUpgrade(state, def.type).length > 0,
-    );
-  }, [state, activeCoins, targetingUpgrade, isAnimating]);
-
-  const showQuickMarketBar =
-    affordableUpgrades.length > 0 && quickBarDismissedKey !== quickBarTurnKey;
-
   const showForkTauntButton = Boolean(
     state.forkAlert &&
       state.forkAlert.id !== usedForkAlertId &&
@@ -401,22 +458,24 @@ export function App() {
     }, 1450);
   }, [state.forkAlert]);
 
-  // Strictly filter secret toasts on render so previous player's buff never leaks for even 1 frame
-  const safeVisibleToasts = useMemo(
-    () => visibleToasts.filter((t) => !t.secretForColor || t.secretForColor === state.turn),
-    [visibleToasts, state.turn],
-  );
+  const safeInlineAlert = useMemo(() => {
+    if (!inlineAlert) return null;
+    if (inlineAlert.secretForColor && inlineAlert.secretForColor !== state.turn) {
+      return null;
+    }
+    return inlineAlert;
+  }, [inlineAlert, state.turn]);
 
-  const pushLocalToast = useCallback((toast: Omit<ToastNotification, 'id'>) => {
-    const id = `local_toast_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
-    setVisibleToasts((prev) => [{ ...toast, id }, ...prev].slice(0, 3));
-    window.setTimeout(() => {
-      setVisibleToasts((prev) => prev.filter((t) => t.id !== id));
+  const pushLocalAlert = useCallback((alert: Omit<ToastNotification, 'id'>) => {
+    const id = `local_alert_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
+    setInlineAlert({ ...alert, id });
+    if (inlineAlertTimerRef.current !== null) {
+      window.clearTimeout(inlineAlertTimerRef.current);
+    }
+    inlineAlertTimerRef.current = window.setTimeout(() => {
+      setInlineAlert((cur) => (cur?.id === id ? null : cur));
+      inlineAlertTimerRef.current = null;
     }, 3200);
-  }, []);
-
-  const handleDismissToast = useCallback((id: string) => {
-    setVisibleToasts((prev) => prev.filter((t) => t.id !== id));
   }, []);
 
   const handleResetGame = useCallback(() => {
@@ -425,15 +484,17 @@ export function App() {
     clearAllFreezeTimers();
     setSniperSequence(null);
     setFrozenSquares({});
+    setCoinGainByColor({});
+    setInlineAlert(null);
     lastMoveWasSniperRef.current = null;
     dispatch({ type: 'RESET_GAME' });
     setSelectedSquare(null);
     setTargetingUpgrade(null);
     setPendingPromotion(null);
     setActiveEffects([]);
-    setVisibleToasts([]);
     setGameOverDismissed(false);
-    setQuickBarDismissedKey(null);
+    setGameOverModalReady(false);
+    setShowCheckmateSequence(false);
     setActiveForkTaunt(null);
     setUsedForkAlertId(null);
     setActiveCheckFx(null);
@@ -446,6 +507,18 @@ export function App() {
       window.clearTimeout(checkFxTimerRef.current);
       checkFxTimerRef.current = null;
     }
+    if (checkmateModalTimerRef.current !== null) {
+      window.clearTimeout(checkmateModalTimerRef.current);
+      checkmateModalTimerRef.current = null;
+    }
+    if (inlineAlertTimerRef.current !== null) {
+      window.clearTimeout(inlineAlertTimerRef.current);
+      inlineAlertTimerRef.current = null;
+    }
+    for (const timerId of Object.values(coinGainTimersRef.current)) {
+      if (timerId !== undefined) window.clearTimeout(timerId);
+    }
+    coinGainTimersRef.current = {};
     setShakeKey(0);
   }, [clearSniperTimers, clearAllFreezeTimers]);
 
@@ -474,16 +547,6 @@ export function App() {
       setTargetingUpgrade(upgradeType);
     },
     [isAnimating, selectedSquare, state, targetingUpgrade],
-  );
-
-  const handlePickFromQuickBar = useCallback(
-    (upgradeType: UpgradeType) => {
-      soundEngine.unlock();
-      if (isAnimating) return;
-      setSelectedSquare(null);
-      setTargetingUpgrade(upgradeType);
-    },
-    [isAnimating],
   );
 
   /** Triggers the 450ms Bishop Sniper sequence (Aim -> Fire -> Commit). */
@@ -552,7 +615,7 @@ export function App() {
           hasModifier(state.pieceModifiers, square, 'gold_mine')
         ) {
           soundEngine.playReject();
-          pushLocalToast({
+          pushLocalAlert({
             title: 'KALKAN EKLENEMEZ!',
             subtitle: 'Altın madenine kalkan eklenemez!',
             variant: 'warning',
@@ -622,7 +685,7 @@ export function App() {
       targetingUpgrade,
       selectedSquare,
       legalMoves,
-      pushLocalToast,
+      pushLocalAlert,
       triggerBishopSniperAttack,
       triggerFreeze,
       clearFreezeForSquares,
@@ -795,16 +858,6 @@ export function App() {
               </div>
             )}
 
-            {showQuickMarketBar && (
-              <QuickMarketBar
-                turn={state.turn}
-                coins={activeCoins}
-                affordableUpgrades={affordableUpgrades}
-                onPickUpgrade={handlePickFromQuickBar}
-                onDismiss={() => setQuickBarDismissedKey(quickBarTurnKey)}
-              />
-            )}
-
             <ChessBoard
               state={state}
               selectedSquare={selectedSquare}
@@ -815,6 +868,7 @@ export function App() {
               sniperSequence={sniperSequence}
               activeForkTaunt={activeForkTaunt}
               activeCheckFx={activeCheckFx}
+              showCheckmateSequence={showCheckmateSequence}
               frozenSquares={frozenSquares}
               isAnimating={isAnimating}
               shakeKey={shakeKey}
@@ -856,6 +910,8 @@ export function App() {
           <aside className="lg:col-span-5 xl:col-span-5 flex flex-col gap-4">
             <PlayerStatusPanel
               state={state}
+              coinGainByColor={coinGainByColor}
+              inlineAlert={safeInlineAlert}
               onSkipDoubleStep={handleSkipDoubleStep}
             />
 
@@ -873,9 +929,6 @@ export function App() {
         </div>
       </main>
 
-      {/* Live Retro Toast Notifications (filtered for hidden buff privacy) */}
-      <ToastStack toasts={safeVisibleToasts} onDismiss={handleDismissToast} />
-
       {/* Modals */}
       {pendingPromotion && (
         <PromotionModal
@@ -885,9 +938,10 @@ export function App() {
         />
       )}
 
-      {state.gameOver && !gameOverDismissed && (
+      {state.gameOver && gameOverModalReady && !gameOverDismissed && (
         <GameOverModal
           gameOver={state.gameOver}
+          turnNumber={state.turnNumber}
           stats={state.stats}
           onNewGame={handleResetGame}
           onClose={() => setGameOverDismissed(true)}

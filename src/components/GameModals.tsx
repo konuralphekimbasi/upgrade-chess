@@ -72,6 +72,7 @@ export const PromotionModal: React.FC<PromotionModalProps> = ({
 
 interface GameOverModalProps {
   gameOver: GameOverState;
+  turnNumber: number;
   stats: MatchStats;
   onNewGame: () => void;
   onClose: () => void;
@@ -79,13 +80,25 @@ interface GameOverModalProps {
 
 export const GameOverModal: React.FC<GameOverModalProps> = ({
   gameOver,
+  turnNumber,
   stats,
   onNewGame,
   onClose,
 }) => {
+  const totalCoinsEarned = stats.pointsEarned.w + stats.pointsEarned.b;
+  const arcadeWinnerTitle =
+    gameOver.winner === 'w'
+      ? 'WHITE WINS!'
+      : gameOver.winner === 'b'
+        ? 'BLACK WINS!'
+        : 'DRAW GAME';
+
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-[#06040d]/85 p-4">
-      <div className="w-full max-w-md rounded-none bg-[#17122b] border-4 border-[#facc15] p-6 pixel-shadow-lg relative">
+    <div
+      data-testid="game-over-modal"
+      className="fixed inset-0 z-50 flex items-center justify-center bg-[#06040d]/55 p-4 animate-pixel-toast"
+    >
+      <div className="w-full max-w-md rounded-none bg-[#17122b]/95 border-4 border-[#facc15] p-6 pixel-shadow-lg relative">
         <button
           type="button"
           onClick={onClose}
@@ -99,23 +112,32 @@ export const GameOverModal: React.FC<GameOverModalProps> = ({
           <div className="w-16 h-14 bg-[#2b1c07] border-4 border-[#facc15] flex items-center justify-center mb-3 pixel-shadow-sm">
             <PixelCrownIcon className="w-10 h-8" />
           </div>
+          {gameOver.reason === 'checkmate' && (
+            <div className="font-pixel-title text-[10px] text-[#fb923c] tracking-widest mb-1">
+              CHECKMATE!
+            </div>
+          )}
           <h2 className="font-pixel-title text-base sm:text-lg text-[#fef08a] leading-snug">
-            {gameOver.headline.toUpperCase()}
+            {arcadeWinnerTitle}
           </h2>
-          <p className="text-sm text-[#d9d2f5] mt-2">{gameOver.detail}</p>
+          <p className="text-xs font-bold text-[#4ade80] mt-1">
+            {gameOver.headline}
+          </p>
+          <p className="text-xs text-[#d9d2f5] mt-1">{gameOver.detail}</p>
         </div>
 
         <div className="grid grid-cols-2 gap-2.5 mb-5">
           <div className="bg-[#110d21] border-2 border-[#3c2f66] p-3 text-center">
-            <div className="text-[11px] text-[#a599d4]">Toplam Hamle</div>
+            <div className="text-[11px] text-[#a599d4]">Toplam Tur</div>
             <div className="font-pixel-title text-sm text-[#f4f1ff] mt-1">
-              {stats.totalMoves}
+              {turnNumber}
             </div>
           </div>
           <div className="bg-[#110d21] border-2 border-[#3c2f66] p-3 text-center">
-            <div className="text-[11px] text-[#a599d4]">Kırılan Kalkan</div>
-            <div className="font-pixel-title text-sm text-[#38bdf8] mt-1">
-              {stats.shieldsBroken}
+            <div className="text-[11px] text-[#a599d4]">Toplam Coin</div>
+            <div className="font-pixel-title text-sm text-[#facc15] mt-1 inline-flex items-center gap-1.5">
+              <PixelCoinIcon className="w-4 h-4" />
+              <span>{totalCoinsEarned}</span>
             </div>
           </div>
           <div className="bg-[#110d21] border-2 border-[#3c2f66] p-3 text-center">
@@ -141,16 +163,17 @@ export const GameOverModal: React.FC<GameOverModalProps> = ({
         <div className="flex items-center gap-2.5">
           <button
             type="button"
+            data-testid="rematch-btn"
             onClick={onNewGame}
-            className="flex-1 inline-flex items-center justify-center gap-2 px-4 py-3 rounded-none bg-[#4ade80] hover:bg-[#86efac] border-4 border-[#06040d] text-[#06040d] font-pixel-title text-[10px] pixel-btn cursor-pointer"
+            className="flex-1 inline-flex items-center justify-center gap-2 px-4 py-3 rounded-none bg-[#4ade80] hover:bg-[#86efac] border-4 border-[#06040d] text-[#06040d] font-pixel-title text-[9px] sm:text-[10px] pixel-btn cursor-pointer"
           >
             <RotateCcw className="w-4 h-4" />
-            YENİ OYUN
+            REMATCH / YENİ OYUN
           </button>
           <button
             type="button"
             onClick={onClose}
-            className="px-4 py-3 rounded-none bg-[#231b42] hover:bg-[#31265c] border-4 border-[#06040d] text-[#f4f1ff] font-pixel-title text-[10px] pixel-btn cursor-pointer"
+            className="px-3.5 py-3 rounded-none bg-[#231b42] hover:bg-[#31265c] border-4 border-[#06040d] text-[#f4f1ff] font-pixel-title text-[9px] pixel-btn cursor-pointer"
           >
             TAHTA
           </button>

@@ -4,6 +4,7 @@ import {
   PixelBoltIcon,
   PixelCoinIcon,
   PixelCrosshairIcon,
+  PixelCrownIcon,
   PixelForkIcon,
   PixelGoldMineSvg,
   PixelPieceSvg,
@@ -38,6 +39,7 @@ interface ChessBoardProps {
   sniperSequence: SniperAnimationState | null;
   activeForkTaunt: ForkAlert | null;
   activeCheckFx: CheckAlert | null;
+  showCheckmateSequence: boolean;
   frozenSquares: Record<string, FrozenSquareEntry>;
   isAnimating: boolean;
   shakeKey: number;
@@ -94,6 +96,35 @@ const ICE_DROPLET_VECTORS: ReadonlyArray<{ dx: string; dy: string }> = [
   { dx: '-14px', dy: '-10px' },
 ];
 
+// 20 square pixel particles erupting 360° from the checkmated King
+const CHECKMATE_PARTICLES: ReadonlyArray<{
+  mx: string;
+  my: string;
+  color: string;
+  size: string;
+}> = [
+  { mx: '-68px', my: '-62px', color: 'bg-[#ef4444]', size: 'w-2.5 h-2.5' },
+  { mx: '-34px', my: '-78px', color: 'bg-[#facc15]', size: 'w-2 h-2' },
+  { mx: '0px', my: '-86px', color: 'bg-[#ffffff]', size: 'w-2.5 h-2.5' },
+  { mx: '38px', my: '-74px', color: 'bg-[#f97316]', size: 'w-2 h-2' },
+  { mx: '72px', my: '-56px', color: 'bg-[#ef4444]', size: 'w-2.5 h-2.5' },
+  { mx: '84px', my: '-22px', color: 'bg-[#facc15]', size: 'w-2 h-2' },
+  { mx: '88px', my: '12px', color: 'bg-[#ffffff]', size: 'w-2.5 h-2.5' },
+  { mx: '74px', my: '48px', color: 'bg-[#f97316]', size: 'w-2 h-2' },
+  { mx: '52px', my: '72px', color: 'bg-[#ef4444]', size: 'w-2.5 h-2.5' },
+  { mx: '18px', my: '84px', color: 'bg-[#facc15]', size: 'w-2 h-2' },
+  { mx: '-20px', my: '82px', color: 'bg-[#f97316]', size: 'w-2.5 h-2.5' },
+  { mx: '-56px', my: '68px', color: 'bg-[#ef4444]', size: 'w-2 h-2' },
+  { mx: '-78px', my: '42px', color: 'bg-[#ffffff]', size: 'w-2.5 h-2.5' },
+  { mx: '-86px', my: '6px', color: 'bg-[#f97316]', size: 'w-2 h-2' },
+  { mx: '-80px', my: '-28px', color: 'bg-[#facc15]', size: 'w-2.5 h-2.5' },
+  { mx: '-46px', my: '-40px', color: 'bg-[#ffffff]', size: 'w-1.5 h-1.5' },
+  { mx: '46px', my: '-38px', color: 'bg-[#facc15]', size: 'w-1.5 h-1.5' },
+  { mx: '48px', my: '36px', color: 'bg-[#ef4444]', size: 'w-1.5 h-1.5' },
+  { mx: '-44px', my: '38px', color: 'bg-[#f97316]', size: 'w-1.5 h-1.5' },
+  { mx: '6px', my: '-52px', color: 'bg-[#ef4444]', size: 'w-2 h-2' },
+];
+
 /** Returns exact square center in 800x800 SVG overlay space. */
 function getSquareCenter(square: Square, flipped: boolean): { x: number; y: number } {
   const fileIdx = FILES.indexOf(square[0] as (typeof FILES)[number]);
@@ -113,6 +144,7 @@ export const ChessBoard: React.FC<ChessBoardProps> = ({
   sniperSequence,
   activeForkTaunt,
   activeCheckFx,
+  showCheckmateSequence,
   frozenSquares,
   isAnimating,
   shakeKey,
@@ -199,11 +231,15 @@ export const ChessBoard: React.FC<ChessBoardProps> = ({
       className="relative w-full max-w-[660px] mx-auto select-none"
       data-sniper-phase={sniperSequence?.phase ?? 'idle'}
     >
-      {/* Arcade Cabinet Outer Bezel with Screen Shake */}
+      {/* Arcade Cabinet Outer Bezel with Screen Shake (Mega-shake on Checkmate!) */}
       <div
-        key={shakeKey}
+        key={showCheckmateSequence ? `mate-shake-${shakeKey}` : shakeKey}
         className={`rounded-none p-2 sm:p-3 bg-[#17122b] border-4 border-[#5a468c] pixel-shadow-lg ${
-          shakeKey > 0 ? 'animate-board-shake' : ''
+          showCheckmateSequence
+            ? 'animate-board-mega-shake'
+            : shakeKey > 0
+              ? 'animate-board-shake'
+              : ''
         }`}
       >
         {/* Targeting Mode Banner */}
@@ -307,6 +343,9 @@ export const ChessBoard: React.FC<ChessBoardProps> = ({
                 const isForkTauntKnight = activeForkTaunt?.knightSquare === sq;
                 const isForkTauntTarget = forkTargetSet.has(sq);
                 const isCheckFlashKing = activeCheckFx?.kingSquare === sq;
+                const isCheckmatedKing =
+                  state.gameOver?.reason === 'checkmate' &&
+                  state.gameOver.checkmatedKingSquare === sq;
                 const frozenEntry = piece ? frozenSquares[sq] : undefined;
 
                 return (
@@ -393,17 +432,20 @@ export const ChessBoard: React.FC<ChessBoardProps> = ({
                       <span className="absolute inset-1 border-4 border-[#ef4444] bg-[#ef4444]/15 pointer-events-none z-20" />
                     )}
 
-                    {/* 16x16 Pixel Art Piece OR Transformed Gold Mine Sprite (+ Bottom-to-Top Ice Statue Overlay) */}
+                    {/* 16x16 Pixel Art Piece OR Transformed Gold Mine Sprite (+ Ice Statue / Fallen King Overlays) */}
                     {piece && (
                       <div
                         key={frozenEntry ? `piece-frozen-${frozenEntry.seq}` : 'piece-normal'}
+                        data-checkmated-king={isCheckmatedKing ? 'true' : undefined}
                         className={[
                           'relative z-10 w-[82%] h-[82%] opacity-100 mix-blend-normal [isolation:isolate]',
-                          frozenEntry
-                            ? 'animate-piece-freeze'
-                            : (isSelected || isForkTauntKnight) && !isGoldMinePiece
-                              ? 'animate-pixel-bounce'
-                              : '',
+                          isCheckmatedKing
+                            ? 'animate-king-topple'
+                            : frozenEntry
+                              ? 'animate-piece-freeze'
+                              : (isSelected || isForkTauntKnight) && !isGoldMinePiece
+                                ? 'animate-pixel-bounce'
+                                : '',
                           isRecoiling ? 'animate-pixel-recoil' : '',
                           sniperFireBurst && !sniperSequence?.willBeBlocked
                             ? 'animate-sniper-hit'
@@ -417,6 +459,17 @@ export const ChessBoard: React.FC<ChessBoardProps> = ({
                           <PixelGoldMineSvg color={piece.color} />
                         ) : (
                           <PixelPieceSvg type={piece.type} color={piece.color} />
+                        )}
+
+                        {/* Separate Charred Ash King Overlay after Checkmate explosion */}
+                        {isCheckmatedKing && (
+                          <span
+                            data-testid="charred-king-overlay"
+                            aria-hidden="true"
+                            className="absolute inset-0 z-20 pointer-events-none animate-king-charred"
+                          >
+                            <PixelPieceSvg type="k" color={piece.color} charred />
+                          </span>
                         )}
 
                         {/* Exact Piece Silhouette Ice Sculpture climbing bottom-to-top via clip-path */}
@@ -434,6 +487,40 @@ export const ChessBoard: React.FC<ChessBoardProps> = ({
                           </span>
                         )}
                       </div>
+                    )}
+
+                    {/* Checkmate 8-Bit Explosion Core, 20 Pixel Particles & Flying Spinning Crown */}
+                    {isCheckmatedKing && showCheckmateSequence && (
+                      <span
+                        data-testid="checkmate-explosion"
+                        aria-hidden="true"
+                        className="absolute inset-0 z-35 flex items-center justify-center pointer-events-none overflow-visible"
+                      >
+                        {/* Stage 1: Rapidly expanding bright blast core */}
+                        <span className="absolute w-7 h-7 sm:w-9 sm:h-9 animate-checkmate-core" />
+
+                        {/* Stage 2: 20 colorful square pixel blast particles */}
+                        {CHECKMATE_PARTICLES.map((p, i) => (
+                          <span
+                            key={i}
+                            style={
+                              {
+                                '--mx': p.mx,
+                                '--my': p.my,
+                              } as React.CSSProperties
+                            }
+                            className={`absolute border border-[#06040d] animate-checkmate-particle ${p.size} ${p.color}`}
+                          />
+                        ))}
+
+                        {/* Stage 2: Spinning pixel crown launching off the fallen King */}
+                        <span
+                          data-testid="flying-crown"
+                          className="absolute w-6 h-5 sm:w-8 sm:h-6 animate-flying-crown"
+                        >
+                          <PixelCrownIcon className="w-full h-full" />
+                        </span>
+                      </span>
                     )}
 
                     {/* Thaw Droplets & Floating ILLEGAL MOVE Badge (Square background stays completely untouched) */}
@@ -745,6 +832,35 @@ export const ChessBoard: React.FC<ChessBoardProps> = ({
                 </span>
               </div>
             </div>
+          )}
+
+          {/* ==============================================================
+              CHECKMATE! STAGE 1 STROBE & STAGE 3 GIANT SLAM BANNER
+              ============================================================== */}
+          {showCheckmateSequence && state.gameOver?.reason === 'checkmate' && (
+            <>
+              {/* Stage 1 (0.0s–0.25s): 2-frame white-red retro hit-stop strobe */}
+              <div
+                data-testid="checkmate-strobe"
+                aria-hidden="true"
+                className="absolute inset-0 z-40 pointer-events-none animate-checkmate-strobe"
+              />
+
+              {/* Stage 3 (0.4s–1.45s): Giant "CHECKMATE!" + WHITE/BLACK WINS! slam */}
+              <div
+                data-testid="checkmate-banner"
+                className="absolute left-1/2 top-1/2 z-40 pointer-events-none animate-checkmate-slam"
+              >
+                <div className="px-6 py-4 bg-[#140718] border-[6px] border-[#06040d] shadow-[0_0_0_4px_#facc15,8px_8px_0px_#06040d] flex flex-col items-center gap-2">
+                  <span className="font-pixel-title text-xl sm:text-3xl tracking-wider bg-gradient-to-b from-[#fef08a] via-[#f97316] to-[#dc2626] bg-clip-text text-transparent drop-shadow-[0_4px_0_#06040d] whitespace-nowrap">
+                    CHECKMATE!
+                  </span>
+                  <span className="font-pixel-title text-xs sm:text-sm text-[#fef9c3] tracking-widest whitespace-nowrap">
+                    {state.gameOver.winner === 'w' ? 'WHITE WINS!' : 'BLACK WINS!'}
+                  </span>
+                </div>
+              </div>
+            </>
           )}
 
           {/* ==============================================================

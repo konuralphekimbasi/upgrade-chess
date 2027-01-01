@@ -107,8 +107,13 @@ describe('Tactical Upgrade Chess Engine', () => {
       expect(hasModifier(state.pieceModifiers, 'd5', 'shield')).toBe(false);
       // No capture points awarded
       expect(state.scores.w).toBe(0);
-      // Turn passed to Black
+      // Turn passed to Black and FEN en passant is reset & halfmove incremented
       expect(state.turn).toBe('b');
+      const fenParts = state.fen.split(' ');
+      expect(fenParts[1]).toBe('b');
+      expect(fenParts[3]).toBe('-');
+      expect(Number(fenParts[4])).toBe(1);
+      expect(state.logs[0].message).toContain('Kalkan kırıldı! Sıra geçti.');
       expect(state.stats.shieldsBroken).toBe(1);
       expect(state.lastMove?.intercepted).toBe(true);
 
@@ -118,6 +123,26 @@ describe('Tactical Upgrade Chess Engine', () => {
       const boardAfter = new Chess(state.fen);
       expect(boardAfter.get('d5')).toEqual({ color: 'w', type: 'r' });
       expect(state.scores.w).toBe(9);
+    });
+
+    it('clears pending en passant square in FEN and passes turn to White when Black breaks White shield', () => {
+      // White just pushed e2->e4 (en passant square e3 active), Black bishop on d4 attacks White shielded knight on c3
+      let state = createInitialGameState({
+        fen: '4k3/8/8/8/3bP3/2N5/8/4K3 b - e3 0 1',
+        initialModifiers: {
+          c3: [{ id: 's2', type: 'shield', charges: 1, purchasedOnTurn: 1 }],
+        },
+      });
+
+      state = applyMove(state, 'd4', 'c3');
+      expect(state.turn).toBe('w');
+      const parts = state.fen.split(' ');
+      expect(parts[1]).toBe('w');
+      expect(parts[3]).toBe('-');
+      expect(Number(parts[5])).toBe(2);
+      expect(hasModifier(state.pieceModifiers, 'c3', 'shield')).toBe(false);
+      expect(new Chess(state.fen).get('c3')).toEqual({ color: 'w', type: 'n' });
+      expect(new Chess(state.fen).get('d4')).toEqual({ color: 'b', type: 'b' });
     });
 
     it('Armor Piercing ignores Shield and captures immediately', () => {
@@ -436,6 +461,7 @@ describe('Tactical Upgrade Chess Engine', () => {
       mateState = applyMove(mateState, 'g2', 'g4');
       mateState = applyMove(mateState, 'd8', 'h4');
       expect(mateState.gameOver?.reason).toBe('checkmate');
+      expect(mateState.gameOver?.checkmatedKingSquare).toBe('e1');
       expect(mateState.checkAlert).toBeNull();
     });
   });

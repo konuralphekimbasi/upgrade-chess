@@ -797,6 +797,203 @@
   animation: laserKingSpark 0.95s steps(6) forwards;
 }
 
+/* ============================================================
+   EPIC 4-STAGE 8-BIT CHECKMATE EXPLOSION & SLAM ANIMATIONS
+   0.00s–0.25s: Hit-stop strobe & core flash
+   0.25s–0.90s: Heavy mega-shake, 20 particles, flying crown, toppled charred King
+   0.40s–1.45s: Giant "CHECKMATE!" slam banner
+   ============================================================ */
+
+@keyframes checkmateStrobe {
+  0% {
+    opacity: 0.9;
+    background-color: #ffffff;
+  }
+  45% {
+    opacity: 0.65;
+    background-color: #ef4444;
+  }
+  85% {
+    opacity: 0.3;
+    background-color: #fef08a;
+  }
+  100% {
+    opacity: 0;
+    background-color: transparent;
+  }
+}
+
+@keyframes checkmateBlastCore {
+  0% {
+    opacity: 1;
+    transform: scale(0.35);
+    background-color: #ffffff;
+    box-shadow: 0 0 0 4px #fef08a;
+  }
+  35% {
+    opacity: 1;
+    transform: scale(1.25);
+    background-color: #fef08a;
+    box-shadow: 0 0 0 8px #f97316;
+  }
+  70% {
+    opacity: 0.9;
+    transform: scale(1.75);
+    background-color: #ef4444;
+    box-shadow: 0 0 0 12px rgba(239, 68, 68, 0.45);
+  }
+  100% {
+    opacity: 0;
+    transform: scale(2.1);
+    background-color: transparent;
+    box-shadow: 0 0 0 0 transparent;
+  }
+}
+
+@keyframes boardMegaShake {
+  0% { transform: translate(0, 0); }
+  12% { transform: translate(-10px, 6px); }
+  25% { transform: translate(10px, -8px); }
+  38% { transform: translate(-8px, -6px); }
+  52% { transform: translate(8px, 6px); }
+  66% { transform: translate(-6px, 4px); }
+  82% { transform: translate(5px, -4px); }
+  100% { transform: translate(0, 0); }
+}
+
+@keyframes checkmateParticle {
+  0% {
+    opacity: 0;
+    transform: translate(0, 0) scale(0.6);
+  }
+  10% {
+    opacity: 1;
+    transform: translate(calc(var(--mx) * 0.25), calc(var(--my) * 0.25)) scale(1.15);
+  }
+  65% {
+    opacity: 1;
+    transform: translate(calc(var(--mx) * 0.85), calc(var(--my) * 0.85)) scale(1);
+  }
+  100% {
+    opacity: 0;
+    transform: translate(var(--mx), var(--my)) scale(0.45);
+  }
+}
+
+@keyframes flyingCrownArc {
+  0% {
+    opacity: 0;
+    transform: translate(0px, 0px) rotate(0deg) scale(0.6);
+  }
+  12% {
+    opacity: 1;
+    transform: translate(10px, -28px) rotate(60deg) scale(1.15);
+  }
+  35% {
+    opacity: 1;
+    transform: translate(28px, -54px) rotate(160deg) scale(1.25);
+  }
+  60% {
+    opacity: 1;
+    transform: translate(48px, -36px) rotate(270deg) scale(1.1);
+  }
+  85% {
+    opacity: 0.85;
+    transform: translate(64px, 6px) rotate(380deg) scale(0.95);
+  }
+  100% {
+    opacity: 0;
+    transform: translate(74px, 34px) rotate(450deg) scale(0.75);
+  }
+}
+
+@keyframes kingToppleFall {
+  0% {
+    transform: rotate(0deg) translate(0px, 0px);
+  }
+  35% {
+    transform: rotate(35deg) translate(2px, -3px);
+  }
+  70% {
+    transform: rotate(75deg) translate(4px, 1px);
+  }
+  100% {
+    transform: rotate(90deg) translate(4px, 3px);
+  }
+}
+
+@keyframes kingCharredReveal {
+  0% {
+    opacity: 0;
+  }
+  100% {
+    opacity: 1;
+  }
+}
+
+@keyframes checkmateBannerSlam {
+  0% {
+    opacity: 0;
+    transform: translate(-50%, -95px) scale(1.6);
+  }
+  22% {
+    opacity: 1;
+    transform: translate(-50%, -50%) scale(0.92);
+  }
+  42% {
+    opacity: 1;
+    transform: translate(-50%, -56%) scale(1.08);
+  }
+  62% {
+    opacity: 1;
+    transform: translate(-50%, -50%) scale(1);
+  }
+  86% {
+    opacity: 1;
+    transform: translate(-50%, -50%) scale(1);
+  }
+  100% {
+    opacity: 0;
+    transform: translate(-50%, -54%) scale(0.95);
+  }
+}
+
+.animate-checkmate-strobe {
+  animation: checkmateStrobe 0.25s steps(3) forwards;
+}
+
+.animate-checkmate-core {
+  animation: checkmateBlastCore 0.34s steps(4) forwards;
+}
+
+.animate-board-mega-shake {
+  animation: boardMegaShake 0.52s steps(6) 0.22s;
+}
+
+.animate-checkmate-particle {
+  opacity: 0;
+  animation: checkmateParticle 0.72s steps(6) 0.22s forwards;
+}
+
+.animate-flying-crown {
+  opacity: 0;
+  animation: flyingCrownArc 0.92s steps(8) 0.22s forwards;
+}
+
+.animate-king-topple {
+  animation: kingToppleFall 0.36s steps(4) 0.24s forwards;
+}
+
+.animate-king-charred {
+  opacity: 0;
+  animation: kingCharredReveal 0.22s steps(2) 0.24s forwards;
+}
+
+.animate-checkmate-slam {
+  opacity: 0;
+  animation: checkmateBannerSlam 1.15s steps(4) 0.38s forwards;
+}
+
 /* Retro square scrollbar */
 ::-webkit-scrollbar {
   width: 8px;

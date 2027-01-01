@@ -223,6 +223,8 @@ export interface GameOverState {
   winner: Color | null;
   headline: string;
   detail: string;
+  /** Square of the checkmated King (populated when reason === 'checkmate') */
+  checkmatedKingSquare?: Square;
 }
 
 export interface MatchStats {

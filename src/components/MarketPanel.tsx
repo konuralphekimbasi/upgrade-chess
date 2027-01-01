@@ -87,18 +87,39 @@ export const MarketPanel: React.FC<MarketPanelProps> = ({
 
   const activeCoins = state.scores[state.turn];
   const marketLocked = Boolean(state.gameOver || state.doubleStep);
+  const affordableCount = marketLocked
+    ? 0
+    : UPGRADE_LIST.filter(
+        (def) =>
+          activeCoins >= def.cost &&
+          getEligibleSquaresForUpgrade(state, def.type).length > 0,
+      ).length;
+  const hasAffordableUpgrade = affordableCount > 0;
 
   return (
-    <section className="rounded-none bg-[#17122b] border-4 border-[#5a468c] p-3.5 sm:p-4 pixel-shadow">
+    <section
+      data-testid="market-panel"
+      data-has-affordable={hasAffordableUpgrade ? 'true' : 'false'}
+      className={`rounded-none bg-[#17122b] border-4 p-3.5 sm:p-4 pixel-shadow transition-colors ${
+        hasAffordableUpgrade ? 'border-[#facc15]' : 'border-[#5a468c]'
+      }`}
+    >
       <div className="flex items-center justify-between gap-2 mb-3 pb-2.5 border-b-2 border-[#2f2552]">
         <div className="flex items-center gap-2.5">
           <div className="p-1.5 bg-[#08291b] border-2 border-[#4ade80]">
             <PixelCoinIcon className="w-5 h-5" />
           </div>
           <div>
-            <h2 className="font-pixel-title text-[11px] sm:text-xs text-[#fef9c3] tracking-wide">
-              MARKET
-            </h2>
+            <div className="flex items-center gap-2">
+              <h2 className="font-pixel-title text-[11px] sm:text-xs text-[#fef9c3] tracking-wide">
+                MARKET
+              </h2>
+              {hasAffordableUpgrade && (
+                <span className="px-1.5 py-0.5 bg-[#2b1c07] border border-[#facc15] text-[#facc15] font-pixel-title text-[7px] animate-pixel-target">
+                  {affordableCount} HAZIR!
+                </span>
+              )}
+            </div>
             <p className="text-xs text-[#a599d4] mt-0.5">
               Aktif Oyuncu:{' '}
               <span className="text-[#4ade80] font-bold">
@@ -169,7 +190,7 @@ export const MarketPanel: React.FC<MarketPanelProps> = ({
                 isTargeting
                   ? accent.activeCard
                   : isAvailable
-                    ? `bg-[#120e24] border-[#3c2f66] ${accent.hoverCard} cursor-pointer`
+                    ? `bg-[#191433] border-[#facc15] ${accent.hoverCard} cursor-pointer`
                     : 'bg-[#100c1e] border-[#282042] opacity-55 cursor-not-allowed',
               ]
                 .filter(Boolean)
