@@ -84,12 +84,12 @@ export const UPGRADE_CATALOG: Record<UpgradeType, UpgradeDefinition> = {
   shield: {
     type: 'shield',
     name: 'Kalkan',
-    cost: 3,
+    cost: 5,
     eligiblePieces: ['p', 'n', 'b', 'r', 'q'],
-    eligibleLabel: 'Şah hariç tüm taşlar',
-    shortDesc: '1 kez ele geçirilmeyi engeller ve saldırıyı püskürtür.',
+    eligibleLabel: 'Şah hariç • Maçta 1 kez',
+    shortDesc: 'Maçta 1 kez alınır. 1 kez ele geçirilmeyi engeller ve saldırıyı püskürtür.',
     detailedDesc:
-      'Rakip bu taşı almaya çalışırsa kalkan kırılır, taş yerinde kalır ve saldıran taş kendi karesine geri döner (sıra geçer).',
+      'Her oyuncu maç boyunca yalnızca 1 kez satın alabilir. Rakip bu taşı almaya çalışırsa kalkan kırılır, taş yerinde kalır ve saldıran taş kendi karesine geri döner (sıra geçer).',
     accent: 'sky',
   },
   double_step: {
@@ -106,18 +106,18 @@ export const UPGRADE_CATALOG: Record<UpgradeType, UpgradeDefinition> = {
   armor_piercing: {
     type: 'armor_piercing',
     name: 'Zırh Delici',
-    cost: 5,
-    eligiblePieces: ['n', 'b', 'q'],
-    eligibleLabel: 'At / Fil / Vezir',
+    cost: 2,
+    eligiblePieces: ['p', 'n', 'b', 'r', 'q', 'k'],
+    eligibleLabel: 'Tüm taşlar (Şah dahil)',
     shortDesc: 'Rakip taşların Kalkanını yok sayarak doğrudan ele geçirir.',
     detailedDesc:
-      'Kalıcı yetenek: Kalkanlı bir rakip taşa saldırdığında kalkanı parçalar ve taşı anında tahtadan kaldırır.',
+      'Şah dahil saldırabilen tüm taşlar kullanabilir: Kalkanlı bir rakip taşa saldırdığında kalkanı parçalar ve taşı anında tahtadan kaldırır.',
     accent: 'rose',
   },
   gold_mine: {
     type: 'gold_mine',
     name: 'Altın Madeni',
-    cost: 2,
+    cost: 1,
     eligiblePieces: ['p'],
     eligibleLabel: 'Sadece Piyon',
     shortDesc: '4 tur boyunca coin biriktirir (+4 Coin), sonra normal piyona döner.',
@@ -126,6 +126,8 @@ export const UPGRADE_CATALOG: Record<UpgradeType, UpgradeDefinition> = {
     accent: 'emerald',
   },
 };
+
+export const ARMOR_PIERCING_COST = UPGRADE_CATALOG.armor_piercing.cost;
 
 export const UPGRADE_LIST: UpgradeDefinition[] = [
   UPGRADE_CATALOG.shield,
@@ -295,6 +297,8 @@ export interface GameState {
   turn: Color;
   turnNumber: number;
   scores: Record<Color, number>;
+  /** Tracks one-time-per-match Shield purchase limit for each player */
+  shieldPurchasedBy: Record<Color, boolean>;
   pieceModifiers: PieceModifiersMap;
   /** Pieces captured BY each player (e.g. capturedBy.w contains black pieces White took) */
   capturedBy: Record<Color, PieceSymbol[]>;

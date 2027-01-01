@@ -157,8 +157,11 @@ export const MarketPanel: React.FC<MarketPanelProps> = ({
         {UPGRADE_LIST.map((def) => {
           const accent = ACCENT_STYLES[def.accent];
           const eligibleSquares = getEligibleSquaresForUpgrade(state, def.type);
+          const isShieldUsed =
+            def.type === 'shield' && state.shieldPurchasedBy[state.turn];
           const canAfford = activeCoins >= def.cost;
-          const isAvailable = !marketLocked && canAfford && eligibleSquares.length > 0;
+          const isAvailable =
+            !marketLocked && !isShieldUsed && canAfford && eligibleSquares.length > 0;
           const isTargeting = targetingUpgrade === def.type;
           const isShaking = rejectedKey?.type === def.type;
 
@@ -182,6 +185,7 @@ export const MarketPanel: React.FC<MarketPanelProps> = ({
               type="button"
               data-testid={`market-card-${def.type}`}
               data-sword-rescue={isSwordRescueCard ? 'true' : undefined}
+              data-shield-used={isShieldUsed ? 'true' : undefined}
               aria-disabled={!isAvailable}
               onClick={handleClick}
               className={[
@@ -235,7 +239,11 @@ export const MarketPanel: React.FC<MarketPanelProps> = ({
                 </span>
 
                 <span className="text-[10px] font-bold truncate">
-                  {isTargeting ? (
+                  {isShieldUsed ? (
+                    <span className="font-pixel-title text-[7px] text-[#f87171]">
+                      KULLANILDI
+                    </span>
+                  ) : isTargeting ? (
                     <span className="text-[#4ade80]">SEÇ...</span>
                   ) : directTargetOk && selectedSquare ? (
                     <span className="text-[#facc15]">

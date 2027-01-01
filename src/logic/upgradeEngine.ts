@@ -1,5 +1,6 @@
 import { Chess, type Move, type PieceSymbol, type Square } from 'chess.js';
 import {
+  ARMOR_PIERCING_COST,
   CAPTURE_POINTS,
   COLOR_NAMES_TR,
   GOLD_MINE_MAX_COINS,
@@ -81,11 +82,11 @@ function findKingSquare(chess: Chess, color: Color): Square | undefined {
 
 /**
  * Checks whether `color` can legally capture `targetSquare` with Armor Piercing
- * (Zırh Delici — 5 Coin) to save themselves from checkmate danger:
+ * (Zırh Delici — 2 Coin) to save themselves from checkmate danger:
  *  1) Either `color` already has a friendly piece with `armor_piercing` that can
  *     legally capture `targetSquare`, OR
- *  2) `color` has enough Coin (>= 5) AND at least one eligible non-Gold-Mine
- *     piece (Knight, Bishop, Queen) that can legally capture `targetSquare`.
+ *  2) `color` has enough Coin (>= ARMOR_PIERCING_COST) AND at least one eligible
+ *     non-Gold-Mine piece (all pieces including King) that can legally capture `targetSquare`.
  */
 function canSaveWithArmorPiercing(
   state: GameState,
@@ -105,8 +106,8 @@ function canSaveWithArmorPiercing(
   );
   if (alreadyEquippedCanCapture) return true;
 
-  // Or has enough Coin to buy Armor Piercing for an eligible N/B/Q that can capture targetSquare
-  if (state.scores[color] < apDef.cost) return false;
+  // Or has enough Coin to buy Armor Piercing for any eligible attacking piece (including King!)
+  if (state.scores[color] < ARMOR_PIERCING_COST) return false;
 
   return legalMoves.some((m) => {
     if (m.to !== targetSquare) return false;
@@ -413,6 +414,7 @@ export function createInitialGameState(options: CreateGameOptions = {}): GameSta
     turn: chess.turn(),
     turnNumber: chess.moveNumber(),
     scores: { w: startingScores.w, b: startingScores.b },
+    shieldPurchasedBy: { w: false, b: false },
     pieceModifiers: options.initialModifiers ? cloneModifiers(options.initialModifiers) : {},
     capturedBy: { w: [], b: [] },
     lastMove: null,
@@ -463,6 +465,10 @@ export function canApplyUpgrade(
     };
   }
 
+  if (upgradeType === 'shield' && state.shieldPurchasedBy[state.turn]) {
+    return { ok: false, reason: 'Kalkan her oyuncu için maçta yalnızca 1 kez satın alınabilir.' };
+  }
+
   const def = UPGRADE_CATALOG[upgradeType];
   if (state.scores[state.turn] < def.cost) {
     return { ok: false, reason: `Yetersiz Coin (${def.cost} COIN gerekli).` };
@@ -495,6 +501,9 @@ export function canApplyUpgrade(
   if (upgradeType === 'double_step' && hasModifier(state.pieceModifiers, square, 'gold_mine')) {
     return { ok: false, reason: 'Altın madeni hareket edemez!' };
   }
+  if (upgradeType === 'armor_piercing' && hasModifier(state.pieceModifiers, square, 'gold_mine')) {
+    return { ok: false, reason: 'Altın madeni saldıramaz!' };
+  }
 
   return { ok: true };
 }
@@ -504,6 +513,7 @@ export function getEligibleSquaresForUpgrade(
   upgradeType: UpgradeType,
 ): Square[] {
   if (state.gameOver || state.doubleStep) return [];
+  if (upgradeType === 'shield' && state.shieldPurchasedBy[state.turn]) return [];
   const def = UPGRADE_CATALOG[upgradeType];
   if (state.scores[state.turn] < def.cost) return [];
 
@@ -611,6 +621,10 @@ export function purchaseUpgrade(
       ...state.scores,
       [actor]: state.scores[actor] - def.cost,
     },
+    shieldPurchasedBy:
+      upgradeType === 'shield'
+        ? { ...state.shieldPurchasedBy, [actor]: true }
+        : state.shieldPurchasedBy,
     pieceModifiers: nextModifiers,
     heroicMoveAlert: null,
     logs: [logEntry, ...state.logs].slice(0, 120),

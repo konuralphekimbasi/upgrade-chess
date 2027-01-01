@@ -4,6 +4,7 @@ import {
   applyMove,
   canApplyUpgrade,
   createInitialGameState,
+  getEligibleSquaresForUpgrade,
   getLegalMovesForSquare,
   hasModifier,
   purchaseUpgrade,
@@ -50,21 +51,36 @@ describe('Tactical Upgrade Chess Engine', () => {
     it('enforces point cost, piece eligibility, ownership, and no duplicate buffs', () => {
       let state = createInitialGameState({ startingScores: { w: 10, b: 10 } });
 
-      // Cannot put Armor Piercing on a pawn
-      expect(canApplyUpgrade(state, 'e2', 'armor_piercing').ok).toBe(false);
+      // Cannot put Gold Mine on a Queen (pawn-only)
+      expect(canApplyUpgrade(state, 'd1', 'gold_mine').ok).toBe(false);
       // Cannot put Shield on King
       expect(canApplyUpgrade(state, 'e1', 'shield').ok).toBe(false);
       // Cannot upgrade enemy piece
       expect(canApplyUpgrade(state, 'e7', 'shield').ok).toBe(false);
-      // Can put Shield on Queen (d1)
+      // Can put Shield on Queen (d1) for 5 Coin
       expect(canApplyUpgrade(state, 'd1', 'shield').ok).toBe(true);
 
       state = purchaseUpgrade(state, 'd1', 'shield');
-      expect(state.scores.w).toBe(7);
+      expect(state.scores.w).toBe(5);
       expect(hasModifier(state.pieceModifiers, 'd1', 'shield')).toBe(true);
+      expect(state.shieldPurchasedBy.w).toBe(true);
+      expect(state.shieldPurchasedBy.b).toBe(false);
 
-      // Cannot buy duplicate Shield on d1
-      expect(canApplyUpgrade(state, 'd1', 'shield').ok).toBe(false);
+      // Cannot buy a second Shield for White in the same match (1 per player per match!), even with enough Coins
+      expect(canApplyUpgrade(state, 'a1', 'shield').ok).toBe(false);
+      expect(getEligibleSquaresForUpgrade(state, 'shield')).toHaveLength(0);
+
+      // Armor Piercing (2 Coin) is now usable by ALL pieces including King (e1), Rook (a1), and Pawn (a2)
+      expect(canApplyUpgrade(state, 'e1', 'armor_piercing').ok).toBe(true);
+      expect(canApplyUpgrade(state, 'a1', 'armor_piercing').ok).toBe(true);
+      expect(canApplyUpgrade(state, 'a2', 'armor_piercing').ok).toBe(true);
+      state = purchaseUpgrade(state, 'e1', 'armor_piercing');
+      expect(state.scores.w).toBe(3);
+      expect(hasModifier(state.pieceModifiers, 'e1', 'armor_piercing')).toBe(true);
+
+      // Resetting the game resets the 1-per-match Shield allowance for both players
+      const fresh = gameReducer(state, { type: 'RESET_GAME' });
+      expect(fresh.shieldPurchasedBy).toEqual({ w: false, b: false });
     });
 
     it('relocates modifiers when a piece moves and when castling', () => {
@@ -156,18 +172,18 @@ describe('Tactical Upgrade Chess Engine', () => {
         },
       });
 
-      // Buy Armor Piercing on White Queen (d1)
+      // Buy Armor Piercing (2 Coin) on White Queen (d1)
       state = purchaseUpgrade(state, 'd1', 'armor_piercing');
-      expect(state.scores.w).toBe(0);
+      expect(state.scores.w).toBe(3);
       expect(hasModifier(state.pieceModifiers, 'd1', 'armor_piercing')).toBe(true);
 
-      // Capture shielded Black Rook directly
+      // Capture shielded Black Rook directly (+5 Coin -> 8)
       state = applyMove(state, 'd1', 'd5');
       const board = new Chess(state.fen);
       expect(board.get('d5')).toEqual({ color: 'w', type: 'q' });
       expect(board.get('d1')).toBeUndefined();
-      // Earned +5 points for Rook
-      expect(state.scores.w).toBe(5);
+      // Earned +5 points for Rook (3 + 5 = 8)
+      expect(state.scores.w).toBe(8);
       // Armor Piercing moved with Queen to d5 and shield is gone
       expect(hasModifier(state.pieceModifiers, 'd5', 'armor_piercing')).toBe(true);
       expect(hasModifier(state.pieceModifiers, 'd5', 'shield')).toBe(false);
@@ -175,12 +191,12 @@ describe('Tactical Upgrade Chess Engine', () => {
       expect(state.turn).toBe('b');
     });
 
-    it('immediately triggers CHECKMATE when in check, bouncing off a Shield without enough Coin for Armor Piercing (no 2nd move)', () => {
-      // White King on e1 is in check from shielded Black Rook on e4; White has 0 Coin (< 5)
+    it('immediately triggers CHECKMATE when in check, bouncing off a Shield with < 2 Coin for Armor Piercing (no 2nd move)', () => {
+      // White King on e1 is in check from shielded Black Rook on e4; White has 1 Coin (< 2)
       const fen = '4k3/8/8/8/R3r3/8/8/4K3 w - - 0 1';
       let state = createInitialGameState({
         fen,
-        startingScores: { w: 0, b: 0 },
+        startingScores: { w: 1, b: 0 },
         initialModifiers: {
           e4: [{ id: 's1', type: 'shield', charges: 1, purchasedOnTurn: 1 }],
         },
@@ -198,29 +214,41 @@ describe('Tactical Upgrade Chess Engine', () => {
       expect(afterRetry).toBe(state);
     });
 
-    it('immediately triggers CHECKMATE even with >= 5 Coin if no Armor-Piercing-eligible piece (N/B/Q) can capture the checking shielded piece', () => {
-      // White has 10 Coin, but only Rook (a4) can capture shielded Black Rook (e4) — Rooks cannot equip Armor Piercing
-      const fen = '4k3/8/8/8/R3r3/8/8/4K3 w - - 0 1';
+    it('grants a last-chance Armor Piercing (2 Coin) rescue even for King or Rook, triggering HEROIC MOVE! on capture', () => {
+      // White King on e1 is in check from shielded Black Queen on e2; White has 2 Coin and ONLY King can capture e2!
+      const fen = '4k3/p7/8/8/8/8/4q3/4K3 w - - 0 1';
       let state = createInitialGameState({
         fen,
-        startingScores: { w: 10, b: 0 },
+        startingScores: { w: 2, b: 0 },
         initialModifiers: {
-          e4: [{ id: 's1', type: 'shield', charges: 1, purchasedOnTurn: 1 }],
+          e2: [{ id: 's1', type: 'shield', charges: 1, purchasedOnTurn: 1 }],
         },
       });
 
-      state = applyMove(state, 'a4', 'e4');
-      expect(state.gameOver?.reason).toBe('checkmate');
-      expect(state.gameOver?.winner).toBe('b');
-      expect(state.gameOver?.checkmatedKingSquare).toBe('e1');
+      // Attempting Kxe2 without Armor Piercing bounces, sets checkmateDanger (NO premature checkmate!)
+      state = applyMove(state, 'e1', 'e2');
+      expect(state.gameOver).toBeNull();
+      expect(state.turn).toBe('w');
+      expect(state.checkmateDanger).toEqual({ defenderColor: 'w', targetSquare: 'e2' });
+      expect(hasModifier(state.pieceModifiers, 'e2', 'shield')).toBe(true);
+
+      // White buys Armor Piercing (2 Coin) on White KING (e1) and captures shielded Queen on e2 -> HEROIC MOVE!
+      state = purchaseUpgrade(state, 'e1', 'armor_piercing');
+      expect(state.scores.w).toBe(0);
+      state = applyMove(state, 'e1', 'e2');
+      expect(state.gameOver).toBeNull();
+      expect(state.checkmateDanger).toBeNull();
+      expect(state.heroicMoveAlert?.square).toBe('e2');
+      expect(state.scores.w).toBe(9);
+      expect(new Chess(state.fen).get('e2')).toEqual({ color: 'w', type: 'k' });
     });
 
-    it('grants a last-chance Armor Piercing (Sword) rescue when in check with >= 5 Coin and an eligible N/B/Q, triggering HEROIC MOVE! on capture', () => {
-      // White King on e1 is in check from shielded Black Queen on e4; White has 5 Coin and a Queen on a4
+    it('grants a last-chance Armor Piercing (2 Coin) rescue for Queen in check, triggering HEROIC MOVE! on capture', () => {
+      // White King on e1 is in check from shielded Black Queen on e4; White has 2 Coin and a Queen on a4
       const fen = '4k3/8/8/8/Q3q3/8/8/4K3 w - - 0 1';
       let state = createInitialGameState({
         fen,
-        startingScores: { w: 5, b: 0 },
+        startingScores: { w: 2, b: 0 },
         initialModifiers: {
           e4: [{ id: 's1', type: 'shield', charges: 1, purchasedOnTurn: 1 }],
         },
@@ -234,7 +262,7 @@ describe('Tactical Upgrade Chess Engine', () => {
       expect(state.checkmateDanger).toEqual({ defenderColor: 'w', targetSquare: 'e4' });
       expect(hasModifier(state.pieceModifiers, 'e4', 'shield')).toBe(true);
 
-      // Now White buys Armor Piercing (5 Coin) on Queen (a4) — checkmateDanger stays active until capture
+      // Now White buys Armor Piercing (2 Coin) on Queen (a4) — checkmateDanger stays active until capture
       state = purchaseUpgrade(state, 'a4', 'armor_piercing');
       expect(state.scores.w).toBe(0);
       expect(state.checkmateDanger).toEqual({ defenderColor: 'w', targetSquare: 'e4' });
@@ -352,7 +380,8 @@ describe('Tactical Upgrade Chess Engine', () => {
     it('locks coins 0->1->2->3, pays +4 on turn 4, and reverts back to a normal movable/shieldable pawn', () => {
       let state = createInitialGameState({ startingScores: { w: 10, b: 0 } });
       state = purchaseUpgrade(state, 'a2', 'gold_mine');
-      expect(state.scores.w).toBe(8);
+      // Gold Mine now costs 1 Coin (10 -> 9)
+      expect(state.scores.w).toBe(9);
       expect(state.pieceModifiers['a2']?.[0]?.storedCoins).toBe(0);
       expect(state.pieceModifiers['a2']?.[0]?.maxCoins).toBe(4);
 
@@ -363,28 +392,28 @@ describe('Tactical Upgrade Chess Engine', () => {
         reason: 'Altın madenine kalkan eklenemez!',
       });
 
-      // Turn 1 -> storedCoins becomes 1 (still locked, balance stays 8)
+      // Turn 1 -> storedCoins becomes 1 (still locked, balance stays 9)
       state = applyMove(state, 'e2', 'e4');
       state = applyMove(state, 'e7', 'e5');
-      expect(state.scores.w).toBe(8);
+      expect(state.scores.w).toBe(9);
       expect(state.pieceModifiers['a2']?.[0]?.storedCoins).toBe(1);
 
-      // Turn 2 -> storedCoins becomes 2 (still locked, balance stays 8)
+      // Turn 2 -> storedCoins becomes 2 (still locked, balance stays 9)
       state = applyMove(state, 'd2', 'd3');
       state = applyMove(state, 'd7', 'd6');
-      expect(state.scores.w).toBe(8);
+      expect(state.scores.w).toBe(9);
       expect(state.pieceModifiers['a2']?.[0]?.storedCoins).toBe(2);
 
-      // Turn 3 -> storedCoins becomes 3 (still locked, balance stays 8)
+      // Turn 3 -> storedCoins becomes 3 (still locked, balance stays 9)
       state = applyMove(state, 'h2', 'h3');
       state = applyMove(state, 'h7', 'h6');
-      expect(state.scores.w).toBe(8);
+      expect(state.scores.w).toBe(9);
       expect(state.pieceModifiers['a2']?.[0]?.storedCoins).toBe(3);
 
-      // Turn 4 -> reaches 4/4! Pays +4 Coin (8 -> 12), clears gold_mine, reverts to normal pawn!
+      // Turn 4 -> reaches 4/4! Pays +4 Coin (9 -> 13), clears gold_mine, reverts to normal pawn!
       state = applyMove(state, 'g2', 'g3');
       state = applyMove(state, 'g7', 'g6');
-      expect(state.scores.w).toBe(12);
+      expect(state.scores.w).toBe(13);
       expect(state.stats.goldMinePayouts).toBe(1);
       expect(hasModifier(state.pieceModifiers, 'a2', 'gold_mine')).toBe(false);
       expect(
