@@ -430,13 +430,69 @@ export function playDoubleStep(): void {
   playOsc(ctx, { type: 'square', startFreq: 1174.66, duration: 0.11, delay: 0.11, volume: 0.065 });
 }
 
+/** Sharp 3-note 8-bit arcade danger alarm when King is put in Check. */
 export function playCheck(): void {
   if (muted) return;
   const ctx = getAudioContext();
   if (!ctx) return;
 
-  playOsc(ctx, { type: 'square', startFreq: 440, duration: 0.085, delay: 0, volume: 0.075 });
-  playOsc(ctx, { type: 'square', startFreq: 370, duration: 0.12, delay: 0.095, volume: 0.075 });
+  const alarm: Array<{ freq: number; delay: number; dur: number }> = [
+    { freq: 880, delay: 0, dur: 0.075 }, // A5
+    { freq: 698.46, delay: 0.085, dur: 0.075 }, // F5
+    { freq: 987.77, delay: 0.17, dur: 0.12 }, // B5
+  ];
+  alarm.forEach(({ freq, delay, dur }) => {
+    playOsc(ctx, {
+      type: 'square',
+      startFreq: freq,
+      endFreq: freq * 0.96,
+      duration: dur,
+      delay,
+      volume: 0.075,
+    });
+    playOsc(ctx, {
+      type: 'sawtooth',
+      startFreq: freq * 0.5,
+      duration: dur,
+      delay,
+      volume: 0.04,
+    });
+  });
+}
+
+/** Retro 8-bit "piuvvv / bzzzz!" diagonal laser beam SFX for Bishop Check. */
+export function playBishopLaser(): void {
+  if (muted) return;
+  const ctx = getAudioContext();
+  if (!ctx) return;
+
+  // High-velocity laser "piuvvv!" sawtooth sweep
+  playOsc(ctx, {
+    type: 'sawtooth',
+    startFreq: 2450,
+    endFreq: 380,
+    duration: 0.24,
+    delay: 0,
+    volume: 0.085,
+  });
+  // Secondary neon energy buzz ("bzzzz!")
+  playOsc(ctx, {
+    type: 'square',
+    startFreq: 1320,
+    endFreq: 520,
+    duration: 0.32,
+    delay: 0.05,
+    volume: 0.055,
+  });
+  // Crisp high-pass impact sizzle on King square
+  playNoiseBurst(ctx, {
+    duration: 0.22,
+    delay: 0.11,
+    volume: 0.08,
+    filterType: 'bandpass',
+    filterFreq: 2800,
+    filterEndFreq: 1100,
+  });
 }
 
 export function playReject(): void {
@@ -714,6 +770,7 @@ export const soundEngine = {
   playArmorPierce,
   playDoubleStep,
   playCheck,
+  playBishopLaser,
   playReject,
   playGameOver,
 };

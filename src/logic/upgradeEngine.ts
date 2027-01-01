@@ -6,6 +6,7 @@ import {
   PIECE_NAMES_TR,
   UPGRADE_CATALOG,
   type BoardEffect,
+  type CheckAlert,
   type Color,
   type CreateGameOptions,
   type ForkAlert,
@@ -277,6 +278,76 @@ export function detectKnightFork(
   return null;
 }
 
+const DIAGONAL_DIRS: ReadonlyArray<readonly [number, number]> = [
+  [-1, -1],
+  [-1, 1],
+  [1, -1],
+  [1, 1],
+];
+
+/**
+ * Detects a non-checkmate Check state (`chess.inCheck() && !chess.isCheckmate()`),
+ * and ray-casts along all 4 diagonals from the checked King to find if an enemy
+ * Bishop is actively delivering check (direct OR discovered!).
+ */
+export function detectCheckAlert(
+  fen: string,
+  preferredAttackerSquare?: Square,
+): CheckAlert | null {
+  const chess = new Chess(fen);
+  if (!chess.inCheck() || chess.isCheckmate()) {
+    return null;
+  }
+
+  const checkedColor: Color = chess.turn();
+  const attackerColor: Color = checkedColor === 'w' ? 'b' : 'w';
+
+  let kingSquare: Square | null = null;
+  for (const row of chess.board()) {
+    for (const cell of row) {
+      if (cell && cell.type === 'k' && cell.color === checkedColor) {
+        kingSquare = cell.square;
+        break;
+      }
+    }
+    if (kingSquare) break;
+  }
+  if (!kingSquare) return null;
+
+  const kingFile = FILE_CHARS.indexOf(kingSquare[0]);
+  const kingRank = Number(kingSquare[1]);
+
+  const checkingBishops: Square[] = [];
+  for (const [df, dr] of DIAGONAL_DIRS) {
+    let f = kingFile + df;
+    let r = kingRank + dr;
+    while (f >= 0 && f <= 7 && r >= 1 && r <= 8) {
+      const sq = `${FILE_CHARS[f]}${r}` as Square;
+      const occupant = chess.get(sq);
+      if (occupant) {
+        if (occupant.color === attackerColor && occupant.type === 'b') {
+          checkingBishops.push(sq);
+        }
+        break; // Blocked by first occupied square along this diagonal
+      }
+      f += df;
+      r += dr;
+    }
+  }
+
+  const bishopLaserFrom =
+    preferredAttackerSquare && checkingBishops.includes(preferredAttackerSquare)
+      ? preferredAttackerSquare
+      : checkingBishops[0];
+
+  return {
+    id: nextId('check'),
+    kingSquare,
+    checkedColor,
+    ...(bishopLaserFrom ? { bishopLaserFrom } : {}),
+  };
+}
+
 export function createInitialGameState(options: CreateGameOptions = {}): GameState {
   const chess = options.fen ? new Chess(options.fen) : new Chess();
   const startingScores = options.startingScores ?? { w: 0, b: 0 };
@@ -291,6 +362,7 @@ export function createInitialGameState(options: CreateGameOptions = {}): GameSta
     lastMove: null,
     doubleStep: null,
     forkAlert: null,
+    checkAlert: null,
     logs: [
       {
         id: nextId('log'),
@@ -709,6 +781,7 @@ export function applyMove(
       lastMove: { from, to, intercepted: true },
       doubleStep: null,
       forkAlert: null,
+      checkAlert: null,
       logs: [...newLogs, ...state.logs].slice(0, 120),
       toasts: newToasts,
       effects: newEffects,
@@ -924,6 +997,7 @@ export function applyMove(
       lastMove: { from, to },
       doubleStep: null,
       forkAlert: null,
+      checkAlert: null,
       logs: [...newLogs, ...state.logs].slice(0, 120),
       toasts: newToasts,
       effects: newEffects,
@@ -1059,6 +1133,10 @@ export function applyMove(
     executed.piece === 'n' ? to : undefined,
   );
 
+  // Detect non-checkmate Check + optional diagonal Bishop laser source
+  const checkAlert =
+    turnFinished && nowInCheck ? detectCheckAlert(finalFen, to) : null;
+
   return {
     ...state,
     fen: finalFen,
@@ -1070,6 +1148,7 @@ export function applyMove(
     lastMove: { from, to },
     doubleStep: nextDoubleStep,
     forkAlert,
+    checkAlert,
     logs: [...newLogs, ...state.logs].slice(0, 120),
     toasts: newToasts,
     effects: newEffects,

@@ -193,6 +193,14 @@ export interface ForkAlert {
   color: Color;
 }
 
+export interface CheckAlert {
+  id: string;
+  kingSquare: Square;
+  checkedColor: Color;
+  /** Set when a Bishop is delivering diagonal check (direct or discovered) */
+  bishopLaserFrom?: Square;
+}
+
 export interface SniperAnimationState {
   id: string;
   from: Square;
@@ -238,6 +246,7 @@ export interface GameState {
   lastMove: { from: Square; to: Square; intercepted?: boolean } | null;
   doubleStep: DoubleStepState | null;
   forkAlert: ForkAlert | null;
+  checkAlert: CheckAlert | null;
   logs: GameEventLog[];
   toasts: ToastNotification[];
   effects: BoardEffect[];

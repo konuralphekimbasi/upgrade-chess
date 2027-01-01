@@ -15,6 +15,7 @@ import {
   UPGRADE_CATALOG,
   type BoardEffect,
   type BoardTheme,
+  type CheckAlert,
   type ForkAlert,
   type GameState,
   type PieceUpgrade,
@@ -36,6 +37,7 @@ interface ChessBoardProps {
   activeEffects: BoardEffect[];
   sniperSequence: SniperAnimationState | null;
   activeForkTaunt: ForkAlert | null;
+  activeCheckFx: CheckAlert | null;
   frozenSquares: Record<string, FrozenSquareEntry>;
   isAnimating: boolean;
   shakeKey: number;
@@ -110,6 +112,7 @@ export const ChessBoard: React.FC<ChessBoardProps> = ({
   activeEffects,
   sniperSequence,
   activeForkTaunt,
+  activeCheckFx,
   frozenSquares,
   isAnimating,
   shakeKey,
@@ -151,6 +154,14 @@ export const ChessBoard: React.FC<ChessBoardProps> = ({
     () => activeEffects.find((fx) => fx.kind === 'en_passant') ?? null,
     [activeEffects],
   );
+
+  // Compute Bishop Check Neon Laser SVG geometry (from Bishop center to checked King center)
+  const bishopLaserGeometry = useMemo(() => {
+    if (!activeCheckFx?.bishopLaserFrom) return null;
+    const start = getSquareCenter(activeCheckFx.bishopLaserFrom, flipped);
+    const end = getSquareCenter(activeCheckFx.kingSquare, flipped);
+    return { start, end };
+  }, [activeCheckFx, flipped]);
 
   // Compute Sniper SVG line, muzzle flash, and ricochet geometry
   const sniperGeometry = useMemo(() => {
@@ -295,6 +306,7 @@ export const ChessBoard: React.FC<ChessBoardProps> = ({
                 const goldMineMax = goldMine?.maxCoins ?? GOLD_MINE_MAX_COINS;
                 const isForkTauntKnight = activeForkTaunt?.knightSquare === sq;
                 const isForkTauntTarget = forkTargetSet.has(sq);
+                const isCheckFlashKing = activeCheckFx?.kingSquare === sq;
                 const frozenEntry = piece ? frozenSquares[sq] : undefined;
 
                 return (
@@ -488,6 +500,16 @@ export const ChessBoard: React.FC<ChessBoardProps> = ({
                         data-testid={`fork-target-${sq}`}
                         aria-hidden="true"
                         className="absolute inset-0 z-25 pointer-events-none animate-fork-target"
+                      />
+                    )}
+
+                    {/* Checked King Flashing Red Pixel Frame Overlay (separate layer) */}
+                    {isCheckFlashKing && (
+                      <span
+                        key={`check-king-${activeCheckFx?.id}`}
+                        data-testid={`check-king-flash-${sq}`}
+                        aria-hidden="true"
+                        className="absolute inset-0 z-25 pointer-events-none animate-check-king-flash"
                       />
                     )}
 
@@ -723,6 +745,96 @@ export const ChessBoard: React.FC<ChessBoardProps> = ({
                 </span>
               </div>
             </div>
+          )}
+
+          {/* ==============================================================
+              CHECK!!! BIG FIERY RETRO ALERT BANNER OVER BOARD CENTER
+              ============================================================== */}
+          {activeCheckFx && (
+            <div
+              key={activeCheckFx.id}
+              data-testid="check-alert-banner"
+              className="absolute left-1/2 top-1/2 z-40 pointer-events-none animate-check-banner"
+            >
+              <div className="px-5 py-2.5 bg-[#2a070f] border-4 border-[#ef4444] pixel-shadow-lg flex flex-col items-center gap-1">
+                <span className="font-pixel-title text-lg sm:text-2xl text-[#fef08a] tracking-widest drop-shadow-[0_4px_0_#dc2626] whitespace-nowrap">
+                  CHECK!!!
+                </span>
+                <span className="font-pixel-title text-[8px] sm:text-[9px] text-[#fb7185] whitespace-nowrap">
+                  {activeCheckFx.bishopLaserFrom ? 'FİL LAZERİ • ŞAH!' : 'ŞAH TEHDİT ALTINDA!'}
+                </span>
+              </div>
+            </div>
+          )}
+
+          {/* ==============================================================
+              BISHOP CHECK NEON PIXEL LASER BEAM OVERLAY (Separate pointer-events-none SVG)
+              ============================================================== */}
+          {activeCheckFx?.bishopLaserFrom && bishopLaserGeometry && (
+            <svg
+              key={`laser-${activeCheckFx.id}`}
+              data-testid="bishop-check-laser"
+              viewBox="0 0 800 800"
+              shapeRendering="crispEdges"
+              className="absolute inset-0 w-full h-full pointer-events-none z-35"
+              aria-hidden="true"
+            >
+              {/* Outer Neon Pink/Crimson Glow Beam */}
+              <line
+                x1={bishopLaserGeometry.start.x}
+                y1={bishopLaserGeometry.start.y}
+                x2={bishopLaserGeometry.end.x}
+                y2={bishopLaserGeometry.end.y}
+                stroke="#ec4899"
+                strokeWidth="18"
+                strokeOpacity="0.55"
+                className="animate-bishop-laser"
+              />
+              {/* Mid Vivid Red Laser Beam */}
+              <line
+                x1={bishopLaserGeometry.start.x}
+                y1={bishopLaserGeometry.start.y}
+                x2={bishopLaserGeometry.end.x}
+                y2={bishopLaserGeometry.end.y}
+                stroke="#f43f5e"
+                strokeWidth="10"
+                className="animate-bishop-laser"
+              />
+              {/* Razor-Sharp Pure White Pixel Core */}
+              <line
+                x1={bishopLaserGeometry.start.x}
+                y1={bishopLaserGeometry.start.y}
+                x2={bishopLaserGeometry.end.x}
+                y2={bishopLaserGeometry.end.y}
+                stroke="#ffffff"
+                strokeWidth="4"
+                className="animate-bishop-laser"
+              />
+
+              {/* Emitter Flare at Checking Bishop */}
+              <g
+                transform={`translate(${bishopLaserGeometry.start.x}, ${bishopLaserGeometry.start.y})`}
+              >
+                <g className="animate-laser-spark">
+                  <rect x="-14" y="-14" width="28" height="28" fill="#ec4899" fillOpacity="0.7" />
+                  <rect x="-8" y="-8" width="16" height="16" fill="#ffffff" />
+                </g>
+              </g>
+
+              {/* Impact Target / Spark Starburst on Checked King */}
+              <g transform={`translate(${bishopLaserGeometry.end.x}, ${bishopLaserGeometry.end.y})`}>
+                <g className="animate-laser-spark">
+                  <rect x="-32" y="-7" width="64" height="14" fill="#f43f5e" />
+                  <rect x="-7" y="-32" width="14" height="64" fill="#f43f5e" />
+                  <rect x="-22" y="-22" width="12" height="12" fill="#ec4899" />
+                  <rect x="10" y="-22" width="12" height="12" fill="#ec4899" />
+                  <rect x="-22" y="10" width="12" height="12" fill="#ec4899" />
+                  <rect x="10" y="10" width="12" height="12" fill="#ec4899" />
+                  <rect x="-14" y="-14" width="28" height="28" fill="#fef08a" />
+                  <rect x="-7" y="-7" width="14" height="14" fill="#ffffff" />
+                </g>
+              </g>
+            </svg>
           )}
 
           {/* ==============================================================

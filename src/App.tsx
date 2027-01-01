@@ -33,6 +33,7 @@ import {
   UPGRADE_LIST,
   type BoardEffect,
   type BoardTheme,
+  type CheckAlert,
   type ForkAlert,
   type PieceSymbol,
   type SniperAnimationState,
@@ -67,6 +68,7 @@ export function App() {
   const [quickBarDismissedKey, setQuickBarDismissedKey] = useState<string | null>(null);
   const [activeForkTaunt, setActiveForkTaunt] = useState<ForkAlert | null>(null);
   const [usedForkAlertId, setUsedForkAlertId] = useState<string | null>(null);
+  const [activeCheckFx, setActiveCheckFx] = useState<CheckAlert | null>(null);
   const [frozenSquares, setFrozenSquares] = useState<Record<string, FrozenSquareEntry>>({});
 
   const [visibleToasts, setVisibleToasts] = useState<ToastNotification[]>([]);
@@ -74,9 +76,11 @@ export function App() {
 
   const isAnimating = sniperSequence !== null;
   const lastLogIdRef = useRef<string | null>(state.logs[0]?.id ?? null);
+  const lastCheckAlertIdRef = useRef<string | null>(null);
   const prevTurnRef = useRef(state.turn);
   const sniperTimersRef = useRef<number[]>([]);
   const forkTauntTimerRef = useRef<number | null>(null);
+  const checkFxTimerRef = useRef<number | null>(null);
   const freezeTimersRef = useRef<Record<string, number>>({});
   const freezeSeqRef = useRef(0);
   const lastMoveWasSniperRef = useRef<{ blocked: boolean; pierced: boolean } | null>(null);
@@ -154,8 +158,38 @@ export function App() {
       if (forkTauntTimerRef.current !== null) {
         window.clearTimeout(forkTauntTimerRef.current);
       }
+      if (checkFxTimerRef.current !== null) {
+        window.clearTimeout(checkFxTimerRef.current);
+      }
     };
   }, [clearSniperTimers, clearAllFreezeTimers]);
+
+  // Trigger non-blocking CHECK!!! banner + optional Bishop neon laser (1.15s)
+  useEffect(() => {
+    const alert = state.checkAlert;
+    if (!alert || state.gameOver) {
+      if (checkFxTimerRef.current !== null) {
+        window.clearTimeout(checkFxTimerRef.current);
+        checkFxTimerRef.current = null;
+      }
+      setActiveCheckFx(null);
+      return;
+    }
+
+    if (alert.id === lastCheckAlertIdRef.current) return;
+    lastCheckAlertIdRef.current = alert.id;
+
+    setActiveCheckFx(alert);
+    setShakeKey((k) => k + 1);
+
+    if (checkFxTimerRef.current !== null) {
+      window.clearTimeout(checkFxTimerRef.current);
+    }
+    checkFxTimerRef.current = window.setTimeout(() => {
+      setActiveCheckFx(null);
+      checkFxTimerRef.current = null;
+    }, 1150);
+  }, [state.checkAlert, state.gameOver]);
 
   useEffect(() => {
     soundEngine.setMuted(!soundEnabled);
@@ -233,6 +267,8 @@ export function App() {
 
     const kinds = new Set(state.effects.map((e) => e.kind));
 
+    const checkHasBishopLaser = Boolean(state.checkAlert?.bishopLaserFrom);
+
     if (sniperMeta) {
       if (sniperMeta.blocked) {
         if (kinds.has('gold_mine_complete')) {
@@ -251,8 +287,13 @@ export function App() {
       if (kinds.has('gold_mine_complete')) {
         window.setTimeout(() => soundEngine.playMineComplete(), 180);
       }
-      if (state.inCheck) {
-        window.setTimeout(() => soundEngine.playCheck(), 150);
+      if (state.checkAlert) {
+        if (checkHasBishopLaser) {
+          soundEngine.playBishopLaser();
+          window.setTimeout(() => soundEngine.playCheck(), 80);
+        } else {
+          window.setTimeout(() => soundEngine.playCheck(), 120);
+        }
       }
       return;
     }
@@ -277,10 +318,26 @@ export function App() {
       soundEngine.playMineComplete();
     } else if (kinds.has('gold_mine_payout')) {
       soundEngine.playCoin();
-    } else if (state.inCheck) {
-      soundEngine.playCheck();
-    } else {
+    } else if (!state.checkAlert) {
       soundEngine.playMove();
+    }
+
+    // Play Check alarm (+ Bishop laser if checking with a Bishop!) cleanly
+    if (state.checkAlert) {
+      if (checkHasBishopLaser) {
+        soundEngine.playBishopLaser();
+        window.setTimeout(() => soundEngine.playCheck(), 75);
+      } else {
+        const delay =
+          kinds.has('points_gain') || kinds.has('gold_mine_raid') || kinds.has('en_passant')
+            ? 110
+            : 0;
+        if (delay > 0) {
+          window.setTimeout(() => soundEngine.playCheck(), delay);
+        } else {
+          soundEngine.playCheck();
+        }
+      }
     }
 
     // If a move also completed the opponent's Gold Mine on turn start, layer the vault chime!
@@ -290,7 +347,7 @@ export function App() {
     ) {
       window.setTimeout(() => soundEngine.playMineComplete(), 220);
     }
-  }, [state.logs, state.effects, state.gameOver, state.inCheck]);
+  }, [state.logs, state.effects, state.gameOver, state.checkAlert]);
 
   const legalMoves = useMemo(() => {
     if (!selectedSquare || targetingUpgrade || isAnimating) return [];
@@ -379,9 +436,15 @@ export function App() {
     setQuickBarDismissedKey(null);
     setActiveForkTaunt(null);
     setUsedForkAlertId(null);
+    setActiveCheckFx(null);
+    lastCheckAlertIdRef.current = null;
     if (forkTauntTimerRef.current !== null) {
       window.clearTimeout(forkTauntTimerRef.current);
       forkTauntTimerRef.current = null;
+    }
+    if (checkFxTimerRef.current !== null) {
+      window.clearTimeout(checkFxTimerRef.current);
+      checkFxTimerRef.current = null;
     }
     setShakeKey(0);
   }, [clearSniperTimers, clearAllFreezeTimers]);
@@ -751,6 +814,7 @@ export function App() {
               activeEffects={activeEffects}
               sniperSequence={sniperSequence}
               activeForkTaunt={activeForkTaunt}
+              activeCheckFx={activeCheckFx}
               frozenSquares={frozenSquares}
               isAnimating={isAnimating}
               shakeKey={shakeKey}

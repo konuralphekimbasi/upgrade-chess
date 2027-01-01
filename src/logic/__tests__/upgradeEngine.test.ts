@@ -396,6 +396,50 @@ describe('Tactical Upgrade Chess Engine', () => {
     });
   });
 
+  describe('Check Alert & Bishop Laser Detection', () => {
+    it('detects direct Bishop check (non-capture) and sets bishopLaserFrom', () => {
+      // White Bishop on c4 moves to b5 giving diagonal check to Black King on e8 (h7 pawn avoids K+B vs K draw)
+      const fen = '4k3/7p/8/8/2B5/8/8/4K3 w - - 0 1';
+      let state = createInitialGameState({ fen });
+      state = applyMove(state, 'c4', 'b5');
+
+      expect(state.inCheck).toBe(true);
+      expect(state.checkAlert).not.toBeNull();
+      expect(state.checkAlert?.kingSquare).toBe('e8');
+      expect(state.checkAlert?.checkedColor).toBe('b');
+      expect(state.checkAlert?.bishopLaserFrom).toBe('b5');
+    });
+
+    it('detects discovered Bishop check when a blocking piece moves off the diagonal', () => {
+      // White Bishop on a4, White Knight on c6 blocking diagonal to Black King on e8
+      const fen = '4k3/8/2N5/8/B7/8/8/4K3 w - - 0 1';
+      let state = createInitialGameState({ fen });
+      state = applyMove(state, 'c6', 'd4');
+
+      expect(state.checkAlert).not.toBeNull();
+      expect(state.checkAlert?.kingSquare).toBe('e8');
+      expect(state.checkAlert?.bishopLaserFrom).toBe('a4');
+    });
+
+    it('detects non-Bishop check (Rook) without bishopLaserFrom, and omits checkAlert on checkmate', () => {
+      const rookCheckFen = '4k3/8/8/8/8/8/8/R3K3 w - - 0 1';
+      let state = createInitialGameState({ fen: rookCheckFen });
+      state = applyMove(state, 'a1', 'a8');
+      expect(state.checkAlert).not.toBeNull();
+      expect(state.checkAlert?.kingSquare).toBe('e8');
+      expect(state.checkAlert?.bishopLaserFrom).toBeUndefined();
+
+      // Fool's mate -> checkmate must NOT trigger CHECK!!! checkAlert
+      let mateState = createInitialGameState();
+      mateState = applyMove(mateState, 'f2', 'f3');
+      mateState = applyMove(mateState, 'e7', 'e5');
+      mateState = applyMove(mateState, 'g2', 'g4');
+      mateState = applyMove(mateState, 'd8', 'h4');
+      expect(mateState.gameOver?.reason).toBe('checkmate');
+      expect(mateState.checkAlert).toBeNull();
+    });
+  });
+
   describe('Game Over & Reducer Reset', () => {
     it('detects checkmate and resets cleanly via gameReducer', () => {
       // Fool's mate setup: Black Qh4#
