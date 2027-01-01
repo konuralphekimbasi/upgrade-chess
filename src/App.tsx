@@ -29,8 +29,10 @@ import {
 import { soundEngine } from './utils/soundEngine';
 import {
   chooseBotAction,
+  createInitialBotMemory,
   getBotThinkDelayMs,
   isBotModeActive,
+  type BotMemory,
 } from './utils/botAI';
 import {
   COLOR_NAMES_TR,
@@ -197,6 +199,7 @@ export function App() {
   const freezeSeqRef = useRef(0);
   const botTimerRef = useRef<number | null>(null);
   const botBoughtThisTurnRef = useRef(false);
+  const botMemoryRef = useRef<BotMemory>(createInitialBotMemory());
   const lastMoveWasSniperRef = useRef<{ blocked: boolean; pierced: boolean } | null>(null);
   const lastMoveWasCastlingRef = useRef(false);
   const lastMoveWasPromotionRef = useRef<PromotionPiece | null>(null);
@@ -775,6 +778,7 @@ export function App() {
       soundEngine.unlock();
       clearBotTimer();
       botBoughtThisTurnRef.current = false;
+      botMemoryRef.current = createInitialBotMemory();
       clearSniperTimers();
       clearCastlingTimers();
       clearPromotionTimers();
@@ -1598,6 +1602,7 @@ export function App() {
       botTimerRef.current = null;
       const action = chooseBotAction(state, gameMode, {
         alreadyBoughtThisTurn: botBoughtThisTurnRef.current,
+        memory: botMemoryRef.current,
       });
       if (!action) return;
 

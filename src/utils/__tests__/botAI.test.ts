@@ -8,7 +8,9 @@ import {
   buildBotVisibleView,
   chooseBotAction,
   chooseEasyBotAction,
+  chooseHardBotAction,
   chooseMediumBotAction,
+  createInitialBotMemory,
   getBotThinkDelayMs,
 } from '../botAI';
 
@@ -254,6 +256,145 @@ describe('BOT: ORTA (2-Ply Minimax + Tactical Market — Step 2/4)', () => {
     expect(decoyAct?.type).toBe('BUY_UPGRADE');
     if (decoyAct?.type === 'BUY_UPGRADE') {
       expect(decoyAct.upgradeType).toBe('decoyGoldMine');
+    }
+  });
+});
+
+describe('BOT: ZOR (3-Ply Alpha-Beta Minimax + PST + Radar Memory — Step 3/4)', () => {
+  it('finds a forced 2-move checkmate (mate in 3 plies) via 3-ply Alpha-Beta Minimax', () => {
+    // Black Queen on h4 + Rook on a2 vs White King boxed on g1 with pawns f2,g2,h2:
+    // Wait: Queen on c5 + Rook on a2 -> 1...Rxa1+ or simpler:
+    // Black Queen on b4, Black Rook on a2, White King on h1, pawns g2/h2:
+    // 1...Qb1+ forces 2. Rxb1 (none) -> better: White has Rook on e1:
+    // 1...Ra1! 2. Rxa1 (or Qc1) -> clean forced 2-move mate:
+    // White King h1, pawns g2/h2, White Rook f1; Black Queen b6, Black Rook e2 -> 1...Qg1+ 2. Rxg1 Nf2# (or 1...Rxg2 2. Kxg2...)
+    // Super clean 2-move forced mate: White King h1, pawns f2/g2/h2, Rook c1; Black Rook e1+ forces 2. Rxe1 and then Black Rook d1 -> 2...Rxe1#!
+    const state = createInitialGameState({
+      fen: '6k1/5ppp/8/8/8/8/5PPP/2R1r1K1 b - - 0 1', // 1...Rxc1# is mate in 1; let's test true mate-in-2 (3 plies):
+      startingScores: { w: 0, b: 0 },
+    });
+    // True mate-in-2: Black Rooks on e2 & d8, White King g1, White Rook c1, pawns f2/g2/h2:
+    // 1...Re1+ 2. Rxe1 (forced) Rxe1#? No, d8 Rook isn't on e-file! Put Black Rooks on e2 & e8:
+    // 1...Re1+! -> only legal reply is 2. Rxe1 -> 2...Rxe1#!
+    const mateIn2State = createInitialGameState({
+      fen: '4r1k1/5ppp/8/8/8/8/4rPPP/2R3K1 b - - 0 1',
+      startingScores: { w: 0, b: 0 },
+    });
+    const memory = createInitialBotMemory();
+    const action = chooseBotAction(mateIn2State, 'bot-hard', {
+      memory,
+      rng: () => 0.5,
+    });
+    expect(action).toEqual({
+      type: 'MAKE_MOVE',
+      from: 'e2',
+      to: 'e1',
+    });
+    expect(state.turn).toBe('b');
+  });
+
+  it('scans an unscanned enemy mine with Radar (1c), remembers if it is a Decoy, and refuses to raid the fake mine', () => {
+    // White has a decoyGoldMine pawn on d4 (temptingly undefended!) and a real free pawn on a4
+    let state = createInitialGameState({
+      fen: '4k3/7p/8/3q4/3P4/8/7P/4K3 w - - 0 1',
+      startingScores: { w: 2, b: 1 },
+    });
+    state = purchaseUpgrade(state, 'd4', 'decoyGoldMine');
+    state = applyMove(state, 'e1', 'd1'); // pass to Black (1 Coin)
+
+    const memory = createInitialBotMemory();
+
+    // Step 1: BOT: ZOR spots unscanned enemy mine on d4 -> uses Radar (1c) to inspect it first!
+    const scanAction = chooseBotAction(state, 'bot-hard', {
+      alreadyBoughtThisTurn: false,
+      memory,
+      rng: () => 0.5,
+    });
+    expect(scanAction).toEqual({
+      type: 'BUY_UPGRADE',
+      upgradeType: 'radar',
+      square: 'd4',
+    });
+
+    // Execute Radar scan -> engine reveals d4 as decoyGoldMine!
+    state = purchaseUpgrade(state, 'd4', 'radar');
+    const moveAction = chooseBotAction(state, 'bot-hard', {
+      alreadyBoughtThisTurn: true,
+      memory,
+      rng: () => 0.5,
+    });
+
+    // Bot memory now knows d4 is a FAKE decoy -> MUST NOT raid d4!
+    expect(memory.knownFakeEnemyDecoys.has('d4')).toBe(true);
+    expect(moveAction?.type).toBe('MAKE_MOVE');
+    if (moveAction?.type === 'MAKE_MOVE') {
+      expect(moveAction.to).not.toBe('d4');
+    }
+  });
+
+  it('uses Radar memory to raid a confirmed REAL enemy Gold Mine and buys armor_piercing (2c) against a Radar-revealed Shielded Queen', () => {
+    // 1) Confirmed REAL enemy Gold Mine on d4 -> Radar confirms NOT a decoy -> Bot raids d4!
+    let realMineState = createInitialGameState({
+      fen: '4k3/7p/8/3q4/3P4/8/7P/4K3 w - - 0 1',
+      startingScores: { w: 2, b: 1 },
+    });
+    realMineState = purchaseUpgrade(realMineState, 'd4', 'gold_mine');
+    realMineState = applyMove(realMineState, 'e1', 'd1');
+    realMineState = purchaseUpgrade(realMineState, 'd4', 'radar');
+
+    const memory = createInitialBotMemory();
+    const raidMove = chooseBotAction(realMineState, 'bot-hard', {
+      alreadyBoughtThisTurn: true,
+      memory,
+      rng: () => 0.5,
+    });
+    expect(memory.knownRealEnemyGoldMines.has('d4')).toBe(true);
+    expect(raidMove).toEqual({
+      type: 'MAKE_MOVE',
+      from: 'd5',
+      to: 'd4',
+    });
+
+    // 2) Radar-revealed Shielded White Queen on d4 -> Bot has 2 Coin -> buys armor_piercing (2c) for its Rook on d8!
+    let shieldedQueenState = createInitialGameState({
+      fen: '3rk3/7p/8/8/3Q4/8/7P/4K3 w - - 0 1',
+      startingScores: { w: 5, b: 3 },
+    });
+    shieldedQueenState = purchaseUpgrade(shieldedQueenState, 'd4', 'shield');
+    shieldedQueenState = applyMove(shieldedQueenState, 'e1', 'f1');
+    shieldedQueenState = purchaseUpgrade(shieldedQueenState, 'd4', 'radar'); // Black Radar reveals White Queen Shield!
+
+    const apMemory = createInitialBotMemory();
+    const apBuy = chooseHardBotAction(buildBotVisibleView(shieldedQueenState, 'b'), {
+      alreadyBoughtThisTurn: false,
+      memory: apMemory,
+      rng: () => 0.5,
+    });
+    expect(apMemory.knownEnemyShields.has('d4')).toBe(true);
+    expect(apBuy).toEqual({
+      type: 'BUY_UPGRADE',
+      upgradeType: 'armor_piercing',
+      square: 'd8',
+    });
+  });
+
+  it('places landmine (2c) directly on enemy attack lanes in bot half', () => {
+    // White Bishop on c4 attacks d5, e6, f7 (Black half!)
+    const state = createInitialGameState({
+      fen: '4k3/pppppppp/8/8/2B5/8/PPPPPPPP/4K3 b - - 0 1',
+      startingScores: { w: 0, b: 2 },
+    });
+    const memory = createInitialBotMemory();
+    const mineAction = chooseHardBotAction(buildBotVisibleView(state, 'b'), {
+      alreadyBoughtThisTurn: false,
+      memory,
+      rng: () => 0.1,
+    });
+    expect(mineAction?.type).toBe('BUY_UPGRADE');
+    if (mineAction?.type === 'BUY_UPGRADE') {
+      expect(mineAction.upgradeType).toBe('landmine');
+      // Must target an empty square on White's attack lane in Black's half (ranks 5-6)
+      expect(['b5', 'd5', 'e6']).toContain(mineAction.square);
     }
   });
 });

@@ -21,6 +21,33 @@ export type BotAction =
   | { type: 'CONCEDE_CHECKMATE_DANGER' };
 
 /**
+ * Fair-play memory of information the bot legitimately uncovered via its own Radar scans.
+ * Always reset cleanly on `New Game` and when switching `GameMode`.
+ */
+export interface BotMemory {
+  /** Enemy squares already scanned with Radar so the bot doesn't waste coins re-scanning */
+  scannedEnemySquares: Set<Square>;
+  /** Enemy mines confirmed as REAL gold_mine (scanned and NOT in radarRevealedEnemyDecoys) */
+  knownRealEnemyGoldMines: Set<Square>;
+  /** Enemy mines confirmed as FAKE decoyGoldMine via Radar (bot avoids raiding these!) */
+  knownFakeEnemyDecoys: Set<Square>;
+  /** Enemy squares confirmed via Radar to hold a hidden Shield */
+  knownEnemyShields: Set<Square>;
+  /** Enemy landmine squares confirmed via Radar (bot avoids stepping onto them) */
+  knownEnemyLandmines: Set<Square>;
+}
+
+export function createInitialBotMemory(): BotMemory {
+  return {
+    scannedEnemySquares: new Set<Square>(),
+    knownRealEnemyGoldMines: new Set<Square>(),
+    knownFakeEnemyDecoys: new Set<Square>(),
+    knownEnemyShields: new Set<Square>(),
+    knownEnemyLandmines: new Set<Square>(),
+  };
+}
+
+/**
  * Strictly sanitized game state visible to a bot playing `botColor`.
  * Fair-play guarantee: NEVER exposes the human opponent's hidden `shield`,
  * `armor_piercing`, `double_step`, `landmine`, or unrevealed `decoyGoldMine` data.
@@ -46,6 +73,8 @@ export interface BotVisibleView {
   enemyPublicGoldMines: Square[];
   /** Enemy piece modifiers explicitly uncovered via Radar */
   radarRevealedEnemyModifiers: Record<string, PieceUpgrade[]>;
+  /** Enemy squares the bot has already scanned via Radar */
+  radarScannedEnemySquares: Square[];
   /** Enemy landmine squares explicitly uncovered via Radar */
   radarRevealedEnemyLandmines: Square[];
   /** Enemy decoy gold mine squares explicitly exposed via Radar */
@@ -64,10 +93,12 @@ export interface BotVisibleView {
   eligibleArmorPiercingSquares: Square[];
   eligibleLandmineSquares: Square[];
   eligibleFreezeTargets: Square[];
+  eligibleRadarTargets: Square[];
 }
 
 export interface BotDecisionOptions {
   alreadyBoughtThisTurn?: boolean;
+  memory?: BotMemory;
   rng?: () => number;
 }
 
@@ -92,12 +123,98 @@ const STRATEGIC_BLACK_MINE_SQUARES: readonly Square[] = [
 ];
 const SAFE_BLACK_MINE_PAWN_FILES = new Set<string>(['a', 'b', 'g', 'h', 'c', 'f']);
 
+/* ============================================================================
+ * PIECE-SQUARE TABLES (From White's perspective: row 0 = rank 8, row 7 = rank 1)
+ * Mirrored vertically for Black (`row = 7 - rowIndex`) so both sides share exact geometry.
+ * ============================================================================ */
+const PST_PAWN: readonly number[][] = [
+  [0, 0, 0, 0, 0, 0, 0, 0],
+  [50, 50, 50, 50, 50, 50, 50, 50],
+  [14, 14, 22, 32, 32, 22, 14, 14],
+  [6, 6, 12, 28, 28, 12, 6, 6],
+  [0, 0, 4, 24, 24, 4, 0, 0],
+  [4, -4, -8, 2, 2, -8, -4, 4],
+  [4, 10, 10, -18, -18, 10, 10, 4],
+  [0, 0, 0, 0, 0, 0, 0, 0],
+];
+
+const PST_KNIGHT: readonly number[][] = [
+  [-50, -38, -30, -30, -30, -30, -38, -50],
+  [-38, -20, 0, 4, 4, 0, -20, -38],
+  [-30, 4, 14, 18, 18, 14, 4, -30],
+  [-30, 6, 18, 24, 24, 18, 6, -30],
+  [-30, 4, 18, 24, 24, 18, 4, -30],
+  [-30, 6, 12, 16, 16, 12, 6, -30],
+  [-38, -20, 0, 6, 6, 0, -20, -38],
+  [-50, -38, -30, -30, -30, -30, -38, -50],
+];
+
+const PST_BISHOP: readonly number[][] = [
+  [-20, -10, -10, -10, -10, -10, -10, -20],
+  [-10, 4, 0, 0, 0, 0, 4, -10],
+  [-10, 4, 10, 14, 14, 10, 4, -10],
+  [-10, 6, 12, 16, 16, 12, 6, -10],
+  [-10, 4, 14, 16, 16, 14, 4, -10],
+  [-10, 10, 10, 12, 12, 10, 10, -10],
+  [-10, 8, 0, 0, 0, 0, 8, -10],
+  [-20, -10, -10, -10, -10, -10, -10, -20],
+];
+
+const PST_ROOK: readonly number[][] = [
+  [0, 0, 4, 6, 6, 4, 0, 0],
+  [10, 16, 16, 18, 18, 16, 16, 10],
+  [-4, 0, 0, 0, 0, 0, 0, -4],
+  [-4, 0, 0, 0, 0, 0, 0, -4],
+  [-4, 0, 0, 0, 0, 0, 0, -4],
+  [-4, 0, 0, 0, 0, 0, 0, -4],
+  [-4, 0, 0, 0, 0, 0, 0, -4],
+  [0, 0, 2, 8, 8, 2, 0, 0],
+];
+
+const PST_QUEEN: readonly number[][] = [
+  [-20, -10, -10, -4, -4, -10, -10, -20],
+  [-10, 0, 2, 2, 2, 2, 0, -10],
+  [-10, 2, 6, 8, 8, 6, 2, -10],
+  [-4, 2, 8, 10, 10, 8, 2, -4],
+  [-4, 2, 8, 10, 10, 8, 2, -4],
+  [-10, 4, 6, 8, 8, 6, 2, -10],
+  [-10, 0, 4, 2, 2, 0, 0, -10],
+  [-20, -10, -10, -4, -4, -10, -10, -20],
+];
+
+const PST_KING_MID: readonly number[][] = [
+  [-30, -40, -40, -50, -50, -40, -40, -30],
+  [-30, -40, -40, -50, -50, -40, -40, -30],
+  [-30, -40, -40, -50, -50, -40, -40, -30],
+  [-30, -40, -40, -50, -50, -40, -40, -30],
+  [-20, -30, -30, -40, -40, -30, -30, -20],
+  [-10, -20, -20, -20, -20, -20, -20, -10],
+  [16, 18, 0, -4, -4, 0, 18, 16],
+  [20, 30, 12, 0, 0, 10, 30, 20],
+];
+
+const PST_KING_END: readonly number[][] = [
+  [-40, -25, -20, -15, -15, -20, -25, -40],
+  [-25, -10, 0, 5, 5, 0, -10, -25],
+  [-20, 0, 16, 22, 22, 16, 0, -20],
+  [-15, 5, 22, 30, 30, 22, 5, -15],
+  [-15, 5, 22, 30, 30, 22, 5, -15],
+  [-20, 0, 16, 22, 22, 16, 0, -20],
+  [-25, -10, 0, 5, 5, 0, -10, -25],
+  [-40, -25, -20, -15, -15, -20, -25, -40],
+];
+
+const KNIGHT_OFFSETS: ReadonlyArray<readonly [number, number]> = [
+  [-2, -1], [-2, 1], [-1, -2], [-1, 2],
+  [1, -2], [1, 2], [2, -1], [2, 1],
+];
+
 /**
  * Returns whether `mode` has an active bot implementation in this milestone.
- * Step 1/4 enabled `bot-easy`; Step 2/4 adds `bot-medium`; steps 3/4–4/4 will add hard & extra-hard.
+ * Step 1/4: `bot-easy`; Step 2/4: `bot-medium`; Step 3/4: `bot-hard`; Step 4/4: `bot-extra-hard`.
  */
 export function isBotModeActive(mode: GameMode): boolean {
-  return mode === 'bot-easy' || mode === 'bot-medium';
+  return mode === 'bot-easy' || mode === 'bot-medium' || mode === 'bot-hard';
 }
 
 /** Natural thinking delay (650ms – 1150ms) so prior animations and SFX finish cleanly. */
@@ -106,6 +223,69 @@ export function getBotThinkDelayMs(
   rng: () => number = Math.random,
 ): number {
   return 650 + Math.floor(rng() * 501);
+}
+
+/**
+ * Updates `memory` exclusively from Radar-revealed information inside `view`.
+ * Prunes squares whose pieces/mines have vanished from the board.
+ */
+export function syncBotMemoryFromView(memory: BotMemory, view: BotVisibleView): void {
+  const chess = new Chess(view.fen);
+  const enemyColor: Color = view.botColor === 'w' ? 'b' : 'w';
+
+  // Record every square uncovered by Radar
+  for (const sq of view.radarScannedEnemySquares) {
+    memory.scannedEnemySquares.add(sq);
+  }
+  for (const sq of view.radarRevealedEnemyDecoys) {
+    memory.scannedEnemySquares.add(sq);
+    memory.knownFakeEnemyDecoys.add(sq);
+    memory.knownRealEnemyGoldMines.delete(sq);
+  }
+  for (const sq of view.radarRevealedEnemyLandmines) {
+    memory.knownEnemyLandmines.add(sq);
+  }
+
+  // Re-evaluate enemy Shields from Radar reveals
+  memory.knownEnemyShields.clear();
+  for (const [sq, mods] of Object.entries(view.radarRevealedEnemyModifiers)) {
+    if (mods.some((m) => m.type === 'shield')) {
+      memory.knownEnemyShields.add(sq as Square);
+    }
+  }
+
+  // Any enemy public gold mine that was Radar-scanned and NOT exposed as a decoy is confirmed REAL!
+  const publicMineSet = new Set(view.enemyPublicGoldMines);
+  for (const sq of memory.scannedEnemySquares) {
+    if (publicMineSet.has(sq) && !memory.knownFakeEnemyDecoys.has(sq)) {
+      memory.knownRealEnemyGoldMines.add(sq);
+    }
+  }
+
+  // Prune stale entries when the enemy piece/mine is no longer on that square
+  for (const sq of Array.from(memory.knownFakeEnemyDecoys)) {
+    const p = chess.get(sq);
+    if (!p || p.color !== enemyColor || p.type !== 'p') {
+      memory.knownFakeEnemyDecoys.delete(sq);
+      memory.scannedEnemySquares.delete(sq);
+    }
+  }
+  for (const sq of Array.from(memory.knownRealEnemyGoldMines)) {
+    if (!publicMineSet.has(sq)) {
+      memory.knownRealEnemyGoldMines.delete(sq);
+    }
+  }
+  for (const sq of Array.from(memory.knownEnemyLandmines)) {
+    if (!view.radarRevealedEnemyLandmines.includes(sq)) {
+      memory.knownEnemyLandmines.delete(sq);
+    }
+  }
+  for (const sq of Array.from(memory.scannedEnemySquares)) {
+    const p = chess.get(sq);
+    if (!p || p.color !== enemyColor) {
+      memory.scannedEnemySquares.delete(sq);
+    }
+  }
 }
 
 /**
@@ -189,6 +369,7 @@ export function buildBotVisibleView(state: GameState, botColor: Color): BotVisib
     ownDecoyGoldMines,
     enemyPublicGoldMines: Array.from(enemyPublicGoldMinesSet),
     radarRevealedEnemyModifiers,
+    radarScannedEnemySquares: [...radar.squares],
     radarRevealedEnemyLandmines: [...radar.mines],
     radarRevealedEnemyDecoys: [...radar.decoys],
     frozenByTrap,
@@ -203,6 +384,7 @@ export function buildBotVisibleView(state: GameState, botColor: Color): BotVisib
       : [],
     eligibleLandmineSquares: isBotsTurn ? getEligibleSquaresForUpgrade(state, 'landmine') : [],
     eligibleFreezeTargets: isBotsTurn ? getEligibleSquaresForUpgrade(state, 'freeze') : [],
+    eligibleRadarTargets: isBotsTurn ? getEligibleSquaresForUpgrade(state, 'radar') : [],
   };
 }
 
@@ -232,10 +414,8 @@ function pickRandom<T>(items: readonly T[], rng: () => number): T {
 }
 
 /**
- * Evaluates a chess position strictly from `botColor`'s perspective using:
- *  - Material (P=100, N/B=300, R=500, Q=900)
- *  - Center control (d4/e4/d5/e5 + extended center) & minor piece development
- *  - Public / known tactical modifiers (bot's own shields/mines)
+ * Evaluates a chess position strictly from `botColor`'s perspective for `BOT: ORTA`
+ * (Material + center control + basic development).
  */
 export function evaluatePositionForBot(
   chess: Chess,
@@ -258,27 +438,23 @@ export function evaluatePositionForBot(
       const sq = cell.square;
       let val = PIECE_VALUES[cell.type];
 
-      // Center control bonus
       if (INNER_CENTER.has(sq)) {
         val += cell.type === 'p' || cell.type === 'n' || cell.type === 'b' ? 28 : 14;
       } else if (EXTENDED_CENTER.has(sq)) {
         val += cell.type === 'p' || cell.type === 'n' || cell.type === 'b' ? 12 : 6;
       }
 
-      // Gentle development bonus for minor pieces off starting rank
       const rank = Number(sq[1]);
       if (cell.type === 'n' || cell.type === 'b') {
         const homeRank = cell.color === 'w' ? 1 : 8;
         if (rank !== homeRank) val += 10;
       }
 
-      // Slight pawn advancement bonus (encourages active play)
       if (cell.type === 'p') {
         const advance = cell.color === 'w' ? rank - 2 : 7 - rank;
         if (advance > 0) val += advance * 4;
       }
 
-      // Value bot's own active shield/gold_mine if still on square
       if (view && cell.color === botColor) {
         const mods = view.ownModifiers[sq];
         if (mods) {
@@ -291,7 +467,6 @@ export function evaluatePositionForBot(
     }
   }
 
-  // Small check pressure bonus
   if (chess.inCheck()) {
     score += chess.turn() === botColor ? -20 : 20;
   }
@@ -299,7 +474,134 @@ export function evaluatePositionForBot(
   return score;
 }
 
-/** Move ordering heuristic (MVV-LVA captures first) for crisp alpha-beta pruning. */
+/**
+ * Enhanced positional & tactical evaluation for `BOT: ZOR`:
+ *  - Full Piece-Square Tables (pawn push, knight/bishop activity, king safety / endgame king)
+ *  - Rook open & semi-open file control
+ *  - Bishop pair bonus
+ *  - Knight fork / multi-target tactical threat bonus
+ */
+export function evaluatePositionHard(
+  chess: Chess,
+  botColor: Color,
+  view?: BotVisibleView,
+): number {
+  if (chess.isCheckmate()) {
+    return chess.turn() === botColor ? -100000 : 100000;
+  }
+  if (chess.isDraw() || chess.isStalemate()) {
+    return 0;
+  }
+
+  const board = chess.board();
+  let whiteQueens = 0;
+  let blackQueens = 0;
+  let whiteBishops = 0;
+  let blackBishops = 0;
+  const pawnFileCounts: Record<Color, number[]> = {
+    w: [0, 0, 0, 0, 0, 0, 0, 0],
+    b: [0, 0, 0, 0, 0, 0, 0, 0],
+  };
+
+  for (let r = 0; r < 8; r++) {
+    for (let f = 0; f < 8; f++) {
+      const cell = board[r][f];
+      if (!cell) continue;
+      if (cell.type === 'q') {
+        if (cell.color === 'w') whiteQueens += 1;
+        else blackQueens += 1;
+      } else if (cell.type === 'b') {
+        if (cell.color === 'w') whiteBishops += 1;
+        else blackBishops += 1;
+      } else if (cell.type === 'p') {
+        pawnFileCounts[cell.color][f] += 1;
+      }
+    }
+  }
+
+  const isEndgame = whiteQueens === 0 && blackQueens === 0;
+  let score = 0;
+
+  // Bishop pair bonus
+  if (whiteBishops >= 2) score += botColor === 'w' ? 28 : -28;
+  if (blackBishops >= 2) score += botColor === 'b' ? 28 : -28;
+
+  for (let r = 0; r < 8; r++) {
+    for (let f = 0; f < 8; f++) {
+      const cell = board[r][f];
+      if (!cell) continue;
+
+      const sign = cell.color === botColor ? 1 : -1;
+      const pstRow = cell.color === 'w' ? r : 7 - r;
+      let val = PIECE_VALUES[cell.type];
+
+      switch (cell.type) {
+        case 'p':
+          val += PST_PAWN[pstRow][f];
+          // Doubled pawn slight penalty
+          if (pawnFileCounts[cell.color][f] > 1) val -= 12;
+          break;
+        case 'n': {
+          val += PST_KNIGHT[pstRow][f];
+          // Tactical Knight fork / double-attack motif detector (high-value enemy targets!)
+          let highTargets = 0;
+          for (const [df, dr] of KNIGHT_OFFSETS) {
+            const nf = f + df;
+            const nr = r + dr;
+            if (nf < 0 || nf > 7 || nr < 0 || nr > 7) continue;
+            const t = board[nr][nf];
+            if (t && t.color !== cell.color && (t.type === 'k' || t.type === 'q' || t.type === 'r')) {
+              highTargets += 1;
+            }
+          }
+          if (highTargets >= 2) val += 45;
+          break;
+        }
+        case 'b':
+          val += PST_BISHOP[pstRow][f];
+          break;
+        case 'r': {
+          val += PST_ROOK[pstRow][f];
+          // Open / semi-open file bonus
+          const friendlyPawnsOnFile = pawnFileCounts[cell.color][f];
+          const enemyColor: Color = cell.color === 'w' ? 'b' : 'w';
+          const enemyPawnsOnFile = pawnFileCounts[enemyColor][f];
+          if (friendlyPawnsOnFile === 0 && enemyPawnsOnFile === 0) {
+            val += 24; // Open file!
+          } else if (friendlyPawnsOnFile === 0) {
+            val += 13; // Semi-open file!
+          }
+          break;
+        }
+        case 'q':
+          val += PST_QUEEN[pstRow][f];
+          break;
+        case 'k':
+          val += isEndgame ? PST_KING_END[pstRow][f] : PST_KING_MID[pstRow][f];
+          break;
+      }
+
+      if (view && cell.color === botColor) {
+        const mods = view.ownModifiers[cell.square];
+        if (mods) {
+          if (mods.some((m) => m.type === 'shield')) val += 40;
+          if (mods.some((m) => m.type === 'gold_mine')) val += 16;
+          if (mods.some((m) => m.type === 'armor_piercing')) val += 22;
+        }
+      }
+
+      score += sign * val;
+    }
+  }
+
+  if (chess.inCheck()) {
+    score += chess.turn() === botColor ? -28 : 28;
+  }
+
+  return score;
+}
+
+/** Move ordering heuristic (MVV-LVA captures, promotions, checks first) for fast alpha-beta pruning. */
 function orderMovesForSearch(moves: Move[]): Move[] {
   return [...moves].sort((a, b) => {
     const scoreOf = (m: Move): number => {
@@ -307,8 +609,9 @@ function orderMovesForSearch(moves: Move[]): Move[] {
       if (m.captured) {
         s += 10 * PIECE_VALUES[m.captured] - PIECE_VALUES[m.piece] + 1000;
       }
-      if (m.promotion) s += 800;
-      if (m.san.includes('+')) s += 120;
+      if (m.promotion) s += 850;
+      if (m.san.includes('#')) s += 50000;
+      else if (m.san.includes('+')) s += 140;
       if (INNER_CENTER.has(m.to)) s += 25;
       return s;
     };
@@ -318,7 +621,7 @@ function orderMovesForSearch(moves: Move[]): Move[] {
 
 /**
  * Computes which squares are currently attacked by `attackerColor` on `chess`.
- * Used strictly on public board state to judge safe pawns & critical pieces.
+ * Used strictly on public board state to judge safe pawns, threats, & attack lanes.
  */
 function getAttackedSquaresBy(chess: Chess, attackerColor: Color): Set<Square> {
   const attacked = new Set<Square>();
@@ -336,11 +639,51 @@ function getAttackedSquaresBy(chess: Chess, attackerColor: Color): Set<Square> {
   return attacked;
 }
 
+/** Shared tactical overlay adjustment using ONLY fair-play known Radar memory. */
+function computeRootTacticalAdjust(
+  rootMove: Move,
+  view: BotVisibleView,
+  memory?: BotMemory,
+): number {
+  let adjust = 0;
+  const knownLandmines = memory ? memory.knownEnemyLandmines : new Set(view.radarRevealedEnemyLandmines);
+  const knownDecoys = memory ? memory.knownFakeEnemyDecoys : new Set(view.radarRevealedEnemyDecoys);
+  const knownRealMines = memory ? memory.knownRealEnemyGoldMines : new Set<Square>();
+  const knownShields = memory ? memory.knownEnemyShields : new Set<Square>();
+
+  // Avoid stepping onto a Radar-revealed enemy landmine
+  if (rootMove.piece !== 'k' && knownLandmines.has(rootMove.to)) {
+    adjust -= 260;
+  }
+
+  if (rootMove.captured) {
+    // Confirmed FAKE decoy -> strongly avoid wasting a move raiding it!
+    if (knownDecoys.has(rootMove.to)) {
+      adjust -= 200;
+    } else if (knownRealMines.has(rootMove.to)) {
+      // Confirmed REAL gold_mine -> lucrative raid bounty!
+      adjust += 90;
+    } else if (view.enemyPublicGoldMines.includes(rootMove.to)) {
+      adjust += 25;
+    }
+
+    // Known enemy Shield -> avoid bouncing off unless bot has Armor Piercing!
+    const hasKnownShield =
+      knownShields.has(rootMove.to) ||
+      (view.radarRevealedEnemyModifiers[rootMove.to] ?? []).some((m) => m.type === 'shield');
+    const botHasAP = (view.ownModifiers[rootMove.from] ?? []).some(
+      (m) => m.type === 'armor_piercing',
+    );
+    if (hasKnownShield) {
+      adjust += botHasAP ? 75 : -240;
+    }
+  }
+
+  return adjust;
+}
+
 /**
- * 2-Ply Alpha-Beta Minimax search for `BOT: ORTA`:
- *  - Ply 1 (Maximizer): Bot's rule-filtered legal moves (`view.legalMoves`)
- *  - Ply 2 (Minimizer): Opponent's legal replies (respecting publicly frozen enemy pieces)
- * Finds free captures, protects valuable Queen/Rooks, and spots 1-move checkmates & mate threats.
+ * 2-Ply Alpha-Beta Minimax search for `BOT: ORTA`.
  */
 function findBestMoveMinimax2Ply(
   view: BotVisibleView,
@@ -366,30 +709,7 @@ function findBestMoveMinimax2Ply(
       promotion: rootMove.promotion ?? 'q',
     });
 
-    // Tactical overlay awareness using ONLY fair-play known info
-    let tacticalAdjust = 0;
-    if (
-      rootMove.piece !== 'k' &&
-      view.radarRevealedEnemyLandmines.includes(rootMove.to)
-    ) {
-      tacticalAdjust -= 220;
-    }
-    if (rootMove.captured) {
-      if (view.radarRevealedEnemyDecoys.includes(rootMove.to)) {
-        tacticalAdjust -= 110;
-      } else if (view.enemyPublicGoldMines.includes(rootMove.to)) {
-        tacticalAdjust += 35;
-      }
-      // Avoid throwing a piece blindly into a Radar-revealed enemy Shield unless bot has Armor Piercing
-      const knownEnemyMods = view.radarRevealedEnemyModifiers[rootMove.to] ?? [];
-      const botHasAP = (view.ownModifiers[rootMove.from] ?? []).some(
-        (m) => m.type === 'armor_piercing',
-      );
-      if (knownEnemyMods.some((m) => m.type === 'shield') && !botHasAP) {
-        tacticalAdjust -= 180;
-      }
-    }
-
+    const tacticalAdjust = computeRootTacticalAdjust(rootMove, view);
     let moveScore: number;
 
     if (board.isCheckmate()) {
@@ -397,7 +717,6 @@ function findBestMoveMinimax2Ply(
     } else if (board.isDraw() || board.isStalemate()) {
       moveScore = 0;
     } else {
-      // Ply 2: Opponent's best reply (respecting publicly frozen enemy pieces)
       const allReplies = deduplicatePromotionMoves(board.moves({ verbose: true }));
       const unfrozenReplies = allReplies.filter(
         (r) =>
@@ -427,14 +746,13 @@ function findBestMoveMinimax2Ply(
             worstReplyScore = evalScore;
           }
           if (worstReplyScore <= alpha) {
-            break; // Alpha-beta cutoff
+            break;
           }
         }
         moveScore = worstReplyScore;
       }
     }
 
-    // Small tie-break jitter (±3cp) for natural variety among equal moves
     const finalScore = moveScore + tacticalAdjust + (rng() - 0.5) * 6;
     if (finalScore > bestScore) {
       bestScore = finalScore;
@@ -444,6 +762,123 @@ function findBestMoveMinimax2Ply(
       alpha = finalScore;
     }
     if (alpha >= beta) break;
+  }
+
+  return bestMove;
+}
+
+/**
+ * Recursive Alpha-Beta helper for `BOT: ZOR` (3-ply search).
+ */
+function alphaBetaHard(
+  board: Chess,
+  depth: number,
+  ply: number,
+  alpha: number,
+  beta: number,
+  maximizing: boolean,
+  botColor: Color,
+  view: BotVisibleView,
+): number {
+  if (board.isCheckmate()) {
+    return board.turn() === botColor ? -100000 + ply * 10 : 100000 - ply * 10;
+  }
+  if (board.isDraw() || board.isStalemate()) {
+    return 0;
+  }
+  if (depth <= 0) {
+    return evaluatePositionHard(board, botColor, view);
+  }
+
+  const enemyColor: Color = botColor === 'w' ? 'b' : 'w';
+  const rawMoves = deduplicatePromotionMoves(board.moves({ verbose: true }));
+
+  // Respect publicly frozen pieces & public mines on ply 1 (opponent's immediate reply)
+  let moves = rawMoves;
+  if (ply === 1 && !maximizing) {
+    const filtered = rawMoves.filter(
+      (m) =>
+        !(view.frozenByTrap[m.from]?.owner === enemyColor) &&
+        !view.enemyPublicGoldMines.includes(m.from),
+    );
+    if (filtered.length > 0) moves = filtered;
+  } else if (maximizing) {
+    const filtered = rawMoves.filter(
+      (m) =>
+        !(view.ownModifiers[m.from]?.some((u) => u.type === 'gold_mine')) &&
+        !view.ownDecoyGoldMines.includes(m.from),
+    );
+    if (filtered.length > 0) moves = filtered;
+  }
+
+  const ordered = orderMovesForSearch(moves);
+
+  if (maximizing) {
+    let value = -Infinity;
+    for (const move of ordered) {
+      board.move({ from: move.from, to: move.to, promotion: move.promotion ?? 'q' });
+      const score = alphaBetaHard(board, depth - 1, ply + 1, alpha, beta, false, botColor, view);
+      board.undo();
+      if (score > value) value = score;
+      if (value > alpha) alpha = value;
+      if (alpha >= beta) break;
+    }
+    return value;
+  } else {
+    let value = Infinity;
+    for (const move of ordered) {
+      board.move({ from: move.from, to: move.to, promotion: move.promotion ?? 'q' });
+      const score = alphaBetaHard(board, depth - 1, ply + 1, alpha, beta, true, botColor, view);
+      board.undo();
+      if (score < value) value = score;
+      if (value < beta) beta = value;
+      if (alpha >= beta) break;
+    }
+    return value;
+  }
+}
+
+/**
+ * 3-Ply Alpha-Beta Minimax search for `BOT: ZOR`:
+ * Finds 2-move forced mates, forks, pins/skewers, free material, and Radar-aware traps!
+ */
+function findBestMoveMinimax3Ply(
+  view: BotVisibleView,
+  candidates: Move[],
+  memory: BotMemory,
+  rng: () => number,
+): Move | null {
+  if (candidates.length === 0) return null;
+
+  const orderedRoot = orderMovesForSearch(candidates);
+  const botColor = view.botColor;
+
+  let bestMove = orderedRoot[0];
+  let bestScore = -Infinity;
+  let alpha = -Infinity;
+  const beta = Infinity;
+
+  for (const rootMove of orderedRoot) {
+    const board = new Chess(view.fen);
+    board.move({
+      from: rootMove.from,
+      to: rootMove.to,
+      promotion: rootMove.promotion ?? 'q',
+    });
+
+    const tacticalAdjust = computeRootTacticalAdjust(rootMove, view, memory);
+    const searchScore = board.isCheckmate()
+      ? 100000
+      : alphaBetaHard(board, 2, 1, alpha - tacticalAdjust, beta, false, botColor, view);
+
+    const finalScore = searchScore + tacticalAdjust + (rng() - 0.5) * 4;
+    if (finalScore > bestScore) {
+      bestScore = finalScore;
+      bestMove = rootMove;
+    }
+    if (finalScore > alpha) {
+      alpha = finalScore;
+    }
   }
 
   return bestMove;
@@ -464,7 +899,6 @@ export function chooseEasyBotAction(
 
   if (view.turn !== view.botColor) return null;
 
-  // If stuck in checkmateDanger against a shielded checking piece (easy bot doesn't buy Sword)
   if (view.checkmateDanger?.defenderColor === view.botColor) {
     const escapeMoves = deduplicatePromotionMoves(
       view.legalMoves.filter((m) => m.to !== view.checkmateDanger?.targetSquare),
@@ -481,7 +915,6 @@ export function chooseEasyBotAction(
     };
   }
 
-  // Market: mostly forgets (~78%); ~22% chance to buy a single `gold_mine` (1c) on a random pawn
   if (
     !alreadyBought &&
     !view.doubleStep &&
@@ -497,7 +930,6 @@ export function chooseEasyBotAction(
     };
   }
 
-  // Chess move selection: 30% simple 1-move capture, 70% random legal move
   const candidates = deduplicatePromotionMoves(view.legalMoves);
   if (candidates.length === 0) return null;
 
@@ -517,13 +949,6 @@ export function chooseEasyBotAction(
 
 /**
  * BOT: ORTA (2-Ply Minimax + Tactical Market)
- * - Chess: 2-ply Minimax with material + center control (takes free pieces, protects Q/R, spots mates).
- * - Market:
- *   1) HEROIC MOVE! rescue: buys `armor_piercing` (2c) when in checkmateDanger & captures shielded attacker.
- *   2) `shield` (5c): equips a critical piece (Q/R/B/N) when 5+ coins & shield unused.
- *   3) `freeze` (3c): freezes an active enemy Rook/Bishop/Knight.
- *   4) `landmine` (2c): places a hidden landmine on a strategic empty square in bot's half.
- *   5) `gold_mine` (1c) on a safe/unmined pawn (with occasional `decoyGoldMine` bluff).
  */
 export function chooseMediumBotAction(
   view: BotVisibleView,
@@ -539,14 +964,11 @@ export function chooseMediumBotAction(
   const chess = new Chess(view.fen);
   const candidates = deduplicatePromotionMoves(view.legalMoves);
 
-  // -------------------------------------------------------------------------
   // 1) HEROIC MOVE! CHECKMATE DANGER RESCUE (`armor_piercing`, 2c)
-  // -------------------------------------------------------------------------
   if (view.checkmateDanger?.defenderColor === botColor) {
     const targetSq = view.checkmateDanger.targetSquare;
     const captureAttackers = candidates.filter((m) => m.to === targetSq);
 
-    // Already have Armor Piercing on an attacker? Strike immediately -> HEROIC MOVE!
     const equippedCapture = captureAttackers.find((m) =>
       (view.ownModifiers[m.from] ?? []).some((u) => u.type === 'armor_piercing'),
     );
@@ -559,7 +981,6 @@ export function chooseMediumBotAction(
       };
     }
 
-    // Buy Armor Piercing (2c) for an eligible attacker that can capture targetSq!
     if (!alreadyBought && view.botCoins >= 2) {
       const eligibleCapture = captureAttackers
         .filter((m) => view.eligibleArmorPiercingSquares.includes(m.from))
@@ -573,7 +994,6 @@ export function chooseMediumBotAction(
       }
     }
 
-    // Otherwise try any safe escape move, or concede if none exist
     const escapeMoves = candidates.filter((m) => m.to !== targetSq);
     if (escapeMoves.length === 0) {
       return { type: 'CONCEDE_CHECKMATE_DANGER' };
@@ -590,13 +1010,10 @@ export function chooseMediumBotAction(
     return { type: 'CONCEDE_CHECKMATE_DANGER' };
   }
 
-  // -------------------------------------------------------------------------
-  // 2) TACTICAL MARKET DECISIONS (At most 1 purchase per turn, skipped during Double Step or Check)
-  // -------------------------------------------------------------------------
+  // 2) TACTICAL MARKET DECISIONS
   if (!alreadyBought && !view.doubleStep && !view.inCheck) {
     const enemyAttacked = getAttackedSquaresBy(chess, enemyColor);
 
-    // 2A) SHIELD (5c, once per match): Protect most critical piece (Q > R > B/N, preferring threatened/active pieces)
     if (
       !view.botShieldUsed &&
       view.botCoins >= 5 &&
@@ -607,8 +1024,8 @@ export function chooseMediumBotAction(
           const p = chess.get(sq);
           if (!p || p.type === 'p') return { sq, priority: -1 };
           let priority = PIECE_VALUES[p.type];
-          if (enemyAttacked.has(sq)) priority += 260; // threatened high-value piece!
-          if (Number(sq[1]) <= 6) priority += 60; // active piece in the fight
+          if (enemyAttacked.has(sq)) priority += 260;
+          if (Number(sq[1]) <= 6) priority += 60;
           return { sq, priority };
         })
         .filter((x) => x.priority > 0)
@@ -623,7 +1040,6 @@ export function chooseMediumBotAction(
       }
     }
 
-    // 2B) FREEZE TRAP (3c): Freeze an active enemy Rook / Bishop / Knight
     if (view.botCoins >= 3 && view.eligibleFreezeTargets.length > 0 && rng() < 0.65) {
       const freezeCandidates = view.eligibleFreezeTargets
         .map((sq) => {
@@ -633,7 +1049,7 @@ export function chooseMediumBotAction(
           }
           let priority = PIECE_VALUES[p.type];
           const rank = Number(sq[1]);
-          if (rank >= 4) priority += 120; // advanced into center or bot's half!
+          if (rank >= 4) priority += 120;
           if (INNER_CENTER.has(sq)) priority += 70;
           return { sq, priority };
         })
@@ -649,7 +1065,6 @@ export function chooseMediumBotAction(
       }
     }
 
-    // 2C) LANDMINE (2c): Plant a hidden landmine on a strategic empty square in bot's half (ranks 5-8)
     if (
       view.botCoins >= 2 &&
       view.ownLandmines.length < 2 &&
@@ -667,7 +1082,6 @@ export function chooseMediumBotAction(
       };
     }
 
-    // 2D) GOLD MINE (1c) or occasional bluff DECOY GOLD MINE (1c) on a safe, unmined own pawn
     if (
       view.botCoins >= 1 &&
       view.eligibleGoldMinePawns.length > 0 &&
@@ -676,7 +1090,6 @@ export function chooseMediumBotAction(
       const safePawns = view.eligibleGoldMinePawns.filter((sq) => !enemyAttacked.has(sq));
       const bluffRoll = rng();
 
-      // ~25% bluff as decoyGoldMine (prefers forward/tempting pawns); ~75% real gold_mine (prefers safe flank pawns)
       if (bluffRoll < 0.25 && view.eligibleDecoyGoldMinePawns.length > 0) {
         const tempting = view.eligibleDecoyGoldMinePawns.filter(
           (sq) => Number(sq[1]) <= 6 || enemyAttacked.has(sq),
@@ -702,10 +1115,290 @@ export function chooseMediumBotAction(
     }
   }
 
-  // -------------------------------------------------------------------------
-  // 3) 2-PLY MINIMAX CHESS MOVE SELECTION
-  // -------------------------------------------------------------------------
   const bestMove = findBestMoveMinimax2Ply(view, candidates, rng);
+  if (!bestMove) return null;
+
+  return {
+    type: 'MAKE_MOVE',
+    from: bestMove.from,
+    to: bestMove.to,
+    ...(bestMove.promotion ? { promotion: 'q' as PromotionPiece } : {}),
+  };
+}
+
+/**
+ * BOT: ZOR (3-Ply Alpha-Beta Minimax + Piece-Square Tables + Tactical Radar Memory)
+ * - Fair-play: ONLY remembers information discovered via its own Radar scans (stored in `memory`).
+ * - Market:
+ *   1) HEROIC MOVE! rescue (`armor_piercing`, 2c) when in checkmateDanger OR piercing Radar-known shielded high-value targets.
+ *   2) `radar` (1c): scans unscanned enemy mines (to distinguish real vs decoy) and suspicious Q/R.
+ *   3) `shield` (5c): equips most critical piece (Q/R/threatened minor).
+ *   4) `freeze` (3c): locks down the most dangerous attacking enemy piece.
+ *   5) `landmine` (2c): lays hidden mines directly along enemy attack lanes.
+ *   6) `gold_mine` (1c) on safe pawns + tactical `decoyGoldMine` (1c) bluffs.
+ * - Chess: 3-ply Alpha-Beta Minimax with full PST, open-file rooks, king safety, and fork/mate detection.
+ */
+export function chooseHardBotAction(
+  view: BotVisibleView,
+  options: BotDecisionOptions = {},
+): BotAction | null {
+  const rng = options.rng ?? Math.random;
+  const alreadyBought = Boolean(options.alreadyBoughtThisTurn);
+  const memory = options.memory ?? createInitialBotMemory();
+  const botColor = view.botColor;
+  const enemyColor: Color = botColor === 'w' ? 'b' : 'w';
+
+  if (view.turn !== botColor) return null;
+
+  syncBotMemoryFromView(memory, view);
+
+  const chess = new Chess(view.fen);
+  const candidates = deduplicatePromotionMoves(view.legalMoves);
+
+  // -------------------------------------------------------------------------
+  // 1) HEROIC MOVE! CHECKMATE DANGER RESCUE (`armor_piercing`, 2c)
+  // -------------------------------------------------------------------------
+  if (view.checkmateDanger?.defenderColor === botColor) {
+    const targetSq = view.checkmateDanger.targetSquare;
+    const captureAttackers = candidates.filter((m) => m.to === targetSq);
+
+    const equippedCapture = captureAttackers.find((m) =>
+      (view.ownModifiers[m.from] ?? []).some((u) => u.type === 'armor_piercing'),
+    );
+    if (equippedCapture) {
+      return {
+        type: 'MAKE_MOVE',
+        from: equippedCapture.from,
+        to: equippedCapture.to,
+        ...(equippedCapture.promotion ? { promotion: 'q' as PromotionPiece } : {}),
+      };
+    }
+
+    if (!alreadyBought && view.botCoins >= 2) {
+      const eligibleCapture = captureAttackers
+        .filter((m) => view.eligibleArmorPiercingSquares.includes(m.from))
+        .sort((a, b) => PIECE_VALUES[a.piece] - PIECE_VALUES[b.piece])[0];
+      if (eligibleCapture) {
+        return {
+          type: 'BUY_UPGRADE',
+          upgradeType: 'armor_piercing',
+          square: eligibleCapture.from,
+        };
+      }
+    }
+
+    const escapeMoves = candidates.filter((m) => m.to !== targetSq);
+    if (escapeMoves.length === 0) {
+      return { type: 'CONCEDE_CHECKMATE_DANGER' };
+    }
+    const bestEscape = findBestMoveMinimax3Ply(view, escapeMoves, memory, rng);
+    if (bestEscape) {
+      return {
+        type: 'MAKE_MOVE',
+        from: bestEscape.from,
+        to: bestEscape.to,
+        ...(bestEscape.promotion ? { promotion: 'q' as PromotionPiece } : {}),
+      };
+    }
+    return { type: 'CONCEDE_CHECKMATE_DANGER' };
+  }
+
+  // -------------------------------------------------------------------------
+  // 2) TACTICAL MARKET INTELLIGENCE (Max 1 purchase per turn before moving)
+  // -------------------------------------------------------------------------
+  if (!alreadyBought && !view.doubleStep && !view.inCheck) {
+    const enemyAttacked = getAttackedSquaresBy(chess, enemyColor);
+
+    // 2A) ARMOR PIERCING (2c) to immediately destroy a Radar-known Shielded high-value enemy piece!
+    if (view.botCoins >= 2 && memory.knownEnemyShields.size > 0) {
+      const shieldedCaptures = candidates
+        .filter(
+          (m) =>
+            m.captured &&
+            memory.knownEnemyShields.has(m.to) &&
+            PIECE_VALUES[m.captured] >= 300 &&
+            !(view.ownModifiers[m.from] ?? []).some((u) => u.type === 'armor_piercing') &&
+            view.eligibleArmorPiercingSquares.includes(m.from),
+        )
+        .sort(
+          (a, b) =>
+            PIECE_VALUES[b.captured!] - PIECE_VALUES[a.captured!] ||
+            PIECE_VALUES[a.piece] - PIECE_VALUES[b.piece],
+        );
+
+      if (shieldedCaptures.length > 0) {
+        return {
+          type: 'BUY_UPGRADE',
+          upgradeType: 'armor_piercing',
+          square: shieldedCaptures[0].from,
+        };
+      }
+    }
+
+    // 2B) RADAR (1c): Scan unscanned enemy public mines (to detect decoys!) or suspicious enemy Q/R!
+    if (view.botCoins >= 1 && view.eligibleRadarTargets.length > 0) {
+      // Priority 1: Any unscanned enemy mine (crucial before deciding whether to raid it!)
+      const unscannedMine = view.enemyPublicGoldMines.find(
+        (sq) =>
+          !memory.scannedEnemySquares.has(sq) &&
+          view.eligibleRadarTargets.includes(sq),
+      );
+      if (unscannedMine) {
+        return {
+          type: 'BUY_UPGRADE',
+          upgradeType: 'radar',
+          square: unscannedMine,
+        };
+      }
+
+      // Priority 2: Suspicious high-value enemy piece (Queen/Rook) when bot has surplus coins
+      if (view.botCoins >= 2 && rng() < 0.45) {
+        const suspiciousHighValue = view.eligibleRadarTargets
+          .filter((sq) => {
+            if (memory.scannedEnemySquares.has(sq)) return false;
+            const p = chess.get(sq);
+            return Boolean(p && (p.type === 'q' || p.type === 'r') && Number(sq[1]) >= 3);
+          })
+          .sort((a, b) => {
+            const pa = chess.get(a);
+            const pb = chess.get(b);
+            return (pb ? PIECE_VALUES[pb.type] : 0) - (pa ? PIECE_VALUES[pa.type] : 0);
+          });
+
+        if (suspiciousHighValue.length > 0) {
+          return {
+            type: 'BUY_UPGRADE',
+            upgradeType: 'radar',
+            square: suspiciousHighValue[0],
+          };
+        }
+      }
+    }
+
+    // 2C) SHIELD (5c, once/match): Protect the most critical piece (Q > R > threatened B/N)
+    if (
+      !view.botShieldUsed &&
+      view.botCoins >= 5 &&
+      view.eligibleShieldSquares.length > 0
+    ) {
+      const shieldTargets = view.eligibleShieldSquares
+        .map((sq) => {
+          const p = chess.get(sq);
+          if (!p || p.type === 'p') return { sq, priority: -1 };
+          let priority = PIECE_VALUES[p.type];
+          if (enemyAttacked.has(sq)) priority += 320;
+          if (Number(sq[1]) <= 6) priority += 80;
+          return { sq, priority };
+        })
+        .filter((x) => x.priority > 0)
+        .sort((a, b) => b.priority - a.priority);
+
+      if (shieldTargets.length > 0) {
+        return {
+          type: 'BUY_UPGRADE',
+          upgradeType: 'shield',
+          square: shieldTargets[0].sq,
+        };
+      }
+    }
+
+    // 2D) FREEZE (3c): Lock down the most dangerous attacking enemy piece (Rook / Bishop / Knight)
+    if (view.botCoins >= 3 && view.eligibleFreezeTargets.length > 0 && rng() < 0.72) {
+      const freezeCandidates = view.eligibleFreezeTargets
+        .map((sq) => {
+          const p = chess.get(sq);
+          if (!p || p.type === 'p') return { sq, priority: -1 };
+          let priority = PIECE_VALUES[p.type];
+          const rank = Number(sq[1]);
+          if (rank >= 5) priority += 180; // invading bot's half!
+          else if (rank >= 4) priority += 110;
+          if (INNER_CENTER.has(sq)) priority += 75;
+          return { sq, priority };
+        })
+        .filter((x) => x.priority > 0)
+        .sort((a, b) => b.priority - a.priority);
+
+      if (freezeCandidates.length > 0) {
+        return {
+          type: 'BUY_UPGRADE',
+          upgradeType: 'freeze',
+          square: freezeCandidates[0].sq,
+        };
+      }
+    }
+
+    // 2E) LANDMINE (2c): Lay hidden mines directly on enemy attack lanes in bot's half!
+    if (
+      view.botCoins >= 2 &&
+      view.ownLandmines.length < 3 &&
+      view.eligibleLandmineSquares.length > 0 &&
+      rng() < 0.52
+    ) {
+      const attackLaneSquares = view.eligibleLandmineSquares.filter((sq) =>
+        enemyAttacked.has(sq),
+      );
+      const strategicFallback = STRATEGIC_BLACK_MINE_SQUARES.filter((sq) =>
+        view.eligibleLandmineSquares.includes(sq),
+      );
+      const pool =
+        attackLaneSquares.length > 0
+          ? attackLaneSquares.sort((a, b) => Number(a[1]) - Number(b[1])) // front-most attack lane (rank 5/6)
+          : strategicFallback.length > 0
+            ? strategicFallback
+            : view.eligibleLandmineSquares;
+
+      return {
+        type: 'BUY_UPGRADE',
+        upgradeType: 'landmine',
+        square: pickRandom(pool.slice(0, Math.min(3, pool.length)), rng),
+      };
+    }
+
+    // 2F) GOLD MINE (1c) on safe pawns + tactical DECOY GOLD MINE (1c) bluffs
+    if (
+      view.botCoins >= 1 &&
+      view.eligibleGoldMinePawns.length > 0 &&
+      rng() < 0.62
+    ) {
+      const ownRealMinesCount = Object.values(view.ownModifiers).filter((mods) =>
+        mods.some((m) => m.type === 'gold_mine'),
+      ).length;
+      const safePawns = view.eligibleGoldMinePawns.filter((sq) => !enemyAttacked.has(sq));
+
+      // Tactical bluff (~30% or when already running 2 real mines): bait with decoyGoldMine on tempting forward pawn
+      if (
+        view.eligibleDecoyGoldMinePawns.length > 0 &&
+        (ownRealMinesCount >= 2 || rng() < 0.32) &&
+        view.ownDecoyGoldMines.length < 2
+      ) {
+        const tempting = view.eligibleDecoyGoldMinePawns.filter(
+          (sq) => enemyAttacked.has(sq) || Number(sq[1]) <= 6,
+        );
+        const decoyPool =
+          tempting.length > 0 ? tempting : view.eligibleDecoyGoldMinePawns;
+        return {
+          type: 'BUY_UPGRADE',
+          upgradeType: 'decoyGoldMine',
+          square: pickRandom(decoyPool, rng),
+        };
+      }
+
+      if (safePawns.length > 0 && ownRealMinesCount < 2) {
+        const flankSafe = safePawns.filter((sq) => SAFE_BLACK_MINE_PAWN_FILES.has(sq[0]));
+        const minePool = flankSafe.length > 0 ? flankSafe : safePawns;
+        return {
+          type: 'BUY_UPGRADE',
+          upgradeType: 'gold_mine',
+          square: pickRandom(minePool, rng),
+        };
+      }
+    }
+  }
+
+  // -------------------------------------------------------------------------
+  // 3) 3-PLY ALPHA-BETA MINIMAX CHESS MOVE SELECTION
+  // -------------------------------------------------------------------------
+  const bestMove = findBestMoveMinimax3Ply(view, candidates, memory, rng);
   if (!bestMove) return null;
 
   return {
@@ -732,6 +1425,9 @@ export function chooseBotAction(
   }
   if (mode === 'bot-medium') {
     return chooseMediumBotAction(visibleView, options);
+  }
+  if (mode === 'bot-hard') {
+    return chooseHardBotAction(visibleView, options);
   }
   return null;
 }
