@@ -28,6 +28,11 @@ import {
 } from './logic/upgradeEngine';
 import { soundEngine } from './utils/soundEngine';
 import {
+  chooseBotAction,
+  getBotThinkDelayMs,
+  isBotModeActive,
+} from './utils/botAI';
+import {
   COLOR_NAMES_TR,
   GAME_MODE_OPTIONS,
   UPGRADE_LIST,
@@ -190,6 +195,8 @@ export function App() {
   const coinGainTimersRef = useRef<Partial<Record<Color, number>>>({});
   const freezeTimersRef = useRef<Record<string, number>>({});
   const freezeSeqRef = useRef(0);
+  const botTimerRef = useRef<number | null>(null);
+  const botBoughtThisTurnRef = useRef(false);
   const lastMoveWasSniperRef = useRef<{ blocked: boolean; pierced: boolean } | null>(null);
   const lastMoveWasCastlingRef = useRef(false);
   const lastMoveWasPromotionRef = useRef<PromotionPiece | null>(null);
@@ -684,26 +691,30 @@ export function App() {
     return getEligibleSquaresForUpgrade(state, targetingUpgrade);
   }, [state, targetingUpgrade, isAnimating]);
 
+  const isBotMode = gameMode !== '2p';
+  const isBotTurn = isBotMode && state.turn === 'b' && !state.gameOver;
+  const isBotControllingTurn = isBotTurn && isBotModeActive(gameMode);
+
   const activeCoins = state.scores[state.turn];
   const quickBarTurnKey = `${state.turn}-${state.turnNumber}-${activeCoins}`;
   const affordableUpgrades = useMemo(() => {
-    if (state.gameOver || state.doubleStep || isAnimating) {
+    if (state.gameOver || state.doubleStep || isAnimating || isBotControllingTurn) {
       return [];
     }
     return UPGRADE_LIST.filter(
       (def) =>
         activeCoins >= def.cost && getEligibleSquaresForUpgrade(state, def.type).length > 0,
     );
-  }, [state, activeCoins, isAnimating]);
+  }, [state, activeCoins, isAnimating, isBotControllingTurn]);
 
   const handlePickFromQuickBar = useCallback(
     (upgradeType: UpgradeType) => {
       soundEngine.unlock();
-      if (isAnimating) return;
+      if (isAnimating || isBotControllingTurn) return;
       setSelectedSquare(null);
       setTargetingUpgrade(upgradeType);
     },
-    [isAnimating],
+    [isAnimating, isBotControllingTurn],
   );
 
   const showForkTauntButton = Boolean(
@@ -752,17 +763,18 @@ export function App() {
     }, 3200);
   }, []);
 
-  const isBotMode = gameMode !== '2p';
-  const isBotTurn = isBotMode && state.turn === 'b' && !state.gameOver;
-
-  // Hook ready for upcoming Bot AI steps (1/4 – 4/4); intentionally no bot moves in step 0/4.
-  useEffect(() => {
-    if (!isBotTurn) return;
-  }, [isBotTurn, gameMode]);
+  const clearBotTimer = useCallback(() => {
+    if (botTimerRef.current !== null) {
+      window.clearTimeout(botTimerRef.current);
+      botTimerRef.current = null;
+    }
+  }, []);
 
   const resetForMode = useCallback(
     (targetMode: GameMode) => {
       soundEngine.unlock();
+      clearBotTimer();
+      botBoughtThisTurnRef.current = false;
       clearSniperTimers();
       clearCastlingTimers();
       clearPromotionTimers();
@@ -834,6 +846,7 @@ export function App() {
       setShakeKey(0);
     },
     [
+      clearBotTimer,
       clearSniperTimers,
       clearCastlingTimers,
       clearPromotionTimers,
@@ -867,7 +880,7 @@ export function App() {
   const handleSelectUpgrade = useCallback(
     (upgradeType: UpgradeType) => {
       soundEngine.unlock();
-      if (isAnimating) return;
+      if (isAnimating || isBotControllingTurn) return;
 
       if (targetingUpgrade === upgradeType) {
         setTargetingUpgrade(null);
@@ -883,7 +896,7 @@ export function App() {
       setSelectedSquare(null);
       setTargetingUpgrade(upgradeType);
     },
-    [isAnimating, selectedSquare, state, targetingUpgrade],
+    [isAnimating, isBotControllingTurn, selectedSquare, state, targetingUpgrade],
   );
 
   /** Triggers the 450ms Bishop Sniper sequence (Aim -> Fire -> Commit). */
@@ -1332,7 +1345,7 @@ export function App() {
   const handleSquareClick = useCallback(
     (square: Square) => {
       soundEngine.unlock();
-      if (state.gameOver || isAnimating) return;
+      if (state.gameOver || isAnimating || isBotControllingTurn) return;
 
       const chess = new Chess(state.fen);
       const clickedPiece = chess.get(square);
@@ -1442,6 +1455,7 @@ export function App() {
     [
       state,
       isAnimating,
+      isBotControllingTurn,
       targetingUpgrade,
       selectedSquare,
       legalMoves,
@@ -1537,21 +1551,22 @@ export function App() {
 
   const handleSkipDoubleStep = useCallback(() => {
     soundEngine.unlock();
-    if (isAnimating) return;
+    if (isAnimating || isBotControllingTurn) return;
     dispatch({ type: 'SKIP_DOUBLE_STEP' });
     setSelectedSquare(null);
-  }, [isAnimating]);
+  }, [isAnimating, isBotControllingTurn]);
 
   const handleConcedeCheckmateDanger = useCallback(() => {
     soundEngine.unlock();
-    if (isAnimating) return;
+    if (isAnimating || isBotControllingTurn) return;
     dispatch({ type: 'CONCEDE_CHECKMATE_DANGER' });
     setSelectedSquare(null);
     setTargetingUpgrade(null);
-  }, [isAnimating]);
+  }, [isAnimating, isBotControllingTurn]);
 
   const handleInsertCoin = useCallback(() => {
     soundEngine.unlock();
+    if (isBotControllingTurn) return;
     if (affordableUpgrades.length === 0) {
       soundEngine.playErrorBuzzer();
       setCoinSlotErrorSeq((n) => n + 1);
@@ -1560,7 +1575,110 @@ export function App() {
     setMarketFocusSeq((n) => n + 1);
     setQuickBarDismissedKey(null);
     marketWrapperRef.current?.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
-  }, [affordableUpgrades.length]);
+  }, [affordableUpgrades.length, isBotControllingTurn]);
+
+  // =========================================================================
+  // BOT AI TURN SCHEDULER (Active for implemented bot difficulties, e.g. bot-easy)
+  // Uses strictly fair-play visible state, natural 650–1150ms thinking delay,
+  // and routes every bot move & purchase through the full animation/SFX pipeline.
+  // =========================================================================
+  useEffect(() => {
+    if (state.turn !== 'b') {
+      botBoughtThisTurnRef.current = false;
+    }
+    if (!isBotControllingTurn || isAnimating || pendingPromotion) {
+      clearBotTimer();
+      return;
+    }
+
+    clearBotTimer();
+    const delayMs = getBotThinkDelayMs(gameMode);
+
+    botTimerRef.current = window.setTimeout(() => {
+      botTimerRef.current = null;
+      const action = chooseBotAction(state, gameMode, {
+        alreadyBoughtThisTurn: botBoughtThisTurnRef.current,
+      });
+      if (!action) return;
+
+      if (action.type === 'CONCEDE_CHECKMATE_DANGER') {
+        botBoughtThisTurnRef.current = false;
+        dispatch({ type: 'CONCEDE_CHECKMATE_DANGER' });
+        return;
+      }
+
+      if (action.type === 'BUY_UPGRADE') {
+        botBoughtThisTurnRef.current = true;
+        dispatch({
+          type: 'BUY_UPGRADE',
+          square: action.square,
+          upgradeType: action.upgradeType,
+        });
+        return;
+      }
+
+      // MAKE_MOVE: execute through the exact same animation & SFX pipeline as human moves
+      botBoughtThisTurnRef.current = false;
+      const chess = new Chess(state.fen);
+      const legalFrom = getLegalMovesForSquare(state, action.from);
+      const matchingMove = legalFrom.find(
+        (m) => m.to === action.to && (!m.promotion || m.promotion === (action.promotion ?? 'q')),
+      );
+      if (!matchingMove) return;
+
+      clearFreezeForSquares(action.from, action.to);
+
+      if (matchingMove.promotion) {
+        const promoPiece: PromotionPiece = action.promotion ?? 'q';
+        const targetHasShield = hasModifier(state.pieceModifiers, action.to, 'shield');
+        if (!targetHasShield) {
+          lastMoveWasPromotionRef.current = promoPiece;
+          triggerPromotionAnimation(action.to, state.turn, promoPiece);
+        }
+        dispatch({
+          type: 'MAKE_MOVE',
+          from: action.from,
+          to: action.to,
+          promotion: promoPiece,
+        });
+        return;
+      }
+
+      if (matchingMove.flags.includes('k') || matchingMove.flags.includes('q')) {
+        triggerCastlingAnimation(state.turn, matchingMove.flags.includes('k') ? 'k' : 'q');
+        return;
+      }
+
+      if (matchingMove.piece === 'b' && Boolean(matchingMove.captured)) {
+        triggerBishopSniperAttack(action.from, action.to);
+        return;
+      }
+
+      if (triggerPieceMoveAnimation(matchingMove, chess)) {
+        return;
+      }
+
+      dispatch({
+        type: 'MAKE_MOVE',
+        from: action.from,
+        to: action.to,
+      });
+    }, delayMs);
+
+    return clearBotTimer;
+  }, [
+    isBotControllingTurn,
+    isAnimating,
+    pendingPromotion,
+    gameMode,
+    state,
+    clearBotTimer,
+    clearFreezeForSquares,
+    triggerPromotionAnimation,
+    triggerCastlingAnimation,
+    triggerBishopSniperAttack,
+    triggerPieceMoveAnimation,
+  ]);
 
   const handleToggleSound = useCallback(() => {
     soundEngine.unlock();
