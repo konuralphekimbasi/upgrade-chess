@@ -22,6 +22,7 @@ import {
   type ForkAlert,
   type GameState,
   type PieceUpgrade,
+  type PromotionAnimationState,
   type SniperAnimationState,
   type UpgradeType,
 } from '../types/game';
@@ -40,6 +41,7 @@ interface ChessBoardProps {
   activeEffects: BoardEffect[];
   sniperSequence: SniperAnimationState | null;
   castlingSequence: CastlingAnimationState | null;
+  promotionSequence: PromotionAnimationState | null;
   activeForkTaunt: ForkAlert | null;
   activeCheckFx: CheckAlert | null;
   showCheckmateSequence: boolean;
@@ -153,6 +155,7 @@ export const ChessBoard: React.FC<ChessBoardProps> = ({
   activeEffects,
   sniperSequence,
   castlingSequence,
+  promotionSequence,
   activeForkTaunt,
   activeCheckFx,
   showCheckmateSequence,
@@ -261,6 +264,14 @@ export const ChessBoard: React.FC<ChessBoardProps> = ({
     };
   }, [castlingSequence, flipped]);
 
+  // Compute Promotion overlay square coordinates (row 0 -> top edge -1, row 7 -> bottom edge +1)
+  const promotionOverlay = useMemo(() => {
+    if (!promotionSequence) return null;
+    const pos = getSquareGridPos(promotionSequence.square, flipped);
+    const edgeDirY = pos.row === 0 ? -1 : 1;
+    return { pos, edgeDirY };
+  }, [promotionSequence, flipped]);
+
   const displayRanks = flipped ? [...RANKS].reverse() : RANKS;
   const displayFiles = flipped ? [...FILES].reverse() : FILES;
   const palette = THEME_CLASSES[theme];
@@ -270,6 +281,11 @@ export const ChessBoard: React.FC<ChessBoardProps> = ({
       className="relative w-full max-w-[660px] mx-auto select-none"
       data-sniper-phase={sniperSequence?.phase ?? 'idle'}
       data-castling-phase={castlingSequence?.phase ?? 'idle'}
+      data-promotion-phase={
+        promotionSequence
+          ? `${promotionSequence.promotedTo}:${promotionSequence.stage}`
+          : 'idle'
+      }
     >
       {/* Arcade Cabinet Outer Bezel with Screen Shake (Mega-shake on Checkmate!) */}
       <div
@@ -389,6 +405,8 @@ export const ChessBoard: React.FC<ChessBoardProps> = ({
                 const isHiddenForCastling =
                   castlingSequence !== null &&
                   (castlingSequence.kingFrom === sq || castlingSequence.rookFrom === sq);
+                const isHiddenForPromotion =
+                  promotionSequence !== null && promotionSequence.square === sq;
                 const frozenEntry = piece ? frozenSquares[sq] : undefined;
 
                 return (
@@ -476,7 +494,7 @@ export const ChessBoard: React.FC<ChessBoardProps> = ({
                     )}
 
                     {/* 16x16 Pixel Art Piece OR Transformed Gold Mine Sprite (+ Ice Statue / Fallen King Overlays) */}
-                    {piece && !isHiddenForCastling && (
+                    {piece && !isHiddenForCastling && !isHiddenForPromotion && (
                       <div
                         key={frozenEntry ? `piece-frozen-${frozenEntry.seq}` : 'piece-normal'}
                         data-checkmated-king={isCheckmatedKing ? 'true' : undefined}
@@ -873,6 +891,322 @@ export const ChessBoard: React.FC<ChessBoardProps> = ({
                 <span className="font-pixel-title text-[9px] sm:text-[10px] text-[#fb923c] whitespace-nowrap">
                   {activeForkTaunt.targets.length} TAŞ ÇATALDA!
                 </span>
+              </div>
+            </div>
+          )}
+
+          {/* ==============================================================
+              4 CUSTOM PIXEL-ART PROMOTION ANIMATIONS (overflow-hidden clipped to board!)
+              ============================================================== */}
+          {promotionSequence && promotionOverlay && (
+            <div
+              data-testid="promotion-overlay"
+              data-promo-type={promotionSequence.promotedTo}
+              aria-hidden="true"
+              className="absolute inset-0 z-35 pointer-events-none overflow-hidden"
+            >
+              <div
+                style={
+                  {
+                    left: `${promotionOverlay.pos.col * 12.5}%`,
+                    top: `${promotionOverlay.pos.row * 12.5}%`,
+                    width: '12.5%',
+                    height: '12.5%',
+                    '--edge-y': promotionOverlay.edgeDirY,
+                  } as React.CSSProperties
+                }
+                className="absolute flex items-center justify-center"
+              >
+                {/* 1) QUEEN: Golden Crown descends onto Pawn -> White-Gold Flash + Sparkles -> Queen */}
+                {promotionSequence.promotedTo === 'q' && (
+                  <>
+                    <div className="relative w-[82%] h-[82%]">
+                      {promotionSequence.stage === 'intro' ? (
+                        <>
+                          <PixelPieceSvg type="p" color={promotionSequence.color} />
+                          <span
+                            data-testid="promo-queen-crown"
+                            className="absolute left-1/2 -top-1 w-7 h-5 sm:w-8 sm:h-6 animate-promo-crown"
+                          >
+                            <PixelCrownIcon className="w-full h-full" />
+                          </span>
+                        </>
+                      ) : (
+                        <PixelPieceSvg type="q" color={promotionSequence.color} />
+                      )}
+                    </div>
+
+                    {promotionSequence.stage === 'morph' && (
+                      <>
+                        <span className="absolute inset-0 bg-[#fef9c3]/85 border-4 border-[#facc15] animate-promo-flash" />
+                        {PARTICLE_VECTORS.map((vec, i) => (
+                          <span
+                            key={i}
+                            style={{ '--px': vec.px, '--py': vec.py } as React.CSSProperties}
+                            className={`absolute w-2 h-2 border border-[#06040d] animate-pixel-particle ${
+                              i % 2 === 0 ? 'bg-[#facc15]' : 'bg-[#ffffff]'
+                            }`}
+                          />
+                        ))}
+                      </>
+                    )}
+                  </>
+                )}
+
+                {/* 2) ROOK: Brick-by-brick pixel castle built bottom-to-top around the Pawn (0–1.2s) -> Battlements lock in + white/gray dust (1.2–1.5s) */}
+                {promotionSequence.promotedTo === 'r' && (
+                  <div
+                    data-testid="promo-rook-stage"
+                    className="relative w-full h-full flex items-center justify-center"
+                  >
+                    {promotionSequence.stage === 'intro' ? (
+                      <div className="relative w-[82%] h-[82%]">
+                        {/* Original Pawn standing on square while bricks wrap & cover it from base upward */}
+                        <PixelPieceSvg type="p" color={promotionSequence.color} />
+
+                        {/* 16x16 Crisp Pixel-Art Stone Bricks stacking bottom-to-top into the Rook silhouette */}
+                        <svg
+                          data-testid="promo-rook-bricks"
+                          viewBox="0 0 16 16"
+                          shapeRendering="crispEdges"
+                          className="absolute inset-0 w-full h-full"
+                        >
+                          {/* Row 1: Wide Foundation Base (y=13..15, 0.00s–0.14s) */}
+                          <g className="animate-promo-brick" style={{ animationDelay: '0ms' }}>
+                            <rect x="2" y="13" width="4" height="2" fill="#64748b" stroke="#0f172a" strokeWidth="0.5" />
+                            <rect x="2" y="13" width="4" height="0.6" fill="#cbd5e1" />
+                          </g>
+                          <g className="animate-promo-brick" style={{ animationDelay: '70ms' }}>
+                            <rect x="6" y="13" width="4" height="2" fill="#94a3b8" stroke="#0f172a" strokeWidth="0.5" />
+                            <rect x="6" y="13" width="4" height="0.6" fill="#e2e8f0" />
+                          </g>
+                          <g className="animate-promo-brick" style={{ animationDelay: '140ms' }}>
+                            <rect x="10" y="13" width="4" height="2" fill="#475569" stroke="#0f172a" strokeWidth="0.5" />
+                            <rect x="10" y="13" width="4" height="0.6" fill="#94a3b8" />
+                          </g>
+
+                          {/* Row 2: Lower Plinth (y=11..13, 0.22s–0.36s) */}
+                          <g className="animate-promo-brick" style={{ animationDelay: '220ms' }}>
+                            <rect x="3" y="11" width="3.5" height="2" fill="#94a3b8" stroke="#0f172a" strokeWidth="0.5" />
+                            <rect x="3" y="11" width="3.5" height="0.6" fill="#e2e8f0" />
+                          </g>
+                          <g className="animate-promo-brick" style={{ animationDelay: '290ms' }}>
+                            <rect x="6.5" y="11" width="3" height="2" fill="#64748b" stroke="#0f172a" strokeWidth="0.5" />
+                            <rect x="6.5" y="11" width="3" height="0.6" fill="#cbd5e1" />
+                          </g>
+                          <g className="animate-promo-brick" style={{ animationDelay: '360ms' }}>
+                            <rect x="9.5" y="11" width="3.5" height="2" fill="#475569" stroke="#0f172a" strokeWidth="0.5" />
+                            <rect x="9.5" y="11" width="3.5" height="0.6" fill="#94a3b8" />
+                          </g>
+
+                          {/* Row 3: Tower Shaft Lower (y=9..11, 0.44s–0.52s) */}
+                          <g className="animate-promo-brick" style={{ animationDelay: '440ms' }}>
+                            <rect x="4" y="9" width="4" height="2" fill="#64748b" stroke="#0f172a" strokeWidth="0.5" />
+                            <rect x="4" y="9" width="4" height="0.6" fill="#cbd5e1" />
+                          </g>
+                          <g className="animate-promo-brick" style={{ animationDelay: '520ms' }}>
+                            <rect x="8" y="9" width="4" height="2" fill="#475569" stroke="#0f172a" strokeWidth="0.5" />
+                            <rect x="8" y="9" width="4" height="0.6" fill="#94a3b8" />
+                          </g>
+
+                          {/* Row 4: Tower Shaft Mid (y=7..9, 0.60s–0.74s) */}
+                          <g className="animate-promo-brick" style={{ animationDelay: '600ms' }}>
+                            <rect x="4" y="7" width="3" height="2" fill="#94a3b8" stroke="#0f172a" strokeWidth="0.5" />
+                            <rect x="4" y="7" width="3" height="0.6" fill="#e2e8f0" />
+                          </g>
+                          <g className="animate-promo-brick" style={{ animationDelay: '670ms' }}>
+                            <rect x="7" y="7" width="2.5" height="2" fill="#64748b" stroke="#0f172a" strokeWidth="0.5" />
+                            <rect x="7" y="7" width="2.5" height="0.6" fill="#cbd5e1" />
+                          </g>
+                          <g className="animate-promo-brick" style={{ animationDelay: '740ms' }}>
+                            <rect x="9.5" y="7" width="2.5" height="2" fill="#475569" stroke="#0f172a" strokeWidth="0.5" />
+                            <rect x="9.5" y="7" width="2.5" height="0.6" fill="#94a3b8" />
+                          </g>
+
+                          {/* Row 5: Upper Crown Collar (y=5..7, 0.82s–0.96s) */}
+                          <g className="animate-promo-brick" style={{ animationDelay: '820ms' }}>
+                            <rect x="3" y="5" width="3.5" height="2" fill="#cbd5e1" stroke="#0f172a" strokeWidth="0.5" />
+                            <rect x="3" y="5" width="3.5" height="0.6" fill="#f1f5f9" />
+                          </g>
+                          <g className="animate-promo-brick" style={{ animationDelay: '890ms' }}>
+                            <rect x="6.5" y="5" width="3" height="2" fill="#94a3b8" stroke="#0f172a" strokeWidth="0.5" />
+                            <rect x="6.5" y="5" width="3" height="0.6" fill="#e2e8f0" />
+                          </g>
+                          <g className="animate-promo-brick" style={{ animationDelay: '960ms' }}>
+                            <rect x="9.5" y="5" width="3.5" height="2" fill="#64748b" stroke="#0f172a" strokeWidth="0.5" />
+                            <rect x="9.5" y="5" width="3.5" height="0.6" fill="#cbd5e1" />
+                          </g>
+
+                          {/* Row 6: Top Crenellations / Battlements — Mazgallar (y=2..5, 1.02s–1.12s) */}
+                          <g className="animate-promo-brick" style={{ animationDelay: '1020ms' }}>
+                            <rect x="2.5" y="2" width="3" height="3" fill="#cbd5e1" stroke="#0f172a" strokeWidth="0.5" />
+                            <rect x="2.5" y="2" width="3" height="0.7" fill="#ffffff" />
+                          </g>
+                          <g className="animate-promo-brick" style={{ animationDelay: '1070ms' }}>
+                            <rect x="6.5" y="2" width="3" height="3" fill="#94a3b8" stroke="#0f172a" strokeWidth="0.5" />
+                            <rect x="6.5" y="2" width="3" height="0.7" fill="#f1f5f9" />
+                          </g>
+                          <g className="animate-promo-brick" style={{ animationDelay: '1120ms' }}>
+                            <rect x="10.5" y="2" width="3" height="3" fill="#64748b" stroke="#0f172a" strokeWidth="0.5" />
+                            <rect x="10.5" y="2" width="3" height="0.7" fill="#e2e8f0" />
+                          </g>
+                        </svg>
+                      </div>
+                    ) : (
+                      <>
+                        {/* Stage 2 (1.2s–1.5s): Real Rook settles in place with crisp white/gray pixel dust burst */}
+                        <div className="relative w-[82%] h-[82%] animate-promo-rook-settle">
+                          <PixelPieceSvg type="r" color={promotionSequence.color} />
+                        </div>
+                        {PARTICLE_VECTORS.map((vec, i) => (
+                          <span
+                            key={i}
+                            data-testid={i === 0 ? 'promo-rook-dust' : undefined}
+                            style={{ '--px': vec.px, '--py': vec.py } as React.CSSProperties}
+                            className={`absolute w-2 h-2 border border-[#06040d] animate-promo-brick-dust ${
+                              i % 3 === 0
+                                ? 'bg-[#ffffff]'
+                                : i % 3 === 1
+                                  ? 'bg-[#cbd5e1]'
+                                  : 'bg-[#94a3b8]'
+                            }`}
+                          />
+                        ))}
+                      </>
+                    )}
+                  </div>
+                )}
+
+                {/* 3) KNIGHT: Pawn holds gleaming silver Fork + 8-Bit Lightning Bolts -> Electric Flash -> Knight */}
+                {promotionSequence.promotedTo === 'n' && (
+                  <>
+                    <div className="relative w-[82%] h-[82%]">
+                      {promotionSequence.stage === 'intro' ? (
+                        <>
+                          <PixelPieceSvg type="p" color={promotionSequence.color} />
+                          <span
+                            data-testid="promo-knight-fork"
+                            className="absolute -right-2 -top-2 w-6 h-6 sm:w-7 sm:h-7 animate-fork-wave-right"
+                          >
+                            <PixelForkIcon className="w-full h-full" />
+                          </span>
+                          {/* 8-bit Yellow/White Pixel Lightning Bolts bursting from fork prongs */}
+                          <svg
+                            viewBox="0 0 32 32"
+                            shapeRendering="crispEdges"
+                            className="absolute -inset-4 w-[calc(100%+2rem)] h-[calc(100%+2rem)] animate-promo-lightning"
+                          >
+                            {/* Upward lightning bolt */}
+                            <path
+                              d="M16 12 L14 8 L18 6 L15 1"
+                              fill="none"
+                              stroke="#facc15"
+                              strokeWidth="3"
+                            />
+                            <path
+                              d="M16 12 L14 8 L18 6 L15 1"
+                              fill="none"
+                              stroke="#ffffff"
+                              strokeWidth="1.2"
+                            />
+                            {/* Left lightning bolt */}
+                            <path
+                              d="M12 14 L7 12 L9 9 L2 7"
+                              fill="none"
+                              stroke="#facc15"
+                              strokeWidth="2.6"
+                            />
+                            <path
+                              d="M12 14 L7 12 L9 9 L2 7"
+                              fill="none"
+                              stroke="#ffffff"
+                              strokeWidth="1"
+                            />
+                            {/* Right lightning bolt */}
+                            <path
+                              d="M20 14 L25 11 L23 8 L30 5"
+                              fill="none"
+                              stroke="#facc15"
+                              strokeWidth="2.6"
+                            />
+                            <path
+                              d="M20 14 L25 11 L23 8 L30 5"
+                              fill="none"
+                              stroke="#ffffff"
+                              strokeWidth="1"
+                            />
+                          </svg>
+                        </>
+                      ) : (
+                        <PixelPieceSvg type="n" color={promotionSequence.color} />
+                      )}
+                    </div>
+
+                    {promotionSequence.stage === 'morph' && (
+                      <>
+                        <span className="absolute inset-0 bg-[#fef08a]/85 border-4 border-[#ffffff] animate-promo-flash" />
+                        {PARTICLE_VECTORS.map((vec, i) => (
+                          <span
+                            key={i}
+                            style={{ '--px': vec.px, '--py': vec.py } as React.CSSProperties}
+                            className={`absolute w-2 h-2 border border-[#06040d] animate-pixel-particle ${
+                              i % 2 === 0 ? 'bg-[#fef08a]' : 'bg-[#ffffff]'
+                            }`}
+                          />
+                        ))}
+                      </>
+                    )}
+                  </>
+                )}
+
+                {/* 4) BISHOP: Neon Crimson/Pink Eye-Lasers blast from Pawn's eyes -> Flash -> Bishop */}
+                {promotionSequence.promotedTo === 'b' && (
+                  <>
+                    <div className="relative w-[82%] h-[82%]">
+                      {promotionSequence.stage === 'intro' ? (
+                        <>
+                          <PixelPieceSvg type="p" color={promotionSequence.color} />
+                          {/* Twin Neon Eye-Laser Beams shooting diagonally from pawn's eyes */}
+                          <svg
+                            data-testid="promo-bishop-eyelasers"
+                            viewBox="0 0 40 40"
+                            shapeRendering="crispEdges"
+                            className="absolute -inset-5 w-[calc(100%+2.5rem)] h-[calc(100%+2.5rem)] animate-promo-eyelaser"
+                          >
+                            {/* Glowing red eyes on pawn head */}
+                            <rect x="17" y="16" width="2" height="2" fill="#ffffff" />
+                            <rect x="21" y="16" width="2" height="2" fill="#ffffff" />
+                            {/* Left eye diagonal laser */}
+                            <line x1="18" y1="17" x2="2" y2="2" stroke="#ec4899" strokeWidth="5" strokeOpacity="0.65" />
+                            <line x1="18" y1="17" x2="2" y2="2" stroke="#f43f5e" strokeWidth="3" />
+                            <line x1="18" y1="17" x2="2" y2="2" stroke="#ffffff" strokeWidth="1.2" />
+                            {/* Right eye diagonal laser */}
+                            <line x1="22" y1="17" x2="38" y2="2" stroke="#ec4899" strokeWidth="5" strokeOpacity="0.65" />
+                            <line x1="22" y1="17" x2="38" y2="2" stroke="#f43f5e" strokeWidth="3" />
+                            <line x1="22" y1="17" x2="38" y2="2" stroke="#ffffff" strokeWidth="1.2" />
+                          </svg>
+                        </>
+                      ) : (
+                        <PixelPieceSvg type="b" color={promotionSequence.color} />
+                      )}
+                    </div>
+
+                    {promotionSequence.stage === 'morph' && (
+                      <>
+                        <span className="absolute inset-0 bg-[#fb7185]/80 border-4 border-[#ffffff] animate-promo-flash" />
+                        {PARTICLE_VECTORS.map((vec, i) => (
+                          <span
+                            key={i}
+                            style={{ '--px': vec.px, '--py': vec.py } as React.CSSProperties}
+                            className={`absolute w-2 h-2 border border-[#06040d] animate-pixel-particle ${
+                              i % 2 === 0 ? 'bg-[#ec4899]' : 'bg-[#ffffff]'
+                            }`}
+                          />
+                        ))}
+                      </>
+                    )}
+                  </>
+                )}
               </div>
             </div>
           )}

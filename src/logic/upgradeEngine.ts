@@ -4,6 +4,7 @@ import {
   COLOR_NAMES_TR,
   GOLD_MINE_MAX_COINS,
   PIECE_NAMES_TR,
+  PROMOTION_BONUS_COINS,
   UPGRADE_CATALOG,
   type BoardEffect,
   type CheckAlert,
@@ -15,6 +16,7 @@ import {
   type GameState,
   type PieceModifiersMap,
   type PieceUpgrade,
+  type PromotionPiece,
   type ToastNotification,
   type UpgradeType,
 } from '../types/game';
@@ -849,6 +851,12 @@ export function applyMove(
   };
 
   let capturePoints = 0;
+  let promoBonus = 0;
+  if (executed.promotion && executed.promotion in PROMOTION_BONUS_COINS) {
+    promoBonus = PROMOTION_BONUS_COINS[executed.promotion as PromotionPiece];
+    nextScores[mover] += promoBonus;
+  }
+
   const executedEnPassant = executed.flags.includes('e');
   if (executed.captured) {
     // En Passant special rule (+2) + Gold Mine Raid bounty (+storedCoins)
@@ -859,14 +867,20 @@ export function applyMove(
     nextScores[mover] += capturePoints;
     nextCapturedBy[mover].push(executed.captured);
 
+    const totalMovePoints = capturePoints + promoBonus;
+    const promoNote =
+      promoBonus > 0 && executed.promotion
+        ? ` + ${PIECE_NAMES_TR[executed.promotion]} terfisi (+${promoBonus})`
+        : '';
+
     const targetName = PIECE_NAMES_TR[executed.captured];
     if (raidedGoldMine) {
       newEffects.push({
         id: nextId('fx'),
         kind: 'gold_mine_raid',
         square: to,
-        label: `RAIDED! +${capturePoints}`,
-        coinsAmount: capturePoints,
+        label: `RAIDED! +${totalMovePoints}`,
+        coinsAmount: totalMovePoints,
         createdAt: Date.now(),
       });
       newLogs.push({
@@ -875,21 +889,17 @@ export function applyMove(
         actor: mover,
         kind: 'capture',
         san: executed.san,
-        pointsDelta: capturePoints,
-        message: `RAIDED! ${COLOR_NAMES_TR[mover]} (${executed.san}) Altın Madenini yağmaladı (${
-          raidedVaultCoins > 0
-            ? `${baseCapturePoints} + ${raidedVaultCoins} kasa = `
-            : ''
-        }+${capturePoints} Coin)!`,
+        pointsDelta: totalMovePoints,
+        message: `RAIDED! ${COLOR_NAMES_TR[mover]} (${executed.san}) Altın Madenini yağmaladı${promoNote} (+${totalMovePoints} Coin)!`,
         timestamp: Date.now(),
       });
       newToasts.push({
         id: nextId('toast'),
-        title: `RAIDED! +${capturePoints} COIN`,
+        title: `RAIDED! +${totalMovePoints} COIN`,
         subtitle:
           raidedVaultCoins > 0
             ? `${COLOR_NAMES_TR[mover]} maden kasasını soydu (${baseCapturePoints} piyon + ${raidedVaultCoins} biriken Coin)!`
-            : `${COLOR_NAMES_TR[mover]} Altın Madenini yağmaladı (+${capturePoints} Coin)!`,
+            : `${COLOR_NAMES_TR[mover]} Altın Madenini yağmaladı (+${totalMovePoints} Coin)!`,
         variant: 'pierce',
       });
     } else if (executedEnPassant) {
@@ -930,8 +940,8 @@ export function applyMove(
         id: nextId('fx'),
         kind: 'armor_pierce',
         square: to,
-        label: `PIERCE! +${capturePoints}`,
-        coinsAmount: capturePoints,
+        label: `PIERCE! +${totalMovePoints}`,
+        coinsAmount: totalMovePoints,
         createdAt: Date.now(),
       });
       newLogs.push({
@@ -940,13 +950,13 @@ export function applyMove(
         actor: mover,
         kind: 'armor_pierce',
         san: executed.san,
-        pointsDelta: capturePoints,
-        message: `Zırh Delici! ${COLOR_NAMES_TR[mover]} (${executed.san}) kalkanı parçalayıp ${targetName} aldı (+${capturePoints} Coin)!`,
+        pointsDelta: totalMovePoints,
+        message: `Zırh Delici! ${COLOR_NAMES_TR[mover]} (${executed.san}) kalkanı parçalayıp ${targetName} aldı${promoNote} (+${totalMovePoints} Coin)!`,
         timestamp: Date.now(),
       });
       newToasts.push({
         id: nextId('toast'),
-        title: `ZIRH DELİCİ! +${capturePoints} COIN`,
+        title: `ZIRH DELİCİ! +${totalMovePoints} COIN`,
         subtitle: `Kalkan parçalandı ve ${targetName} doğrudan ele geçirildi!`,
         variant: 'pierce',
       });
@@ -955,8 +965,8 @@ export function applyMove(
         id: nextId('fx'),
         kind: 'points_gain',
         square: to,
-        label: `+${capturePoints}`,
-        coinsAmount: capturePoints,
+        label: `+${totalMovePoints}`,
+        coinsAmount: totalMovePoints,
         createdAt: Date.now(),
       });
       newLogs.push({
@@ -965,17 +975,43 @@ export function applyMove(
         actor: mover,
         kind: 'capture',
         san: executed.san,
-        pointsDelta: capturePoints,
-        message: `${COLOR_NAMES_TR[mover]} ${executed.san} ile ${targetName} ele geçirdi (+${capturePoints} Coin).`,
+        pointsDelta: totalMovePoints,
+        message: `${COLOR_NAMES_TR[mover]} ${executed.san} ile ${targetName} ele geçirdi${promoNote} (+${totalMovePoints} Coin).`,
         timestamp: Date.now(),
       });
       newToasts.push({
         id: nextId('toast'),
-        title: `+${capturePoints} COIN KAZANILDI!`,
-        subtitle: `${COLOR_NAMES_TR[mover]} ${targetName} ele geçirdi (${executed.san}).`,
+        title: `+${totalMovePoints} COIN KAZANILDI!`,
+        subtitle: `${COLOR_NAMES_TR[mover]} ${targetName} ele geçirdi${promoNote} (${executed.san}).`,
         variant: 'success',
       });
     }
+  } else if (promoBonus > 0 && executed.promotion) {
+    const promoName = PIECE_NAMES_TR[executed.promotion];
+    newEffects.push({
+      id: nextId('fx'),
+      kind: 'points_gain',
+      square: to,
+      label: `+${promoBonus}`,
+      coinsAmount: promoBonus,
+      createdAt: Date.now(),
+    });
+    newLogs.push({
+      id: nextId('log'),
+      turnNumber: state.turnNumber,
+      actor: mover,
+      kind: 'upgrade',
+      san: executed.san,
+      pointsDelta: promoBonus,
+      message: `${COLOR_NAMES_TR[mover]} piyonunu ${promoName} olarak terfi ettirdi (${executed.san}, +${promoBonus} Coin)!`,
+      timestamp: Date.now(),
+    });
+    newToasts.push({
+      id: nextId('toast'),
+      title: `TERFİ: ${promoName.toUpperCase()} (+${promoBonus} COIN)`,
+      subtitle: `${COLOR_NAMES_TR[mover]} terfi bonusu kazandı (${executed.san}).`,
+      variant: 'gold',
+    });
   } else {
     newLogs.push({
       id: nextId('log'),
@@ -987,6 +1023,8 @@ export function applyMove(
       timestamp: Date.now(),
     });
   }
+
+  const totalEarnedByMover = capturePoints + promoBonus;
 
   // Check if game ended right after this move
   const gameOver = detectGameOver(chess);
@@ -1036,7 +1074,7 @@ export function applyMove(
         shieldsBroken: state.stats.shieldsBroken + (armorPierced ? 1 : 0),
         pointsEarned: {
           ...state.stats.pointsEarned,
-          [mover]: state.stats.pointsEarned[mover] + capturePoints,
+          [mover]: state.stats.pointsEarned[mover] + totalEarnedByMover,
         },
       },
     };
@@ -1147,7 +1185,7 @@ export function applyMove(
   }
 
   const nextPointsEarned = { ...state.stats.pointsEarned };
-  nextPointsEarned[mover] += capturePoints;
+  nextPointsEarned[mover] += totalEarnedByMover;
   if (goldEarned > 0) {
     nextPointsEarned[finalTurn] += goldEarned;
   }

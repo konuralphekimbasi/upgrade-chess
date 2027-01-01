@@ -37,6 +37,8 @@ import {
   type Color,
   type ForkAlert,
   type PieceSymbol,
+  type PromotionAnimationState,
+  type PromotionPiece,
   type SniperAnimationState,
   type ToastNotification,
   type UpgradeType,
@@ -54,8 +56,8 @@ const FREEZE_DURATION_MS = 2400;
 const CASTLE_KING_STEP2_MS = 270;
 const CASTLE_ROOK_WHEELS_MS = 550;
 const CASTLE_ROOK_ROLL_MS = 730;
-const CASTLE_ROOK_RETRACT_MS = 1130;
-const CASTLE_TOTAL_MS = 1270;
+const CASTLE_ROOK_RETRACT_MS = 2230; // 730ms + 1500ms smooth wheeled Rook roll
+const CASTLE_TOTAL_MS = 2390; // 160ms wheel retract buffer before committing move
 
 export function App() {
   const [state, dispatch] = useReducer(gameReducer, undefined, () =>
@@ -67,6 +69,7 @@ export function App() {
   const [pendingPromotion, setPendingPromotion] = useState<PendingPromotion | null>(null);
   const [sniperSequence, setSniperSequence] = useState<SniperAnimationState | null>(null);
   const [castlingSequence, setCastlingSequence] = useState<CastlingAnimationState | null>(null);
+  const [promotionSequence, setPromotionSequence] = useState<PromotionAnimationState | null>(null);
   const [flipped, setFlipped] = useState(false);
   const [theme, setTheme] = useState<BoardTheme>('emerald');
   const [soundEnabled, setSoundEnabled] = useState(true);
@@ -86,13 +89,15 @@ export function App() {
   const [inlineAlert, setInlineAlert] = useState<ToastNotification | null>(null);
   const [activeEffects, setActiveEffects] = useState<BoardEffect[]>([]);
 
-  const isAnimating = sniperSequence !== null || castlingSequence !== null;
+  const isAnimating =
+    sniperSequence !== null || castlingSequence !== null || promotionSequence !== null;
   const lastLogIdRef = useRef<string | null>(state.logs[0]?.id ?? null);
   const lastCheckAlertIdRef = useRef<string | null>(null);
   const prevTurnRef = useRef(state.turn);
   const prevScoresRef = useRef(state.scores);
   const sniperTimersRef = useRef<number[]>([]);
   const castlingTimersRef = useRef<number[]>([]);
+  const promotionTimersRef = useRef<number[]>([]);
   const forkTauntTimerRef = useRef<number | null>(null);
   const checkFxTimerRef = useRef<number | null>(null);
   const checkmateModalTimerRef = useRef<number | null>(null);
@@ -102,6 +107,7 @@ export function App() {
   const freezeSeqRef = useRef(0);
   const lastMoveWasSniperRef = useRef<{ blocked: boolean; pierced: boolean } | null>(null);
   const lastMoveWasCastlingRef = useRef(false);
+  const lastMoveWasPromotionRef = useRef<PromotionPiece | null>(null);
 
   const clearSniperTimers = useCallback(() => {
     for (const id of sniperTimersRef.current) {
@@ -115,6 +121,13 @@ export function App() {
       window.clearTimeout(id);
     }
     castlingTimersRef.current = [];
+  }, []);
+
+  const clearPromotionTimers = useCallback(() => {
+    for (const id of promotionTimersRef.current) {
+      window.clearTimeout(id);
+    }
+    promotionTimersRef.current = [];
   }, []);
 
   const clearAllFreezeTimers = useCallback(() => {
@@ -180,6 +193,7 @@ export function App() {
     return () => {
       clearSniperTimers();
       clearCastlingTimers();
+      clearPromotionTimers();
       clearAllFreezeTimers();
       if (forkTauntTimerRef.current !== null) {
         window.clearTimeout(forkTauntTimerRef.current);
@@ -197,7 +211,7 @@ export function App() {
         if (timerId !== undefined) window.clearTimeout(timerId);
       }
     };
-  }, [clearSniperTimers, clearCastlingTimers, clearAllFreezeTimers]);
+  }, [clearSniperTimers, clearCastlingTimers, clearPromotionTimers, clearAllFreezeTimers]);
 
   // Trigger non-blocking CHECK!!! banner + optional Bishop neon laser (1.15s)
   useEffect(() => {
@@ -351,6 +365,8 @@ export function App() {
     lastMoveWasSniperRef.current = null;
     const wasCastling = lastMoveWasCastlingRef.current;
     lastMoveWasCastlingRef.current = false;
+    const promotedPiece = lastMoveWasPromotionRef.current;
+    lastMoveWasPromotionRef.current = null;
 
     if (state.gameOver) {
       if (state.gameOver.reason === 'checkmate') {
@@ -364,6 +380,34 @@ export function App() {
     const kinds = new Set(state.effects.map((e) => e.kind));
 
     const checkHasBishopLaser = Boolean(state.checkAlert?.bishopLaserFrom);
+
+    if (promotedPiece && !kinds.has('shield_break')) {
+      if (promotedPiece === 'q') {
+        soundEngine.playPromoQueen();
+      } else if (promotedPiece === 'r') {
+        soundEngine.playPromoRook();
+      } else if (promotedPiece === 'n') {
+        soundEngine.playPromoKnight();
+      } else if (promotedPiece === 'b') {
+        soundEngine.playPromoBishop();
+      }
+
+      if (kinds.has('gold_mine_complete')) {
+        window.setTimeout(() => soundEngine.playMineComplete(), 750);
+      }
+
+      if (state.checkAlert) {
+        window.setTimeout(() => {
+          if (checkHasBishopLaser) {
+            soundEngine.playBishopLaser();
+            window.setTimeout(() => soundEngine.playCheck(), 80);
+          } else {
+            soundEngine.playCheck();
+          }
+        }, 820);
+      }
+      return;
+    }
 
     if (sniperMeta) {
       if (sniperMeta.blocked) {
@@ -527,14 +571,17 @@ export function App() {
     soundEngine.unlock();
     clearSniperTimers();
     clearCastlingTimers();
+    clearPromotionTimers();
     clearAllFreezeTimers();
     setSniperSequence(null);
     setCastlingSequence(null);
+    setPromotionSequence(null);
     setFrozenSquares({});
     setCoinGainByColor({});
     setInlineAlert(null);
     lastMoveWasSniperRef.current = null;
     lastMoveWasCastlingRef.current = false;
+    lastMoveWasPromotionRef.current = null;
     dispatch({ type: 'RESET_GAME' });
     setSelectedSquare(null);
     setTargetingUpgrade(null);
@@ -569,7 +616,7 @@ export function App() {
     }
     coinGainTimersRef.current = {};
     setShakeKey(0);
-  }, [clearSniperTimers, clearCastlingTimers, clearAllFreezeTimers]);
+  }, [clearSniperTimers, clearCastlingTimers, clearPromotionTimers, clearAllFreezeTimers]);
 
   const handleRejectedMarketClick = useCallback(() => {
     soundEngine.unlock();
@@ -805,20 +852,85 @@ export function App() {
     ],
   );
 
+  /** Triggers one of the 4 custom 1.38s–1.62s pixel-art promotion overlays. */
+  const triggerPromotionAnimation = useCallback(
+    (square: Square, color: Color, promotedTo: PromotionPiece) => {
+      clearPromotionTimers();
+      const seqId = `promo_${Date.now()}`;
+
+      setPromotionSequence({
+        id: seqId,
+        square,
+        color,
+        promotedTo,
+        stage: 'intro',
+      });
+
+      if (promotedTo === 'n') {
+        // Short screen shake while Knight fork lightning bolts fire
+        setShakeKey((k) => k + 1);
+      }
+
+      if (promotedTo === 'r') {
+        // Rook: Brick-by-brick castle construction (0.0s–1.2s) -> Battlements lock in + pixel dust (1.2s–1.5s)
+        const tMorph = window.setTimeout(() => {
+          setPromotionSequence((prev) =>
+            prev?.id === seqId ? { ...prev, stage: 'morph' } : prev,
+          );
+          setShakeKey((k) => k + 1);
+        }, 1200);
+
+        const tEnd = window.setTimeout(() => {
+          setPromotionSequence((prev) => (prev?.id === seqId ? null : prev));
+        }, 1500);
+
+        promotionTimersRef.current = [tMorph, tEnd];
+      } else {
+        // Queen (crown drop), Knight (fork + lightning), Bishop (eye-lasers)
+        const introMs = promotedTo === 'q' ? 720 : 760;
+        const totalMs = promotedTo === 'q' ? 1380 : 1420;
+
+        const tMorph = window.setTimeout(() => {
+          setPromotionSequence((prev) =>
+            prev?.id === seqId ? { ...prev, stage: 'morph' } : prev,
+          );
+          setShakeKey((k) => k + 1);
+        }, introMs);
+
+        const tEnd = window.setTimeout(() => {
+          setPromotionSequence((prev) => (prev?.id === seqId ? null : prev));
+        }, totalMs);
+
+        promotionTimersRef.current = [tMorph, tEnd];
+      }
+    },
+    [clearPromotionTimers],
+  );
+
   const handlePromotionChoice = useCallback(
     (piece: PieceSymbol) => {
       soundEngine.unlock();
       if (!pendingPromotion) return;
+
+      const promoPiece: PromotionPiece =
+        piece === 'q' || piece === 'r' || piece === 'n' || piece === 'b' ? piece : 'q';
+      const targetHasShield = hasModifier(state.pieceModifiers, pendingPromotion.to, 'shield');
+
+      if (!targetHasShield) {
+        lastMoveWasPromotionRef.current = promoPiece;
+        triggerPromotionAnimation(pendingPromotion.to, state.turn, promoPiece);
+      }
+
       dispatch({
         type: 'MAKE_MOVE',
         from: pendingPromotion.from,
         to: pendingPromotion.to,
-        promotion: piece,
+        promotion: promoPiece,
       });
       setPendingPromotion(null);
       setSelectedSquare(null);
     },
-    [pendingPromotion],
+    [pendingPromotion, state.pieceModifiers, state.turn, triggerPromotionAnimation],
   );
 
   const handleSkipDoubleStep = useCallback(() => {
@@ -843,6 +955,7 @@ export function App() {
   return (
     <div
       onPointerDown={() => soundEngine.unlock()}
+      onClick={() => soundEngine.unlock()}
       className="min-h-screen bg-[#0d0a1a] text-[#f4f1ff] flex flex-col relative"
     >
       {/* Subtle CRT Scanlines Overlay */}
@@ -923,6 +1036,23 @@ export function App() {
 
             <button
               type="button"
+              data-testid="test-sfx-btn"
+              onClick={() => {
+                soundEngine.unlock();
+                if (!soundEnabled) {
+                  setSoundEnabled(true);
+                  soundEngine.setMuted(false);
+                }
+                soundEngine.playTestSfx();
+              }}
+              title="8-bit test sesi çal"
+              className="inline-flex items-center gap-1.5 px-2.5 py-1.5 bg-[#2b1c07] hover:bg-[#3f290a] border-2 border-[#facc15] text-[#fef08a] font-pixel-title text-[8px] pixel-btn cursor-pointer"
+            >
+              <span>TEST SFX</span>
+            </button>
+
+            <button
+              type="button"
               onClick={() => setShowRules(true)}
               className="inline-flex items-center gap-1.5 px-2.5 py-1.5 bg-[#231b42] hover:bg-[#31265c] border-2 border-[#5a468c] text-[#fef08a] text-xs font-bold pixel-btn cursor-pointer"
             >
@@ -980,6 +1110,7 @@ export function App() {
               activeEffects={activeEffects}
               sniperSequence={sniperSequence}
               castlingSequence={castlingSequence}
+              promotionSequence={promotionSequence}
               activeForkTaunt={activeForkTaunt}
               activeCheckFx={activeCheckFx}
               showCheckmateSequence={showCheckmateSequence}

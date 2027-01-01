@@ -48,6 +48,24 @@ export const CAPTURE_POINTS: Record<PieceSymbol, number> = {
   k: 0,
 };
 
+export type PromotionPiece = 'q' | 'r' | 'n' | 'b';
+
+/** Down-promotion economy rewards: Queen +1, Rook (9-5) +4, Knight/Bishop (9-3) +6 Coin */
+export const PROMOTION_BONUS_COINS: Record<PromotionPiece, number> = {
+  q: 1,
+  r: 4,
+  n: 6,
+  b: 6,
+};
+
+export interface PromotionAnimationState {
+  id: string;
+  square: Square;
+  color: Color;
+  promotedTo: PromotionPiece;
+  stage: 'intro' | 'morph' | 'outro';
+}
+
 export const PIECE_NAMES_TR: Record<PieceSymbol, string> = {
   p: 'Piyon',
   n: 'At',

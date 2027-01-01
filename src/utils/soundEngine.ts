@@ -1,6 +1,8 @@
 /**
  * 8-Bit Atari / NES Web Audio API Sound Engine (zero external audio files).
- * Handles browser autoplay policy via unlockAudio() on first user gesture.
+ * - Connects every oscillator/noise GainNode directly to ctx.destination.
+ * - Uses Safari/WebKit-safe AudioParam scheduling (direct setValueAtTime -> exponentialRamp).
+ * - Uses clearly audible arcade gain levels (0.25 – 0.40).
  */
 
 interface ActiveFreezeSession {
@@ -10,38 +12,35 @@ interface ActiveFreezeSession {
 
 let audioCtx: AudioContext | null = null;
 let noiseBuffer: AudioBuffer | null = null;
-let muted = false;
+let isMuted = false;
+let unlockListenersAttached = false;
 let activeFreezeSession: ActiveFreezeSession | null = null;
 
-function getAudioContext(): AudioContext | null {
+function ensureAudioContext(): AudioContext | null {
   if (typeof window === 'undefined') return null;
   const Ctor =
     window.AudioContext ||
     (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
   if (!Ctor) return null;
 
-  if (!audioCtx) {
+  if (!audioCtx || audioCtx.state === 'closed') {
     audioCtx = new Ctor();
-  }
-  if (audioCtx.state === 'suspended') {
-    void audioCtx.resume().catch(() => {});
   }
   return audioCtx;
 }
 
 /**
- * Generates and caches a 0.6s white-noise AudioBuffer for retro explosions,
- * sniper rifle cracks, and crystalline shield shatters.
+ * Generates and caches a 1.8s white-noise AudioBuffer for retro explosions,
+ * sniper rifle cracks, 1.5s wheeled rook rolls, frost sweeps, and shield shatters.
  */
 function getNoiseBuffer(ctx: AudioContext): AudioBuffer {
   if (noiseBuffer && noiseBuffer.sampleRate === ctx.sampleRate) {
     return noiseBuffer;
   }
-  const length = Math.floor(ctx.sampleRate * 0.6);
+  const length = Math.floor(ctx.sampleRate * 1.8);
   const buffer = ctx.createBuffer(1, length, ctx.sampleRate);
   const data = buffer.getChannelData(0);
   for (let i = 0; i < length; i++) {
-    // Quantized 8-bit style stepped noise
     data[i] = i % 2 === 0 ? Math.random() * 2 - 1 : data[i - 1] ?? 0;
   }
   noiseBuffer = buffer;
@@ -49,14 +48,55 @@ function getNoiseBuffer(ctx: AudioContext): AudioBuffer {
 }
 
 /**
- * Must be called on the user's first pointer/click interaction to satisfy
- * browser autoplay policies cleanly.
+ * Unlocks & resumes AudioContext on the user's first pointer/click/key gesture.
  */
 export function unlockAudio(): void {
-  const ctx = getAudioContext();
-  if (ctx && ctx.state === 'suspended') {
+  const ctx = ensureAudioContext();
+  if (!ctx) return;
+
+  if (ctx.state === 'suspended') {
     void ctx.resume().catch(() => {});
   }
+}
+
+// Attach global one-time gesture unlockers in browser environments
+if (typeof window !== 'undefined' && !unlockListenersAttached) {
+  unlockListenersAttached = true;
+  const handleFirstGesture = () => {
+    unlockAudio();
+    if (audioCtx?.state === 'running') {
+      window.removeEventListener('pointerdown', handleFirstGesture, true);
+      window.removeEventListener('click', handleFirstGesture, true);
+      window.removeEventListener('keydown', handleFirstGesture, true);
+    }
+  };
+  window.addEventListener('pointerdown', handleFirstGesture, true);
+  window.addEventListener('click', handleFirstGesture, true);
+  window.addEventListener('keydown', handleFirstGesture, true);
+}
+
+/**
+ * Logs `[SFX]`, checks mute state, ensures AudioContext is running (awaiting
+ * `ctx.resume()` if suspended), and then invokes `playFn(ctx)`.
+ */
+function runSfx(fnName: string, playFn: (ctx: AudioContext) => void): void {
+  const ctx = ensureAudioContext();
+  console.log('[SFX]', fnName, ctx?.state, isMuted);
+  if (isMuted || !ctx) return;
+
+  if (ctx.state === 'suspended') {
+    void ctx
+      .resume()
+      .then(() => {
+        if (!isMuted && ctx.state === 'running') {
+          playFn(ctx);
+        }
+      })
+      .catch(() => {});
+    return;
+  }
+
+  playFn(ctx);
 }
 
 export function stopFreeze(): void {
@@ -69,8 +109,7 @@ export function stopFreeze(): void {
     try {
       const now = ctx.currentTime;
       session.bus.gain.cancelScheduledValues(now);
-      session.bus.gain.setValueAtTime(Math.max(0.0001, session.bus.gain.value), now);
-      session.bus.gain.exponentialRampToValueAtTime(0.0001, now + 0.012);
+      session.bus.gain.setValueAtTime(0.0001, now);
     } catch {
       // Ignore Web Audio state errors on closed contexts
     }
@@ -92,16 +131,21 @@ export function stopFreeze(): void {
 }
 
 export function setSoundMuted(nextMuted: boolean): void {
-  muted = nextMuted;
+  isMuted = nextMuted;
   if (nextMuted) {
     stopFreeze();
   }
 }
 
 export function isSoundMuted(): boolean {
-  return muted;
+  return isMuted;
 }
 
+/**
+ * Safari/Chrome-safe oscillator helper:
+ * Connects directly `osc -> gain -> ctx.destination` with immediate audible gain
+ * and clean decay so AudioParam ramps never stick at 0.
+ */
 function playOsc(
   ctx: AudioContext,
   options: {
@@ -120,10 +164,12 @@ function playOsc(
     endFreq,
     duration,
     delay = 0,
-    volume = 0.08,
+    volume = 0.28,
     rampMode = 'exp',
   } = options;
-  const start = ctx.currentTime + delay;
+
+  const safeDur = Math.max(0.03, duration);
+  const start = ctx.currentTime + Math.max(0, delay);
   const osc = ctx.createOscillator();
   const gain = ctx.createGain();
 
@@ -131,25 +177,26 @@ function playOsc(
   osc.frequency.setValueAtTime(startFreq, start);
   if (endFreq !== undefined) {
     if (rampMode === 'step') {
-      osc.frequency.setValueAtTime(endFreq, start + duration * 0.45);
+      osc.frequency.setValueAtTime(endFreq, start + safeDur * 0.45);
     } else if (rampMode === 'linear') {
-      osc.frequency.linearRampToValueAtTime(endFreq, start + duration);
+      osc.frequency.linearRampToValueAtTime(endFreq, start + safeDur);
     } else {
-      osc.frequency.exponentialRampToValueAtTime(Math.max(20, endFreq), start + duration);
+      osc.frequency.exponentialRampToValueAtTime(Math.max(20, endFreq), start + safeDur);
     }
   }
 
-  gain.gain.setValueAtTime(0.0001, start);
-  gain.gain.linearRampToValueAtTime(volume, start + 0.006);
-  gain.gain.setValueAtTime(volume * 0.85, start + Math.max(0.008, duration * 0.72));
-  gain.gain.exponentialRampToValueAtTime(0.0001, start + duration);
+  gain.gain.setValueAtTime(volume, start);
+  gain.gain.exponentialRampToValueAtTime(0.001, start + safeDur);
 
   osc.connect(gain);
   gain.connect(ctx.destination);
   osc.start(start);
-  osc.stop(start + duration + 0.02);
+  osc.stop(start + safeDur + 0.02);
 }
 
+/**
+ * Safari/Chrome-safe noise burst helper connected directly to ctx.destination.
+ */
 function playNoiseBurst(
   ctx: AudioContext,
   options: {
@@ -164,12 +211,14 @@ function playNoiseBurst(
   const {
     duration,
     delay = 0,
-    volume = 0.12,
+    volume = 0.3,
     filterType = 'bandpass',
     filterFreq = 1200,
     filterEndFreq,
   } = options;
-  const start = ctx.currentTime + delay;
+
+  const safeDur = Math.max(0.03, duration);
+  const start = ctx.currentTime + Math.max(0, delay);
   const source = ctx.createBufferSource();
   source.buffer = getNoiseBuffer(ctx);
 
@@ -179,90 +228,102 @@ function playNoiseBurst(
   if (filterEndFreq !== undefined) {
     filter.frequency.exponentialRampToValueAtTime(
       Math.max(40, filterEndFreq),
-      start + duration,
+      start + safeDur,
     );
   }
 
   const gain = ctx.createGain();
-  gain.gain.setValueAtTime(0.0001, start);
-  gain.gain.linearRampToValueAtTime(volume, start + 0.005);
-  gain.gain.exponentialRampToValueAtTime(0.0001, start + duration);
+  gain.gain.setValueAtTime(volume, start);
+  gain.gain.exponentialRampToValueAtTime(0.001, start + safeDur);
 
   source.connect(filter);
   filter.connect(gain);
   gain.connect(ctx.destination);
 
   source.start(start);
-  source.stop(start + duration + 0.02);
+  source.stop(start + safeDur + 0.02);
+}
+
+/**
+ * Simplest possible diagnostic tone (440 Hz square, gain 0.3, 0.3s, directly to ctx.destination).
+ */
+export function playTestSfx(): void {
+  runSfx('playTestSfx', (ctx) => {
+    const now = ctx.currentTime;
+    const osc = ctx.createOscillator();
+    const gain = ctx.createGain();
+
+    osc.type = 'square';
+    osc.frequency.value = 440;
+    gain.gain.value = 0.3;
+
+    osc.connect(gain);
+    gain.connect(ctx.destination);
+
+    osc.start(now);
+    osc.stop(now + 0.3);
+  });
 }
 
 /** Normal piece move: short, punchy retro tick/step with rapid pitch drop. */
 export function playMove(): void {
-  if (muted) return;
-  const ctx = getAudioContext();
-  if (!ctx) return;
-
-  playOsc(ctx, {
-    type: 'triangle',
-    startFreq: 340,
-    endFreq: 155,
-    duration: 0.065,
-    volume: 0.09,
-  });
-  playOsc(ctx, {
-    type: 'square',
-    startFreq: 220,
-    endFreq: 120,
-    duration: 0.04,
-    volume: 0.035,
+  runSfx('playMove', (ctx) => {
+    playOsc(ctx, {
+      type: 'triangle',
+      startFreq: 360,
+      endFreq: 155,
+      duration: 0.08,
+      volume: 0.32,
+    });
+    playOsc(ctx, {
+      type: 'square',
+      startFreq: 240,
+      endFreq: 120,
+      duration: 0.055,
+      volume: 0.25,
+    });
   });
 }
 
 /** Standard capture: two-stage explosion/hit (white noise burst + low sawtooth drop). */
 export function playCapture(): void {
-  if (muted) return;
-  const ctx = getAudioContext();
-  if (!ctx) return;
-
-  // Stage 1: gritty noise impact burst
-  playNoiseBurst(ctx, {
-    duration: 0.11,
-    volume: 0.11,
-    filterType: 'lowpass',
-    filterFreq: 1800,
-    filterEndFreq: 280,
-  });
-  // Stage 2: low-frequency sawtooth punch
-  playOsc(ctx, {
-    type: 'sawtooth',
-    startFreq: 195,
-    endFreq: 52,
-    duration: 0.15,
-    delay: 0.02,
-    volume: 0.08,
+  runSfx('playCapture', (ctx) => {
+    playNoiseBurst(ctx, {
+      duration: 0.13,
+      volume: 0.32,
+      filterType: 'lowpass',
+      filterFreq: 1800,
+      filterEndFreq: 280,
+    });
+    playOsc(ctx, {
+      type: 'sawtooth',
+      startFreq: 200,
+      endFreq: 52,
+      duration: 0.16,
+      delay: 0.02,
+      volume: 0.3,
+    });
   });
 }
 
 /** Subtle scope lock blip played as the Bishop locks crosshair onto target. */
 export function playSniperLock(): void {
-  if (muted) return;
-  const ctx = getAudioContext();
-  if (!ctx) return;
-
-  playOsc(ctx, {
-    type: 'square',
-    startFreq: 1180,
-    endFreq: 1560,
-    duration: 0.045,
-    volume: 0.04,
-    rampMode: 'step',
-  });
-  playOsc(ctx, {
-    type: 'square',
-    startFreq: 1760,
-    duration: 0.035,
-    delay: 0.08,
-    volume: 0.035,
+  runSfx('playSniperLock', (ctx) => {
+    playOsc(ctx, {
+      type: 'square',
+      startFreq: 1180,
+      endFreq: 1560,
+      duration: 0.055,
+      volume: 0.25,
+      rampMode: 'step',
+    });
+    playOsc(ctx, {
+      type: 'square',
+      startFreq: 1760,
+      duration: 0.045,
+      delay: 0.08,
+      volume: 0.25,
+    });
   });
 }
 
@@ -272,512 +333,626 @@ export function playSniperLock(): void {
  * 2) High-energy sharp sniper shot (white noise crack + steep pitch drop)
  */
 export function playBishopSniper(): void {
-  if (muted) return;
-  const ctx = getAudioContext();
-  if (!ctx) return;
+  runSfx('playBishopSniper', (ctx) => {
+    playOsc(ctx, {
+      type: 'square',
+      startFreq: 2100,
+      endFreq: 2700,
+      duration: 0.032,
+      delay: 0,
+      volume: 0.26,
+      rampMode: 'step',
+    });
+    playOsc(ctx, {
+      type: 'square',
+      startFreq: 1450,
+      duration: 0.03,
+      delay: 0.028,
+      volume: 0.24,
+    });
 
-  // Mechanical trigger / bolt click
-  playOsc(ctx, {
-    type: 'square',
-    startFreq: 2100,
-    endFreq: 2700,
-    duration: 0.022,
-    delay: 0,
-    volume: 0.06,
-    rampMode: 'step',
-  });
-  playOsc(ctx, {
-    type: 'square',
-    startFreq: 1450,
-    duration: 0.018,
-    delay: 0.024,
-    volume: 0.045,
-  });
-
-  // High-impact sniper crack (sharp high-pass noise burst)
-  playNoiseBurst(ctx, {
-    duration: 0.17,
-    delay: 0.042,
-    volume: 0.17,
-    filterType: 'highpass',
-    filterFreq: 1100,
-    filterEndFreq: 240,
-  });
-  // Secondary low body boom
-  playNoiseBurst(ctx, {
-    duration: 0.19,
-    delay: 0.045,
-    volume: 0.12,
-    filterType: 'lowpass',
-    filterFreq: 750,
-    filterEndFreq: 120,
-  });
-  // Razor-sharp descending laser/rifle pitch drop
-  playOsc(ctx, {
-    type: 'sawtooth',
-    startFreq: 1480,
-    endFreq: 85,
-    duration: 0.16,
-    delay: 0.042,
-    volume: 0.095,
+    playNoiseBurst(ctx, {
+      duration: 0.19,
+      delay: 0.045,
+      volume: 0.38,
+      filterType: 'highpass',
+      filterFreq: 1100,
+      filterEndFreq: 240,
+    });
+    playNoiseBurst(ctx, {
+      duration: 0.2,
+      delay: 0.048,
+      volume: 0.32,
+      filterType: 'lowpass',
+      filterFreq: 750,
+      filterEndFreq: 120,
+    });
+    playOsc(ctx, {
+      type: 'sawtooth',
+      startFreq: 1480,
+      endFreq: 85,
+      duration: 0.18,
+      delay: 0.045,
+      volume: 0.32,
+    });
   });
 }
 
 /** Classic two-note bright arcade Coin pickup (B5 -> E6). */
 export function playCoin(): void {
-  if (muted) return;
-  const ctx = getAudioContext();
-  if (!ctx) return;
-
-  playOsc(ctx, {
-    type: 'square',
-    startFreq: 987.77, // B5
-    duration: 0.07,
-    delay: 0,
-    volume: 0.065,
-  });
-  playOsc(ctx, {
-    type: 'square',
-    startFreq: 1318.51, // E6
-    duration: 0.19,
-    delay: 0.065,
-    volume: 0.07,
+  runSfx('playCoin', (ctx) => {
+    playOsc(ctx, {
+      type: 'square',
+      startFreq: 987.77, // B5
+      duration: 0.08,
+      delay: 0,
+      volume: 0.28,
+    });
+    playOsc(ctx, {
+      type: 'square',
+      startFreq: 1318.51, // E6
+      duration: 0.22,
+      delay: 0.07,
+      volume: 0.3,
+    });
   });
 }
 
 /** High-frequency crystalline energy/glass shatter for Shield Break. */
 export function playShieldBreak(): void {
-  if (muted) return;
-  const ctx = getAudioContext();
-  if (!ctx) return;
-
-  playNoiseBurst(ctx, {
-    duration: 0.16,
-    volume: 0.11,
-    filterType: 'highpass',
-    filterFreq: 2600,
-    filterEndFreq: 900,
-  });
-  const shardFreqs = [2217, 1661, 1245, 880, 587];
-  shardFreqs.forEach((freq, i) => {
-    playOsc(ctx, {
-      type: 'square',
-      startFreq: freq,
-      endFreq: freq * 0.72,
-      duration: 0.055,
-      delay: i * 0.028,
-      volume: 0.065,
+  runSfx('playShieldBreak', (ctx) => {
+    playNoiseBurst(ctx, {
+      duration: 0.18,
+      volume: 0.34,
+      filterType: 'highpass',
+      filterFreq: 2600,
+      filterEndFreq: 900,
+    });
+    const shardFreqs = [2217, 1661, 1245, 880, 587];
+    shardFreqs.forEach((freq, i) => {
+      playOsc(ctx, {
+        type: 'square',
+        startFreq: freq,
+        endFreq: freq * 0.72,
+        duration: 0.065,
+        delay: i * 0.03,
+        volume: 0.26,
+      });
     });
   });
 }
 
 /** Fast, upbeat 8-bit power-up arpeggio when buying an upgrade from the Market. */
 export function playBuy(): void {
-  if (muted) return;
-  const ctx = getAudioContext();
-  if (!ctx) return;
-
-  const notes = [523.25, 659.25, 783.99, 1046.5]; // C5 -> E5 -> G5 -> C6
-  notes.forEach((freq, i) => {
-    playOsc(ctx, {
-      type: 'square',
-      startFreq: freq,
-      duration: i === notes.length - 1 ? 0.13 : 0.055,
-      delay: i * 0.05,
-      volume: 0.065,
+  runSfx('playBuy', (ctx) => {
+    const notes = [523.25, 659.25, 783.99, 1046.5];
+    notes.forEach((freq, i) => {
+      playOsc(ctx, {
+        type: 'square',
+        startFreq: freq,
+        duration: i === notes.length - 1 ? 0.16 : 0.065,
+        delay: i * 0.055,
+        volume: 0.28,
+      });
     });
   });
 }
 
 /** Piercing arcade slash when Armor Piercing destroys a Shielded piece. */
 export function playArmorPierce(): void {
-  if (muted) return;
-  const ctx = getAudioContext();
-  if (!ctx) return;
-
-  playNoiseBurst(ctx, {
-    duration: 0.14,
-    volume: 0.13,
-    filterType: 'bandpass',
-    filterFreq: 2200,
-    filterEndFreq: 500,
-  });
-  playOsc(ctx, {
-    type: 'sawtooth',
-    startFreq: 240,
-    endFreq: 1120,
-    duration: 0.09,
-    delay: 0,
-    volume: 0.08,
-  });
-  playOsc(ctx, {
-    type: 'square',
-    startFreq: 1320,
-    endFreq: 440,
-    duration: 0.13,
-    delay: 0.085,
-    volume: 0.075,
+  runSfx('playArmorPierce', (ctx) => {
+    playNoiseBurst(ctx, {
+      duration: 0.16,
+      volume: 0.34,
+      filterType: 'bandpass',
+      filterFreq: 2200,
+      filterEndFreq: 500,
+    });
+    playOsc(ctx, {
+      type: 'sawtooth',
+      startFreq: 240,
+      endFreq: 1120,
+      duration: 0.1,
+      delay: 0,
+      volume: 0.3,
+    });
+    playOsc(ctx, {
+      type: 'square',
+      startFreq: 1320,
+      endFreq: 440,
+      duration: 0.15,
+      delay: 0.09,
+      volume: 0.28,
+    });
   });
 }
 
 export function playDoubleStep(): void {
-  if (muted) return;
-  const ctx = getAudioContext();
-  if (!ctx) return;
-
-  playOsc(ctx, { type: 'square', startFreq: 587.33, duration: 0.055, delay: 0, volume: 0.06 });
-  playOsc(ctx, { type: 'square', startFreq: 880, duration: 0.055, delay: 0.055, volume: 0.06 });
-  playOsc(ctx, { type: 'square', startFreq: 1174.66, duration: 0.11, delay: 0.11, volume: 0.065 });
+  runSfx('playDoubleStep', (ctx) => {
+    playOsc(ctx, { type: 'square', startFreq: 587.33, duration: 0.065, delay: 0, volume: 0.28 });
+    playOsc(ctx, { type: 'square', startFreq: 880, duration: 0.065, delay: 0.06, volume: 0.28 });
+    playOsc(ctx, { type: 'square', startFreq: 1174.66, duration: 0.14, delay: 0.12, volume: 0.3 });
+  });
 }
 
 /** Sharp 3-note 8-bit arcade danger alarm when King is put in Check. */
 export function playCheck(): void {
-  if (muted) return;
-  const ctx = getAudioContext();
-  if (!ctx) return;
-
-  const alarm: Array<{ freq: number; delay: number; dur: number }> = [
-    { freq: 880, delay: 0, dur: 0.075 }, // A5
-    { freq: 698.46, delay: 0.085, dur: 0.075 }, // F5
-    { freq: 987.77, delay: 0.17, dur: 0.12 }, // B5
-  ];
-  alarm.forEach(({ freq, delay, dur }) => {
-    playOsc(ctx, {
-      type: 'square',
-      startFreq: freq,
-      endFreq: freq * 0.96,
-      duration: dur,
-      delay,
-      volume: 0.075,
-    });
-    playOsc(ctx, {
-      type: 'sawtooth',
-      startFreq: freq * 0.5,
-      duration: dur,
-      delay,
-      volume: 0.04,
+  runSfx('playCheck', (ctx) => {
+    const alarm: Array<{ freq: number; delay: number; dur: number }> = [
+      { freq: 880, delay: 0, dur: 0.085 },
+      { freq: 698.46, delay: 0.095, dur: 0.085 },
+      { freq: 987.77, delay: 0.19, dur: 0.15 },
+    ];
+    alarm.forEach(({ freq, delay, dur }) => {
+      playOsc(ctx, {
+        type: 'square',
+        startFreq: freq,
+        endFreq: freq * 0.96,
+        duration: dur,
+        delay,
+        volume: 0.3,
+      });
+      playOsc(ctx, {
+        type: 'sawtooth',
+        startFreq: freq * 0.5,
+        duration: dur,
+        delay,
+        volume: 0.25,
+      });
     });
   });
 }
 
 /** Retro 8-bit "piuvvv / bzzzz!" diagonal laser beam SFX for Bishop Check. */
 export function playBishopLaser(): void {
-  if (muted) return;
-  const ctx = getAudioContext();
-  if (!ctx) return;
-
-  // High-velocity laser "piuvvv!" sawtooth sweep
-  playOsc(ctx, {
-    type: 'sawtooth',
-    startFreq: 2450,
-    endFreq: 380,
-    duration: 0.24,
-    delay: 0,
-    volume: 0.085,
-  });
-  // Secondary neon energy buzz ("bzzzz!")
-  playOsc(ctx, {
-    type: 'square',
-    startFreq: 1320,
-    endFreq: 520,
-    duration: 0.32,
-    delay: 0.05,
-    volume: 0.055,
-  });
-  // Crisp high-pass impact sizzle on King square
-  playNoiseBurst(ctx, {
-    duration: 0.22,
-    delay: 0.11,
-    volume: 0.08,
-    filterType: 'bandpass',
-    filterFreq: 2800,
-    filterEndFreq: 1100,
+  runSfx('playBishopLaser', (ctx) => {
+    playOsc(ctx, {
+      type: 'sawtooth',
+      startFreq: 2450,
+      endFreq: 380,
+      duration: 0.26,
+      delay: 0,
+      volume: 0.32,
+    });
+    playOsc(ctx, {
+      type: 'square',
+      startFreq: 1320,
+      endFreq: 520,
+      duration: 0.35,
+      delay: 0.05,
+      volume: 0.26,
+    });
+    playNoiseBurst(ctx, {
+      duration: 0.22,
+      delay: 0.11,
+      volume: 0.28,
+      filterType: 'bandpass',
+      filterFreq: 2800,
+      filterEndFreq: 1100,
+    });
   });
 }
 
 export function playReject(): void {
-  if (muted) return;
-  const ctx = getAudioContext();
-  if (!ctx) return;
-
-  playOsc(ctx, { type: 'square', startFreq: 155, duration: 0.075, delay: 0, volume: 0.075 });
-  playOsc(ctx, { type: 'square', startFreq: 110, duration: 0.11, delay: 0.08, volume: 0.075 });
+  runSfx('playReject', (ctx) => {
+    playOsc(ctx, { type: 'square', startFreq: 165, duration: 0.09, delay: 0, volume: 0.3 });
+    playOsc(ctx, { type: 'square', startFreq: 115, duration: 0.13, delay: 0.09, volume: 0.3 });
+  });
 }
 
 /**
  * Epic 8-Bit Checkmate Audio:
- *  1) 0.00s–0.42s: Heavy stepped retro "BOOM!" explosion (low sawtooth + white noise)
- *  2) 0.35s–1.35s: Classic 8-bit chiptune victory fanfare (C5 -> E5 -> G5 -> C6 + grand finale)
+ *  1) 0.00s–0.45s: Heavy stepped retro "BOOM!" explosion
+ *  2) 0.36s–1.40s: Classic 8-bit chiptune victory fanfare
  */
 export function playCheckmate(): void {
-  if (muted) return;
-  const ctx = getAudioContext();
-  if (!ctx) return;
-
-  // Stage 1: Heavy retro arcade BOOM!
-  playNoiseBurst(ctx, {
-    duration: 0.44,
-    delay: 0,
-    volume: 0.18,
-    filterType: 'lowpass',
-    filterFreq: 1650,
-    filterEndFreq: 95,
-  });
-  playNoiseBurst(ctx, {
-    duration: 0.28,
-    delay: 0.05,
-    volume: 0.12,
-    filterType: 'bandpass',
-    filterFreq: 880,
-    filterEndFreq: 160,
-  });
-  playOsc(ctx, {
-    type: 'sawtooth',
-    startFreq: 175,
-    endFreq: 32,
-    duration: 0.42,
-    delay: 0,
-    volume: 0.12,
-  });
-  playOsc(ctx, {
-    type: 'square',
-    startFreq: 110,
-    endFreq: 28,
-    duration: 0.34,
-    delay: 0.04,
-    volume: 0.08,
-  });
-
-  // Stage 2: Chiptune Victory Fanfare (~0.35s after explosion)
-  const melody: Array<{ freq: number; delay: number; dur: number }> = [
-    { freq: 523.25, delay: 0.36, dur: 0.095 }, // C5
-    { freq: 659.25, delay: 0.46, dur: 0.095 }, // E5
-    { freq: 783.99, delay: 0.56, dur: 0.095 }, // G5
-    { freq: 1046.5, delay: 0.67, dur: 0.18 }, // C6
-    { freq: 783.99, delay: 0.87, dur: 0.1 }, // G5
-    { freq: 1046.5, delay: 0.99, dur: 0.42 }, // C6 (grand finale!)
-  ];
-
-  melody.forEach(({ freq, delay, dur }) => {
-    playOsc(ctx, {
-      type: 'square',
-      startFreq: freq,
-      duration: dur,
-      delay,
-      volume: 0.08,
+  runSfx('playCheckmate', (ctx) => {
+    playNoiseBurst(ctx, {
+      duration: 0.45,
+      delay: 0,
+      volume: 0.4,
+      filterType: 'lowpass',
+      filterFreq: 1650,
+      filterEndFreq: 95,
+    });
+    playNoiseBurst(ctx, {
+      duration: 0.28,
+      delay: 0.05,
+      volume: 0.32,
+      filterType: 'bandpass',
+      filterFreq: 880,
+      filterEndFreq: 160,
     });
     playOsc(ctx, {
-      type: 'triangle',
-      startFreq: freq * 0.5,
-      duration: dur,
-      delay,
-      volume: 0.075,
+      type: 'sawtooth',
+      startFreq: 180,
+      endFreq: 32,
+      duration: 0.44,
+      delay: 0,
+      volume: 0.36,
+    });
+    playOsc(ctx, {
+      type: 'square',
+      startFreq: 115,
+      endFreq: 28,
+      duration: 0.36,
+      delay: 0.04,
+      volume: 0.28,
+    });
+
+    const melody: Array<{ freq: number; delay: number; dur: number }> = [
+      { freq: 523.25, delay: 0.36, dur: 0.1 },
+      { freq: 659.25, delay: 0.46, dur: 0.1 },
+      { freq: 783.99, delay: 0.56, dur: 0.1 },
+      { freq: 1046.5, delay: 0.67, dur: 0.19 },
+      { freq: 783.99, delay: 0.87, dur: 0.11 },
+      { freq: 1046.5, delay: 0.99, dur: 0.44 },
+    ];
+    melody.forEach(({ freq, delay, dur }) => {
+      playOsc(ctx, { type: 'square', startFreq: freq, duration: dur, delay, volume: 0.3 });
+      playOsc(ctx, {
+        type: 'triangle',
+        startFreq: freq * 0.5,
+        duration: dur,
+        delay,
+        volume: 0.28,
+      });
     });
   });
 }
 
 /** Short, punchy, funny 8-bit cartoon footstep ("tık-tık") for King castling walk. */
 export function playKingStep(): void {
-  if (muted) return;
-  const ctx = getAudioContext();
-  if (!ctx) return;
-
-  // Low funny footstep thump
-  playOsc(ctx, {
-    type: 'triangle',
-    startFreq: 250,
-    endFreq: 105,
-    duration: 0.075,
-    delay: 0,
-    volume: 0.1,
-  });
-  // Crisp cartoon heel-toe "tık"
-  playOsc(ctx, {
-    type: 'square',
-    startFreq: 540,
-    endFreq: 290,
-    duration: 0.042,
-    delay: 0.02,
-    volume: 0.045,
-    rampMode: 'step',
+  runSfx('playKingStep', (ctx) => {
+    playOsc(ctx, {
+      type: 'triangle',
+      startFreq: 260,
+      endFreq: 105,
+      duration: 0.085,
+      delay: 0,
+      volume: 0.35,
+    });
+    playOsc(ctx, {
+      type: 'square',
+      startFreq: 560,
+      endFreq: 300,
+      duration: 0.05,
+      delay: 0.02,
+      volume: 0.25,
+      rampMode: 'step',
+    });
   });
 }
 
 /**
- * Retro 8-bit wheeled Rook rolling sound:
- * - Mechanical wheel deploy + rising/hum rolling motor buzz (~380ms)
- * - Crisp mechanical "klik!" brake stop at the end
+ * Retro 8-bit wheeled Rook rolling hum (1.5s synchronized with ease-in-out glide)
+ * + crisp mechanical brake "klik!" right at 1.50s when the Rook stops.
  */
 export function playRookRoll(): void {
-  if (muted) return;
-  const ctx = getAudioContext();
-  if (!ctx) return;
+  runSfx('playRookRoll', (ctx) => {
+    const now = ctx.currentTime;
+    const rollDur = 1.48;
 
-  // Rising/rolling wheel motor whir (triangle + quiet square)
-  playOsc(ctx, {
-    type: 'triangle',
-    startFreq: 135,
-    endFreq: 260,
-    duration: 0.36,
-    delay: 0,
-    volume: 0.085,
-    rampMode: 'linear',
-  });
-  playOsc(ctx, {
-    type: 'square',
-    startFreq: 110,
-    endFreq: 195,
-    duration: 0.34,
-    delay: 0.02,
-    volume: 0.032,
-    rampMode: 'linear',
-  });
-  // Friction rumble while rolling across the squares
-  playNoiseBurst(ctx, {
-    duration: 0.36,
-    delay: 0.01,
-    volume: 0.06,
-    filterType: 'bandpass',
-    filterFreq: 700,
-    filterEndFreq: 1200,
-  });
+    // 1) Primary rolling motor whir (triangle: accelerates 0–0.55s, cruises, decelerates 1.0–1.48s)
+    const motorOsc = ctx.createOscillator();
+    const motorGain = ctx.createGain();
+    motorOsc.type = 'triangle';
+    motorOsc.frequency.setValueAtTime(115, now);
+    motorOsc.frequency.linearRampToValueAtTime(240, now + 0.55);
+    motorOsc.frequency.setValueAtTime(235, now + 1.0);
+    motorOsc.frequency.linearRampToValueAtTime(125, now + rollDur);
+    motorGain.gain.setValueAtTime(0.28, now);
+    motorGain.gain.setValueAtTime(0.28, now + 1.32);
+    motorGain.gain.exponentialRampToValueAtTime(0.001, now + rollDur);
+    motorOsc.connect(motorGain);
+    motorGain.connect(ctx.destination);
+    motorOsc.start(now);
+    motorOsc.stop(now + rollDur + 0.02);
 
-  // Crisp mechanical brake "klik!" when Rook stops at target square
-  playOsc(ctx, {
-    type: 'square',
-    startFreq: 980,
-    endFreq: 420,
-    duration: 0.055,
-    delay: 0.37,
-    volume: 0.075,
-    rampMode: 'step',
+    // 2) Secondary 8-bit gear chug (square harmonic)
+    const gearOsc = ctx.createOscillator();
+    const gearGain = ctx.createGain();
+    gearOsc.type = 'square';
+    gearOsc.frequency.setValueAtTime(95, now);
+    gearOsc.frequency.linearRampToValueAtTime(190, now + 0.55);
+    gearOsc.frequency.setValueAtTime(185, now + 1.0);
+    gearOsc.frequency.linearRampToValueAtTime(100, now + rollDur);
+    gearGain.gain.setValueAtTime(0.16, now);
+    gearGain.gain.setValueAtTime(0.16, now + 1.32);
+    gearGain.gain.exponentialRampToValueAtTime(0.001, now + rollDur);
+    gearOsc.connect(gearGain);
+    gearGain.connect(ctx.destination);
+    gearOsc.start(now);
+    gearOsc.stop(now + rollDur + 0.02);
+
+    // 3) Continuous 1.46s wheel-on-board friction rumble
+    const rumbleSrc = ctx.createBufferSource();
+    rumbleSrc.buffer = getNoiseBuffer(ctx);
+    const rumbleFilter = ctx.createBiquadFilter();
+    rumbleFilter.type = 'bandpass';
+    rumbleFilter.frequency.setValueAtTime(550, now);
+    rumbleFilter.frequency.linearRampToValueAtTime(1150, now + 0.6);
+    rumbleFilter.frequency.linearRampToValueAtTime(600, now + rollDur);
+    const rumbleGain = ctx.createGain();
+    rumbleGain.gain.setValueAtTime(0.22, now);
+    rumbleGain.gain.setValueAtTime(0.2, now + 1.3);
+    rumbleGain.gain.exponentialRampToValueAtTime(0.001, now + rollDur);
+    rumbleSrc.connect(rumbleFilter);
+    rumbleFilter.connect(rumbleGain);
+    rumbleGain.connect(ctx.destination);
+    rumbleSrc.start(now);
+    rumbleSrc.stop(now + rollDur + 0.02);
+
+    // 4) Crisp mechanical brake "klik!" right at 1.50s when Rook halts
+    playOsc(ctx, {
+      type: 'square',
+      startFreq: 980,
+      endFreq: 420,
+      duration: 0.065,
+      delay: 1.5,
+      volume: 0.3,
+      rampMode: 'step',
+    });
+    playOsc(ctx, {
+      type: 'triangle',
+      startFreq: 320,
+      endFreq: 135,
+      duration: 0.08,
+      delay: 1.51,
+      volume: 0.3,
+    });
   });
-  playOsc(ctx, {
-    type: 'triangle',
-    startFreq: 310,
-    endFreq: 140,
-    duration: 0.065,
-    delay: 0.38,
-    volume: 0.08,
+}
+
+/** Noble rising golden 8-bit fanfare for Queen Promotion. */
+export function playPromoQueen(): void {
+  runSfx('playPromoQueen', (ctx) => {
+    const notes: Array<{ freq: number; delay: number; dur: number }> = [
+      { freq: 523.25, delay: 0.0, dur: 0.1 }, // C5
+      { freq: 659.25, delay: 0.11, dur: 0.1 }, // E5
+      { freq: 783.99, delay: 0.22, dur: 0.11 }, // G5
+      { freq: 987.77, delay: 0.35, dur: 0.12 }, // B5
+      { freq: 1046.5, delay: 0.5, dur: 0.35 }, // C6 royal hold
+    ];
+    notes.forEach(({ freq, delay, dur }) => {
+      playOsc(ctx, { type: 'square', startFreq: freq, duration: dur, delay, volume: 0.28 });
+      playOsc(ctx, {
+        type: 'triangle',
+        startFreq: freq * 0.5,
+        duration: dur,
+        delay,
+        volume: 0.26,
+      });
+    });
+    // Sparkle chime on transformation
+    playOsc(ctx, { type: 'sine', startFreq: 1567.98, duration: 0.18, delay: 0.72, volume: 0.25 });
+  });
+}
+
+/** Rhythmic stone brick-laying ("tık-tok-tık-tok") + final heavy battlement lock-in thud for Rook Promotion. */
+export function playPromoRook(): void {
+  runSfx('playPromoRook', (ctx) => {
+    // 1) 0.00s–1.14s: Rhythmic alternating brick taps ("tık-tok-tık-tok") rising slightly as tower builds
+    const brickHits: Array<{ delay: number; freq: number; endFreq: number; isTik: boolean }> = [
+      { delay: 0.04, freq: 520, endFreq: 260, isTik: true },
+      { delay: 0.16, freq: 360, endFreq: 185, isTik: false },
+      { delay: 0.28, freq: 550, endFreq: 275, isTik: true },
+      { delay: 0.4, freq: 385, endFreq: 195, isTik: false },
+      { delay: 0.52, freq: 585, endFreq: 295, isTik: true },
+      { delay: 0.64, freq: 410, endFreq: 210, isTik: false },
+      { delay: 0.76, freq: 620, endFreq: 315, isTik: true },
+      { delay: 0.88, freq: 440, endFreq: 225, isTik: false },
+      { delay: 1.0, freq: 660, endFreq: 340, isTik: true },
+      { delay: 1.1, freq: 490, endFreq: 245, isTik: false },
+    ];
+
+    brickHits.forEach(({ delay, freq, endFreq, isTik }) => {
+      playOsc(ctx, {
+        type: isTik ? 'square' : 'triangle',
+        startFreq: freq,
+        endFreq,
+        duration: 0.055,
+        delay,
+        volume: isTik ? 0.25 : 0.3,
+        rampMode: 'step',
+      });
+      playNoiseBurst(ctx, {
+        duration: 0.032,
+        delay,
+        volume: 0.18,
+        filterType: 'bandpass',
+        filterFreq: isTik ? 1900 : 1250,
+        filterEndFreq: 680,
+      });
+    });
+
+    // 2) 1.20s: Heavy stone battlements locking into place (deep thud + stone dust burst)
+    playOsc(ctx, {
+      type: 'triangle',
+      startFreq: 175,
+      endFreq: 46,
+      duration: 0.18,
+      delay: 1.2,
+      volume: 0.38,
+    });
+    playOsc(ctx, {
+      type: 'square',
+      startFreq: 130,
+      endFreq: 55,
+      duration: 0.14,
+      delay: 1.2,
+      volume: 0.26,
+    });
+    playNoiseBurst(ctx, {
+      duration: 0.16,
+      delay: 1.2,
+      volume: 0.28,
+      filterType: 'lowpass',
+      filterFreq: 720,
+      filterEndFreq: 180,
+    });
+  });
+}
+
+/** High-energy electric fork lightning zap + crackle for Knight Promotion. */
+export function playPromoKnight(): void {
+  runSfx('playPromoKnight', (ctx) => {
+    // 3 rapid lightning zap strikes
+    [0.05, 0.26, 0.48].forEach((d, idx) => {
+      playNoiseBurst(ctx, {
+        duration: 0.14,
+        delay: d,
+        volume: 0.3,
+        filterType: 'highpass',
+        filterFreq: 2400 + idx * 450,
+        filterEndFreq: 750,
+      });
+      playOsc(ctx, {
+        type: 'sawtooth',
+        startFreq: 1650 + idx * 280,
+        endFreq: 220,
+        duration: 0.13,
+        delay: d,
+        volume: 0.28,
+      });
+    });
+    // Transformation flash burst
+    playOsc(ctx, { type: 'square', startFreq: 880, endFreq: 1318.5, duration: 0.18, delay: 0.72, volume: 0.28, rampMode: 'step' });
+  });
+}
+
+/** Twin retro eye-laser blasts ("piuvvv-bzzzz!") + reveal chime for Bishop Promotion. */
+export function playPromoBishop(): void {
+  runSfx('playPromoBishop', (ctx) => {
+    // Eye laser blast 1 & 2
+    [0.04, 0.24].forEach((d, idx) => {
+      playOsc(ctx, {
+        type: 'sawtooth',
+        startFreq: 2300 + idx * 300,
+        endFreq: 420,
+        duration: 0.22,
+        delay: d,
+        volume: 0.3,
+      });
+      playOsc(ctx, {
+        type: 'square',
+        startFreq: 1280 + idx * 180,
+        endFreq: 560,
+        duration: 0.25,
+        delay: d + 0.03,
+        volume: 0.24,
+      });
+    });
+    playNoiseBurst(ctx, {
+      duration: 0.26,
+      delay: 0.14,
+      volume: 0.24,
+      filterType: 'bandpass',
+      filterFreq: 2600,
+      filterEndFreq: 1100,
+    });
+    // Reveal chime
+    playOsc(ctx, { type: 'square', startFreq: 1046.5, duration: 0.18, delay: 0.72, volume: 0.28 });
   });
 }
 
 export function playGameOver(): void {
-  if (muted) return;
-  const ctx = getAudioContext();
-  if (!ctx) return;
-
-  const fanfare = [523.25, 659.25, 783.99, 1046.5];
-  fanfare.forEach((freq, i) => {
-    playOsc(ctx, {
-      type: 'square',
-      startFreq: freq,
-      duration: i === fanfare.length - 1 ? 0.32 : 0.11,
-      delay: i * 0.11,
-      volume: 0.075,
+  runSfx('playGameOver', (ctx) => {
+    const fanfare = [523.25, 659.25, 783.99, 1046.5];
+    fanfare.forEach((freq, i) => {
+      playOsc(ctx, {
+        type: 'square',
+        startFreq: freq,
+        duration: i === fanfare.length - 1 ? 0.34 : 0.12,
+        delay: i * 0.11,
+        volume: 0.3,
+      });
     });
   });
 }
 
 /** Celebratory rising 8-bit combo fanfare for En Passant (+2 COIN)! */
 export function playEnPassant(): void {
-  if (muted) return;
-  const ctx = getAudioContext();
-  if (!ctx) return;
-
-  const fanfare = [523.25, 659.25, 783.99, 1046.5, 1318.51]; // C5 -> E5 -> G5 -> C6 -> E6
-  fanfare.forEach((freq, i) => {
-    playOsc(ctx, {
-      type: 'square',
-      startFreq: freq,
-      duration: i === fanfare.length - 1 ? 0.22 : 0.06,
-      delay: i * 0.052,
-      volume: 0.075,
-    });
-    playOsc(ctx, {
-      type: 'triangle',
-      startFreq: freq * 0.5,
-      duration: i === fanfare.length - 1 ? 0.22 : 0.06,
-      delay: i * 0.052,
-      volume: 0.06,
+  runSfx('playEnPassant', (ctx) => {
+    const fanfare = [523.25, 659.25, 783.99, 1046.5, 1318.51];
+    fanfare.forEach((freq, i) => {
+      playOsc(ctx, {
+        type: 'square',
+        startFreq: freq,
+        duration: i === fanfare.length - 1 ? 0.25 : 0.07,
+        delay: i * 0.055,
+        volume: 0.3,
+      });
+      playOsc(ctx, {
+        type: 'triangle',
+        startFreq: freq * 0.5,
+        duration: i === fanfare.length - 1 ? 0.25 : 0.07,
+        delay: i * 0.055,
+        volume: 0.26,
+      });
     });
   });
 }
 
 /** Celebratory 8-bit vault completion fanfare (+4 COIN & Mine Complete!). */
 export function playMineComplete(): void {
-  if (muted) return;
-  const ctx = getAudioContext();
-  if (!ctx) return;
-
-  const notes = [659.25, 783.99, 987.77, 1318.51, 1567.98]; // E5 -> G5 -> B5 -> E6 -> G6
-  notes.forEach((freq, i) => {
-    playOsc(ctx, {
-      type: 'square',
-      startFreq: freq,
-      duration: i === notes.length - 1 ? 0.24 : 0.06,
-      delay: i * 0.055,
-      volume: 0.075,
+  runSfx('playMineComplete', (ctx) => {
+    const notes = [659.25, 783.99, 987.77, 1318.51, 1567.98];
+    notes.forEach((freq, i) => {
+      playOsc(ctx, {
+        type: 'square',
+        startFreq: freq,
+        duration: i === notes.length - 1 ? 0.26 : 0.07,
+        delay: i * 0.058,
+        volume: 0.3,
+      });
     });
   });
 }
 
 /** Dramatic smash + stolen gold loot chime when raiding an enemy Gold Mine. */
 export function playMineRaid(): void {
-  if (muted) return;
-  const ctx = getAudioContext();
-  if (!ctx) return;
-
-  playNoiseBurst(ctx, {
-    duration: 0.12,
-    volume: 0.12,
-    filterType: 'lowpass',
-    filterFreq: 1600,
-    filterEndFreq: 260,
+  runSfx('playMineRaid', (ctx) => {
+    playNoiseBurst(ctx, {
+      duration: 0.14,
+      volume: 0.34,
+      filterType: 'lowpass',
+      filterFreq: 1600,
+      filterEndFreq: 260,
+    });
+    playOsc(ctx, {
+      type: 'sawtooth',
+      startFreq: 215,
+      endFreq: 65,
+      duration: 0.15,
+      volume: 0.32,
+    });
+    playOsc(ctx, { type: 'square', startFreq: 987.77, duration: 0.065, delay: 0.09, volume: 0.28 });
+    playOsc(ctx, { type: 'square', startFreq: 1174.66, duration: 0.065, delay: 0.15, volume: 0.28 });
+    playOsc(ctx, { type: 'square', startFreq: 1567.98, duration: 0.17, delay: 0.21, volume: 0.3 });
   });
-  playOsc(ctx, {
-    type: 'sawtooth',
-    startFreq: 210,
-    endFreq: 65,
-    duration: 0.13,
-    volume: 0.085,
-  });
-  // Rapid stolen coin jingle
-  playOsc(ctx, { type: 'square', startFreq: 987.77, duration: 0.055, delay: 0.09, volume: 0.065 });
-  playOsc(ctx, { type: 'square', startFreq: 1174.66, duration: 0.055, delay: 0.145, volume: 0.065 });
-  playOsc(ctx, { type: 'square', startFreq: 1567.98, duration: 0.15, delay: 0.2, volume: 0.07 });
 }
 
 /** Playful, cheeky 8-bit arcade taunt horn / fanfare for Knight "FORK!!!" */
 export function playForkTaunt(): void {
-  if (muted) return;
-  const ctx = getAudioContext();
-  if (!ctx) return;
-
-  // Classic mischievous arcade brass/taunt riff: high-low-high-HIGH!
-  const riff: Array<{ freq: number; delay: number; dur: number }> = [
-    { freq: 783.99, delay: 0, dur: 0.065 }, // G5
-    { freq: 587.33, delay: 0.07, dur: 0.065 }, // D5
-    { freq: 783.99, delay: 0.14, dur: 0.07 }, // G5
-    { freq: 1046.5, delay: 0.22, dur: 0.09 }, // C6
-    { freq: 987.77, delay: 0.32, dur: 0.07 }, // B5
-    { freq: 1174.66, delay: 0.4, dur: 0.24 }, // D6!
-  ];
-
-  riff.forEach(({ freq, delay, dur }) => {
-    playOsc(ctx, {
-      type: 'square',
-      startFreq: freq,
-      duration: dur,
-      delay,
-      volume: 0.075,
-    });
-    playOsc(ctx, {
-      type: 'sawtooth',
-      startFreq: freq * 0.5,
-      duration: dur,
-      delay,
-      volume: 0.045,
+  runSfx('playForkTaunt', (ctx) => {
+    const riff: Array<{ freq: number; delay: number; dur: number }> = [
+      { freq: 783.99, delay: 0, dur: 0.07 },
+      { freq: 587.33, delay: 0.075, dur: 0.07 },
+      { freq: 783.99, delay: 0.15, dur: 0.075 },
+      { freq: 1046.5, delay: 0.23, dur: 0.095 },
+      { freq: 987.77, delay: 0.33, dur: 0.075 },
+      { freq: 1174.66, delay: 0.41, dur: 0.26 },
+    ];
+    riff.forEach(({ freq, delay, dur }) => {
+      playOsc(ctx, { type: 'square', startFreq: freq, duration: dur, delay, volume: 0.3 });
+      playOsc(ctx, {
+        type: 'sawtooth',
+        startFreq: freq * 0.5,
+        duration: dur,
+        delay,
+        volume: 0.24,
+      });
     });
   });
 }
@@ -785,133 +960,118 @@ export function playForkTaunt(): void {
 /**
  * 3-Stage 2.4s Synchronized Retro Ice Freeze + Teeth Chattering + Thaw SFX:
  *  1) 0.0s–0.6s: Rising crystalline 8-bit ice arpeggio + frost white-noise sweep
- *  2) 0.6s–1.8s: Rhythmic retro cartoon/atari teeth chattering (~78–88ms bursts, 1450–2180Hz)
+ *  2) 0.6s–1.8s: Rhythmic retro cartoon/atari teeth chattering (~75–88ms bursts, 1480–2160Hz)
  *  3) 1.8s–2.4s: Two slowing final clicks + soft descending 8-bit thaw sweep
- * Cancels any active previous freeze session cleanly to prevent overlap or buzz.
  */
 export function playFreeze(): void {
   stopFreeze();
-  if (muted) return;
-  const ctx = getAudioContext();
-  if (!ctx) return;
+  runSfx('playFreeze', (ctx) => {
+    const baseTime = ctx.currentTime;
+    const bus = ctx.createGain();
+    bus.gain.setValueAtTime(1, baseTime);
+    bus.connect(ctx.destination);
 
-  const baseTime = ctx.currentTime;
-  const bus = ctx.createGain();
-  bus.gain.setValueAtTime(1, baseTime);
-  bus.connect(ctx.destination);
+    const sources: AudioScheduledSourceNode[] = [];
+    activeFreezeSession = { bus, sources };
 
-  const sources: AudioScheduledSourceNode[] = [];
-  const session: ActiveFreezeSession = { bus, sources };
-  activeFreezeSession = session;
+    const scheduleOsc = (
+      type: OscillatorType,
+      startFreq: number,
+      endFreq: number | undefined,
+      delay: number,
+      duration: number,
+      volume: number,
+    ) => {
+      const safeDur = Math.max(0.025, duration);
+      const start = baseTime + Math.max(0, delay);
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.type = type;
+      osc.frequency.setValueAtTime(startFreq, start);
+      if (endFreq !== undefined) {
+        osc.frequency.exponentialRampToValueAtTime(Math.max(40, endFreq), start + safeDur);
+      }
 
-  const scheduleOsc = (
-    type: OscillatorType,
-    startFreq: number,
-    endFreq: number | undefined,
-    delay: number,
-    duration: number,
-    volume: number,
-  ) => {
-    const start = baseTime + delay;
-    const osc = ctx.createOscillator();
-    const gain = ctx.createGain();
-    osc.type = type;
-    osc.frequency.setValueAtTime(startFreq, start);
-    if (endFreq !== undefined) {
-      osc.frequency.exponentialRampToValueAtTime(Math.max(40, endFreq), start + duration);
+      gain.gain.setValueAtTime(volume, start);
+      gain.gain.exponentialRampToValueAtTime(0.001, start + safeDur);
+
+      osc.connect(gain);
+      gain.connect(bus);
+      osc.start(start);
+      osc.stop(start + safeDur + 0.02);
+      sources.push(osc);
+    };
+
+    const scheduleNoise = (
+      delay: number,
+      duration: number,
+      volume: number,
+      filterType: BiquadFilterType,
+      startFreq: number,
+      endFreq?: number,
+    ) => {
+      const safeDur = Math.max(0.025, duration);
+      const start = baseTime + Math.max(0, delay);
+      const src = ctx.createBufferSource();
+      src.buffer = getNoiseBuffer(ctx);
+
+      const filter = ctx.createBiquadFilter();
+      filter.type = filterType;
+      filter.frequency.setValueAtTime(startFreq, start);
+      if (endFreq !== undefined) {
+        filter.frequency.exponentialRampToValueAtTime(Math.max(80, endFreq), start + safeDur);
+      }
+
+      const gain = ctx.createGain();
+      gain.gain.setValueAtTime(volume, start);
+      gain.gain.exponentialRampToValueAtTime(0.001, start + safeDur);
+
+      src.connect(filter);
+      filter.connect(gain);
+      gain.connect(bus);
+      src.start(start);
+      src.stop(start + safeDur + 0.02);
+      sources.push(src);
+    };
+
+    // STAGE 1 (0.0s – 0.6s): Bottom-to-Top Crystalline Freeze
+    scheduleNoise(0.0, 0.56, 0.25, 'highpass', 5400, 2200);
+    const freezeArp = [1318.51, 1760.0, 2217.46, 2637.02];
+    freezeArp.forEach((freq, i) => {
+      const delay = i * 0.125;
+      scheduleOsc('triangle', freq, freq * 1.04, delay, 0.13, 0.28);
+      scheduleOsc('sine', freq * 1.5, freq * 1.48, delay + 0.015, 0.1, 0.2);
+    });
+
+    // STAGE 2 (0.6s – 1.8s): Retro Cartoon / Atari Teeth Chattering ("tık-tık-tık")
+    let t = 0.6;
+    let clickIdx = 0;
+    while (t < 1.76) {
+      const jitterFreq = 1480 + Math.random() * 680;
+      const clickDur = 0.025 + Math.random() * 0.008;
+      const accent = clickIdx % 2 === 0 ? 1.0 : 0.8;
+
+      scheduleOsc('square', jitterFreq, jitterFreq * 0.62, t, clickDur, 0.28 * accent);
+      scheduleOsc('triangle', jitterFreq * 1.18, jitterFreq * 0.75, t, clickDur, 0.24 * accent);
+      scheduleNoise(t, 0.025, 0.22 * accent, 'bandpass', Math.min(3400, jitterFreq * 1.35));
+
+      t += 0.078 + Math.random() * 0.012;
+      clickIdx += 1;
     }
 
-    gain.gain.setValueAtTime(0.0001, start);
-    gain.gain.linearRampToValueAtTime(volume, start + Math.min(0.004, duration * 0.2));
-    gain.gain.exponentialRampToValueAtTime(0.0001, start + duration);
-
-    osc.connect(gain);
-    gain.connect(bus);
-    osc.start(start);
-    osc.stop(start + duration + 0.015);
-    sources.push(osc);
-  };
-
-  const scheduleNoise = (
-    delay: number,
-    duration: number,
-    volume: number,
-    filterType: BiquadFilterType,
-    startFreq: number,
-    endFreq?: number,
-  ) => {
-    const start = baseTime + delay;
-    const src = ctx.createBufferSource();
-    src.buffer = getNoiseBuffer(ctx);
-
-    const filter = ctx.createBiquadFilter();
-    filter.type = filterType;
-    filter.frequency.setValueAtTime(startFreq, start);
-    if (endFreq !== undefined) {
-      filter.frequency.exponentialRampToValueAtTime(Math.max(80, endFreq), start + duration);
-    }
-
-    const gain = ctx.createGain();
-    gain.gain.setValueAtTime(0.0001, start);
-    gain.gain.linearRampToValueAtTime(volume, start + Math.min(0.005, duration * 0.25));
-    gain.gain.exponentialRampToValueAtTime(0.0001, start + duration);
-
-    src.connect(filter);
-    filter.connect(gain);
-    gain.connect(bus);
-    src.start(start);
-    src.stop(start + duration + 0.015);
-    sources.push(src);
-  };
-
-  // -------------------------------------------------------------------------
-  // STAGE 1 (0.0s – 0.6s): Bottom-to-Top Crystalline Freeze
-  // -------------------------------------------------------------------------
-  scheduleNoise(0.0, 0.56, 0.065, 'highpass', 5400, 2200);
-  const freezeArp = [1318.51, 1760.0, 2217.46, 2637.02]; // E6 -> A6 -> C#7 -> E7
-  freezeArp.forEach((freq, i) => {
-    const delay = i * 0.125;
-    scheduleOsc('triangle', freq, freq * 1.04, delay, 0.12, 0.06);
-    scheduleOsc('sine', freq * 1.5, freq * 1.48, delay + 0.015, 0.095, 0.032);
+    // STAGE 3 (1.8s – 2.4s): Slowing Final Clicks + Soft 8-Bit Thaw Melt
+    scheduleOsc('square', 1360, 920, 1.84, 0.03, 0.24);
+    scheduleOsc('triangle', 1180, 780, 1.97, 0.032, 0.2);
+    scheduleOsc('triangle', 1174.66, 440, 1.94, 0.42, 0.28);
+    scheduleOsc('sine', 1567.98, 587.33, 1.98, 0.36, 0.22);
   });
-
-  // -------------------------------------------------------------------------
-  // STAGE 2 (0.6s – 1.8s): Retro Cartoon / Atari Teeth Chattering ("tık-tık-tık")
-  // -------------------------------------------------------------------------
-  let t = 0.6;
-  let clickIdx = 0;
-  while (t < 1.76) {
-    // Organic frequency jitter (1450–2180 Hz) so chatter feels alive, never robotic
-    const jitterFreq = 1480 + Math.random() * 680;
-    const clickDur = 0.017 + Math.random() * 0.007; // 17–24ms sharp teeth tap
-    const accent = clickIdx % 2 === 0 ? 1.0 : 0.78;
-
-    // Primary crisp percussive teeth click (square + triangle pair)
-    scheduleOsc('square', jitterFreq, jitterFreq * 0.62, t, clickDur, 0.055 * accent);
-    scheduleOsc('triangle', jitterFreq * 1.18, jitterFreq * 0.75, t, clickDur, 0.045 * accent);
-    // Tiny crisp transient click snap
-    scheduleNoise(t, 0.012, 0.038 * accent, 'bandpass', Math.min(3400, jitterFreq * 1.35));
-
-    // Next teeth tap in 75–88ms
-    t += 0.075 + Math.random() * 0.013;
-    clickIdx += 1;
-  }
-
-  // -------------------------------------------------------------------------
-  // STAGE 3 (1.8s – 2.4s): Slowing Final Clicks + Soft 8-Bit Thaw Melt
-  // -------------------------------------------------------------------------
-  scheduleOsc('square', 1360, 920, 1.84, 0.022, 0.038);
-  scheduleOsc('triangle', 1180, 780, 1.97, 0.024, 0.028);
-
-  // Soft descending thaw sweep as the ice melts away
-  scheduleOsc('triangle', 1174.66, 440, 1.94, 0.42, 0.05);
-  scheduleOsc('sine', 1567.98, 587.33, 1.98, 0.36, 0.03);
 }
 
 export const soundEngine = {
   unlock: unlockAudio,
   setMuted: setSoundMuted,
   isMuted: isSoundMuted,
+  playTestSfx,
   playMove,
   playCapture,
   playSniperLock,
@@ -932,6 +1092,10 @@ export const soundEngine = {
   playCheckmate,
   playKingStep,
   playRookRoll,
+  playPromoQueen,
+  playPromoRook,
+  playPromoKnight,
+  playPromoBishop,
   playReject,
   playGameOver,
 };

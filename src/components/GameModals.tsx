@@ -10,11 +10,13 @@ import {
 } from './PixelPieces';
 import {
   PIECE_NAMES_TR,
+  PROMOTION_BONUS_COINS,
   UPGRADE_LIST,
   type Color,
   type GameOverState,
   type MatchStats,
   type PieceSymbol,
+  type PromotionPiece,
 } from '../types/game';
 
 interface PromotionModalProps {
@@ -23,7 +25,7 @@ interface PromotionModalProps {
   onCancel: () => void;
 }
 
-const PROMOTION_CHOICES: PieceSymbol[] = ['q', 'r', 'b', 'n'];
+const PROMOTION_CHOICES: PromotionPiece[] = ['q', 'r', 'b', 'n'];
 
 export const PromotionModal: React.FC<PromotionModalProps> = ({
   color,
@@ -31,9 +33,12 @@ export const PromotionModal: React.FC<PromotionModalProps> = ({
   onCancel,
 }) => {
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-[#06040d]/85 p-4">
-      <div className="w-full max-w-sm rounded-none bg-[#17122b] border-4 border-[#facc15] p-5 pixel-shadow-lg">
-        <div className="flex items-center justify-between mb-3">
+    <div
+      data-testid="promotion-modal"
+      className="fixed inset-0 z-50 flex items-center justify-center bg-[#06040d]/80 p-4"
+    >
+      <div className="w-full max-w-md rounded-none bg-[#17122b] border-4 border-[#facc15] p-5 pixel-shadow-lg">
+        <div className="flex items-center justify-between mb-2">
           <h3 className="font-pixel-title text-xs text-[#fef08a]">
             PİYON TERFİSİ
           </h3>
@@ -46,24 +51,32 @@ export const PromotionModal: React.FC<PromotionModalProps> = ({
           </button>
         </div>
         <p className="text-xs text-[#c4b5fd] mb-4">
-          Terfi eden piyonunun dönüşeceği taşı seç (Kalkan gibi uygun buff&apos;lar taşınır).
+          Dönüşeceğin taşı seç — alt terfi (down-promotion) daha fazla Coin kazandırır!
         </p>
         <div className="grid grid-cols-4 gap-2.5">
-          {PROMOTION_CHOICES.map((piece) => (
-            <button
-              key={piece}
-              type="button"
-              onClick={() => onSelect(piece)}
-              className="flex flex-col items-center gap-1.5 p-2.5 rounded-none bg-[#110d21] hover:bg-[#08291b] border-4 border-[#3c2f66] hover:border-[#4ade80] pixel-btn cursor-pointer"
-            >
-              <div className="w-11 h-11">
-                <PixelPieceSvg type={piece} color={color} />
-              </div>
-              <span className="font-pixel-title text-[8px] text-[#fef9c3]">
-                {PIECE_NAMES_TR[piece].toUpperCase()}
-              </span>
-            </button>
-          ))}
+          {PROMOTION_CHOICES.map((piece) => {
+            const bonus = PROMOTION_BONUS_COINS[piece];
+            return (
+              <button
+                key={piece}
+                type="button"
+                data-testid={`promo-choice-${piece}`}
+                onClick={() => onSelect(piece)}
+                className="flex flex-col items-center gap-1.5 p-2.5 rounded-none bg-[#110d21] hover:bg-[#08291b] border-4 border-[#3c2f66] hover:border-[#4ade80] pixel-btn cursor-pointer"
+              >
+                <div className="w-11 h-11">
+                  <PixelPieceSvg type={piece} color={color} />
+                </div>
+                <span className="font-pixel-title text-[8px] text-[#fef9c3]">
+                  {PIECE_NAMES_TR[piece].toUpperCase()}
+                </span>
+                <span className="inline-flex items-center gap-1 px-1.5 py-0.5 bg-[#291b07] border-2 border-[#facc15] text-[#facc15] font-pixel-title text-[8px]">
+                  <span>+{bonus}</span>
+                  <PixelCoinIcon className="w-3 h-3" />
+                </span>
+              </button>
+            );
+          })}
         </div>
       </div>
     </div>

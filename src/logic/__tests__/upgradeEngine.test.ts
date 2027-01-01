@@ -466,6 +466,36 @@ describe('Tactical Upgrade Chess Engine', () => {
     });
   });
 
+  describe('Down-Promotion Economy Bonuses', () => {
+    it('awards +1 (Queen), +4 (Rook), +6 (Knight), +6 (Bishop) Coin on promotion', () => {
+      const fen = '7k/P7/8/8/8/8/8/4K3 w - - 0 1';
+
+      const qState = applyMove(createInitialGameState({ fen }), 'a7', 'a8', 'q');
+      expect(qState.scores.w).toBe(1);
+      expect(new Chess(qState.fen).get('a8')).toEqual({ color: 'w', type: 'q' });
+
+      const rState = applyMove(createInitialGameState({ fen }), 'a7', 'a8', 'r');
+      expect(rState.scores.w).toBe(4);
+      expect(new Chess(rState.fen).get('a8')).toEqual({ color: 'w', type: 'r' });
+
+      const nState = applyMove(createInitialGameState({ fen }), 'a7', 'a8', 'n');
+      expect(nState.scores.w).toBe(6);
+      expect(new Chess(nState.fen).get('a8')).toEqual({ color: 'w', type: 'n' });
+
+      const bState = applyMove(createInitialGameState({ fen }), 'a7', 'a8', 'b');
+      expect(bState.scores.w).toBe(6);
+      expect(new Chess(bState.fen).get('a8')).toEqual({ color: 'w', type: 'b' });
+    });
+
+    it('combines capture reward + down-promotion bonus when capturing on promotion square', () => {
+      // White pawn on a7 captures Black Rook on b8 (+5) and underpromotes to Knight (+6) = +11 Coin!
+      const fen = '1r5k/P7/8/8/8/8/8/4K3 w - - 0 1';
+      const state = applyMove(createInitialGameState({ fen }), 'a7', 'b8', 'n');
+      expect(state.scores.w).toBe(11);
+      expect(state.stats.pointsEarned.w).toBe(11);
+    });
+  });
+
   describe('Game Over & Reducer Reset', () => {
     it('detects checkmate and resets cleanly via gameReducer', () => {
       // Fool's mate setup: Black Qh4#
