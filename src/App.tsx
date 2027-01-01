@@ -74,6 +74,7 @@ export function App() {
   const [theme, setTheme] = useState<BoardTheme>('vintage');
   const [soundEnabled, setSoundEnabled] = useState(true);
   const [coinDropSeq, setCoinDropSeq] = useState(0);
+  const [coinSlotErrorSeq, setCoinSlotErrorSeq] = useState(0);
   const [marketFocusSeq, setMarketFocusSeq] = useState(0);
   const [showRules, setShowRules] = useState(false);
   const [gameOverDismissed, setGameOverDismissed] = useState(false);
@@ -452,8 +453,9 @@ export function App() {
       window.setTimeout(() => soundEngine.playCoin(), 110);
     } else if (kinds.has('upgrade_applied')) {
       setCoinDropSeq((n) => n + 1);
-      soundEngine.playCoinInsert();
-      window.setTimeout(() => soundEngine.playBuy(), 110);
+      // Sync metallic coin-drop "tık-çın!" right when the vertical spinning coin enters the slit
+      window.setTimeout(() => soundEngine.playCoinInsert(), 190);
+      window.setTimeout(() => soundEngine.playBuy(), 360);
     } else if (kinds.has('double_step_trigger')) {
       soundEngine.playDoubleStep();
     } else if (kinds.has('points_gain')) {
@@ -584,6 +586,7 @@ export function App() {
     setFrozenSquares({});
     setCoinGainByColor({});
     setCoinDropSeq(0);
+    setCoinSlotErrorSeq(0);
     setMarketFocusSeq(0);
     setInlineAlert(null);
     lastMoveWasSniperRef.current = null;
@@ -627,8 +630,11 @@ export function App() {
 
   const handleRejectedMarketClick = useCallback(() => {
     soundEngine.unlock();
-    soundEngine.playReject();
-  }, []);
+    soundEngine.playErrorBuzzer();
+    if (affordableUpgrades.length === 0) {
+      setCoinSlotErrorSeq((n) => n + 1);
+    }
+  }, [affordableUpgrades.length]);
 
   const handleSelectUpgrade = useCallback(
     (upgradeType: UpgradeType) => {
@@ -949,12 +955,15 @@ export function App() {
 
   const handleInsertCoin = useCallback(() => {
     soundEngine.unlock();
-    soundEngine.playCoinInsert();
-    setCoinDropSeq((n) => n + 1);
+    if (affordableUpgrades.length === 0) {
+      soundEngine.playErrorBuzzer();
+      setCoinSlotErrorSeq((n) => n + 1);
+      return;
+    }
     setMarketFocusSeq((n) => n + 1);
     setQuickBarDismissedKey(null);
     marketWrapperRef.current?.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
-  }, []);
+  }, [affordableUpgrades.length]);
 
   const handleToggleSound = useCallback(() => {
     soundEngine.unlock();
@@ -1141,6 +1150,7 @@ export function App() {
                     coinGainByColor={coinGainByColor}
                     inlineAlert={safeInlineAlert}
                     coinDropSeq={coinDropSeq}
+                    coinSlotErrorSeq={coinSlotErrorSeq}
                     onInsertCoin={handleInsertCoin}
                     onSkipDoubleStep={handleSkipDoubleStep}
                   />

@@ -28,6 +28,7 @@ interface PlayerStatusPanelProps {
   coinGainByColor: Partial<Record<Color, CoinGainBadge>>;
   inlineAlert: ToastNotification | null;
   coinDropSeq: number;
+  coinSlotErrorSeq: number;
   onInsertCoin: () => void;
   onSkipDoubleStep: () => void;
 }
@@ -80,6 +81,7 @@ export const PlayerStatusPanel: React.FC<PlayerStatusPanelProps> = ({
   coinGainByColor,
   inlineAlert,
   coinDropSeq,
+  coinSlotErrorSeq,
   onInsertCoin,
   onSkipDoubleStep,
 }) => {
@@ -118,32 +120,85 @@ export const PlayerStatusPanel: React.FC<PlayerStatusPanelProps> = ({
           </div>
         </div>
 
-        {/* Interactive Illuminated Red INSERT COIN Slot with Clipped Coin-Drop Animation */}
-        <button
-          type="button"
-          data-testid="insert-coin-btn"
-          onClick={onInsertCoin}
-          title="Jeton at / Marketi vurgula"
-          className="arcade-coin-slot px-2.5 py-1 flex items-center gap-1.5 shrink-0 cursor-pointer relative overflow-hidden"
-        >
-          {/* Clipped Coin-Slit Compartment (golden coin glides straight into the vertical slit!) */}
-          <span className="relative w-3.5 h-4 flex items-center justify-center overflow-hidden shrink-0">
-            <span className="w-1 h-3.5 bg-[#0c0a09] border border-[#fecaca]/60 inline-block" />
-            {coinDropSeq > 0 && (
+        {/* Interactive Illuminated Red INSERT COIN Slot + Vertical Spinning Coin-Drop Chute */}
+        <div className="relative shrink-0">
+          <button
+            key={coinSlotErrorSeq > 0 ? `ic-err-${coinSlotErrorSeq}` : 'ic-normal'}
+            type="button"
+            data-testid="insert-coin-btn"
+            data-error-seq={coinSlotErrorSeq}
+            onClick={onInsertCoin}
+            title="Marketi vurgula"
+            className={`arcade-coin-slot px-2.5 py-1 flex items-center gap-1.5 cursor-pointer relative ${
+              coinSlotErrorSeq > 0 ? 'animate-coin-slot-error' : ''
+            }`}
+          >
+            {/* Vertical Dark Coin Slit */}
+            <span className="w-1.5 h-3.5 bg-[#0c0a09] border border-[#fecaca]/70 inline-block shadow-inner shrink-0" />
+            <span className="font-pixel-title text-[7px] text-[#fef9c3] tracking-tight">
+              INSERT COIN
+            </span>
+          </button>
+
+          {/* Clipped Vertical Drop Chute: spinning embossed gold token drops straight into the slit on purchase */}
+          {coinDropSeq > 0 && (
+            <>
               <span
-                key={coinDropSeq}
-                data-testid="coin-slot-drop"
                 aria-hidden="true"
-                className="absolute inset-0 flex items-center justify-center pointer-events-none animate-coin-drop-slot"
+                className="absolute left-[4px] -top-[12px] w-[18px] h-[30px] overflow-hidden pointer-events-none z-20 flex items-end justify-center"
               >
-                <PixelCoinIcon className="w-3.5 h-3.5" />
+                <span
+                  key={coinDropSeq}
+                  data-testid="coin-slot-drop"
+                  className="w-4 h-4 inline-block animate-coin-drop-slot"
+                >
+                  <svg
+                    viewBox="0 0 12 12"
+                    shapeRendering="crispEdges"
+                    className="w-full h-full block"
+                  >
+                    {/* Dark pixel outline */}
+                    <rect x="3" y="0" width="6" height="1" fill="#1c1917" />
+                    <rect x="1" y="1" width="2" height="2" fill="#1c1917" />
+                    <rect x="9" y="1" width="2" height="2" fill="#1c1917" />
+                    <rect x="0" y="3" width="1" height="6" fill="#1c1917" />
+                    <rect x="11" y="3" width="1" height="6" fill="#1c1917" />
+                    <rect x="1" y="9" width="2" height="2" fill="#1c1917" />
+                    <rect x="9" y="9" width="2" height="2" fill="#1c1917" />
+                    <rect x="3" y="11" width="6" height="1" fill="#1c1917" />
+                    {/* Rich gold coin body */}
+                    <rect x="3" y="1" width="6" height="10" fill="#facc15" />
+                    <rect x="1" y="3" width="10" height="6" fill="#facc15" />
+                    <rect x="2" y="2" width="8" height="8" fill="#facc15" />
+                    {/* Bright upper-left highlight & inner shadow rim */}
+                    <rect x="3" y="2" width="5" height="1" fill="#fef9c3" />
+                    <rect x="2" y="3" width="1" height="4" fill="#fef9c3" />
+                    <rect x="8" y="3" width="1" height="6" fill="#ca8a04" />
+                    <rect x="3" y="9" width="6" height="1" fill="#ca8a04" />
+                    {/* Raised vertical embossed token ridge */}
+                    <rect x="5" y="3" width="1" height="6" fill="#fef9c3" />
+                    <rect x="6" y="3" width="1" height="6" fill="#b45309" />
+                  </svg>
+                </span>
               </span>
-            )}
-          </span>
-          <span className="font-pixel-title text-[7px] text-[#fef9c3] tracking-tight">
-            INSERT COIN
-          </span>
-        </button>
+
+              {/* Golden Pixel Sparkle Flash right at the mouth of the red coin slit */}
+              <span
+                key={`spark-${coinDropSeq}`}
+                data-testid="coin-slot-spark"
+                aria-hidden="true"
+                className="absolute left-[4px] top-[2px] w-[18px] h-[18px] pointer-events-none z-30 flex items-center justify-center animate-coin-slot-spark"
+              >
+                <svg viewBox="0 0 12 12" shapeRendering="crispEdges" className="w-full h-full">
+                  <rect x="5" y="0" width="2" height="12" fill="#facc15" />
+                  <rect x="0" y="5" width="12" height="2" fill="#facc15" />
+                  <rect x="4" y="4" width="4" height="4" fill="#fef9c3" />
+                  <rect x="5" y="5" width="2" height="2" fill="#ffffff" />
+                </svg>
+              </span>
+            </>
+          )}
+        </div>
       </div>
 
       {/* Double Step Active Callout */}

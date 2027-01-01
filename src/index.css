@@ -202,28 +202,94 @@
     0 1px 0 #1c1917;
 }
 
-/* Golden pixel coin gliding into the vertical INSERT COIN slit (clipped by overflow-hidden) */
+/* Realistic 3D-spinning vertical golden pixel coin drop into the red INSERT COIN slit */
 @keyframes coinDropIntoSlot {
   0% {
-    opacity: 1;
-    transform: translate(-18px, -1px) scale(1.1);
+    opacity: 0;
+    transform: translateY(-12px) scaleX(0.35);
   }
-  45% {
+  12% {
     opacity: 1;
-    transform: translate(-4px, 0px) scale(1);
+    transform: translateY(-13px) scaleX(1.05);
   }
-  75% {
+  24% {
     opacity: 1;
-    transform: translate(1px, 0px) scaleX(0.45);
+    transform: translateY(-14px) scaleX(0.28);
+  }
+  36% {
+    opacity: 1;
+    transform: translateY(-12px) scaleX(1);
+  }
+  56% {
+    opacity: 1;
+    transform: translateY(-1px) scaleX(0.75);
+  }
+  78% {
+    opacity: 1;
+    transform: translateY(10px) scaleX(0.55);
   }
   100% {
     opacity: 0;
-    transform: translate(5px, 0px) scaleX(0.1);
+    transform: translateY(19px) scaleX(0.45);
   }
 }
 
 .animate-coin-drop-slot {
-  animation: coinDropIntoSlot 0.46s steps(6) forwards;
+  animation: coinDropIntoSlot 0.54s steps(8) forwards;
+}
+
+/* Golden pixel sparkle flash right at the mouth of the coin slit as coin enters */
+@keyframes coinSlotSpark {
+  0%, 34% {
+    opacity: 0;
+    transform: scale(0.4);
+  }
+  48% {
+    opacity: 1;
+    transform: scale(1.25);
+  }
+  72% {
+    opacity: 0.9;
+    transform: scale(1.05);
+  }
+  100% {
+    opacity: 0;
+    transform: scale(0.5);
+  }
+}
+
+.animate-coin-slot-spark {
+  animation: coinSlotSpark 0.52s steps(4) forwards;
+}
+
+/* Insufficient coins error shake + crimson flash on INSERT COIN button */
+@keyframes coinSlotErrorShake {
+  0% {
+    transform: translateX(0px);
+    box-shadow: 0 0 0 2px #fca5a5, 0 0 14px rgba(239, 68, 68, 0.95), 0 3px 0 #1c1917;
+  }
+  20% {
+    transform: translateX(-5px);
+    box-shadow: 0 0 0 3px #ef4444, 0 0 18px rgba(239, 68, 68, 1), 0 3px 0 #1c1917;
+  }
+  40% {
+    transform: translateX(5px);
+    box-shadow: 0 0 0 2px #fca5a5, 0 0 14px rgba(239, 68, 68, 0.9), 0 3px 0 #1c1917;
+  }
+  60% {
+    transform: translateX(-3px);
+    box-shadow: 0 0 0 2px #ef4444, 0 0 10px rgba(239, 68, 68, 0.8), 0 3px 0 #1c1917;
+  }
+  80% {
+    transform: translateX(3px);
+  }
+  100% {
+    transform: translateX(0px);
+  }
+}
+
+.animate-coin-slot-error {
+  animation: coinSlotErrorShake 0.36s steps(5) forwards;
 }
 
 /* Gold highlight flash when INSERT COIN focuses the Upgrade Shop */

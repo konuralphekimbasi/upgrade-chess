@@ -533,6 +533,54 @@ export function playBishopLaser(): void {
   });
 }
 
+/**
+ * Classic punchy 8-bit "bızz-bızz" error buzzer (low sawtooth + square double pulse)
+ * when the player clicks INSERT COIN or Market without enough Coins.
+ */
+export function playErrorBuzzer(): void {
+  runSfx('playErrorBuzzer', (ctx) => {
+    // Pulse 1: "bızz"
+    playOsc(ctx, {
+      type: 'sawtooth',
+      startFreq: 132,
+      endFreq: 96,
+      duration: 0.095,
+      delay: 0,
+      volume: 0.32,
+      rampMode: 'linear',
+    });
+    playOsc(ctx, {
+      type: 'square',
+      startFreq: 92,
+      endFreq: 74,
+      duration: 0.09,
+      delay: 0,
+      volume: 0.22,
+      rampMode: 'step',
+    });
+
+    // Pulse 2: deeper "bızz!"
+    playOsc(ctx, {
+      type: 'sawtooth',
+      startFreq: 112,
+      endFreq: 78,
+      duration: 0.13,
+      delay: 0.115,
+      volume: 0.34,
+      rampMode: 'linear',
+    });
+    playOsc(ctx, {
+      type: 'square',
+      startFreq: 80,
+      endFreq: 62,
+      duration: 0.125,
+      delay: 0.115,
+      volume: 0.24,
+      rampMode: 'step',
+    });
+  });
+}
+
 export function playReject(): void {
   runSfx('playReject', (ctx) => {
     playOsc(ctx, { type: 'square', startFreq: 165, duration: 0.09, delay: 0, volume: 0.3 });
@@ -1128,6 +1176,7 @@ export const soundEngine = {
   playBishopSniper,
   playCoin,
   playCoinInsert,
+  playErrorBuzzer,
   playEnPassant,
   playMineComplete,
   playMineRaid,
