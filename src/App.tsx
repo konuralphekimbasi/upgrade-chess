@@ -1,0 +1,595 @@
+import { useCallback, useEffect, useMemo, useReducer, useRef, useState } from 'react';
+import { Chess, type Square } from 'chess.js';
+import { ArrowUpDown, BookOpen, Palette, RotateCcw } from 'lucide-react';
+import { ChessBoard } from './components/ChessBoard';
+import { MarketPanel } from './components/MarketPanel';
+import { PlayerStatusPanel } from './components/PlayerStatusPanel';
+import { EventLogPanel } from './components/EventLogPanel';
+import { ToastStack } from './components/ToastStack';
+import { GameOverModal, PromotionModal, RulesModal } from './components/GameModals';
+import {
+  PixelBoltIcon,
+  PixelCoinIcon,
+  PixelCrownIcon,
+  PixelShieldIcon,
+  PixelSoundOffIcon,
+  PixelSoundOnIcon,
+  PixelSwordIcon,
+} from './components/PixelPieces';
+import { gameReducer } from './logic/aiAdapter';
+import {
+  canApplyUpgrade,
+  createInitialGameState,
+  getEligibleSquaresForUpgrade,
+  getLegalMovesForSquare,
+  hasModifier,
+  needsPromotion,
+} from './logic/upgradeEngine';
+import { soundEngine } from './utils/soundEngine';
+import type {
+  BoardEffect,
+  BoardTheme,
+  PieceSymbol,
+  SniperAnimationState,
+  ToastNotification,
+  UpgradeType,
+} from './types/game';
+
+interface PendingPromotion {
+  from: Square;
+  to: Square;
+}
+
+const SNIPER_AIM_MS = 210;
+const SNIPER_TOTAL_MS = 450;
+
+export function App() {
+  const [state, dispatch] = useReducer(gameReducer, undefined, () =>
+    createInitialGameState(),
+  );
+
+  const [selectedSquare, setSelectedSquare] = useState<Square | null>(null);
+  const [targetingUpgrade, setTargetingUpgrade] = useState<UpgradeType | null>(null);
+  const [pendingPromotion, setPendingPromotion] = useState<PendingPromotion | null>(null);
+  const [sniperSequence, setSniperSequence] = useState<SniperAnimationState | null>(null);
+  const [flipped, setFlipped] = useState(false);
+  const [theme, setTheme] = useState<BoardTheme>('emerald');
+  const [soundEnabled, setSoundEnabled] = useState(true);
+  const [showRules, setShowRules] = useState(false);
+  const [gameOverDismissed, setGameOverDismissed] = useState(false);
+  const [shakeKey, setShakeKey] = useState(0);
+
+  const [visibleToasts, setVisibleToasts] = useState<ToastNotification[]>([]);
+  const [activeEffects, setActiveEffects] = useState<BoardEffect[]>([]);
+
+  const isAnimating = sniperSequence !== null;
+  const lastLogIdRef = useRef<string | null>(state.logs[0]?.id ?? null);
+  const sniperTimersRef = useRef<number[]>([]);
+  const lastMoveWasSniperRef = useRef<{ blocked: boolean; pierced: boolean } | null>(null);
+
+  const clearSniperTimers = useCallback(() => {
+    for (const id of sniperTimersRef.current) {
+      window.clearTimeout(id);
+    }
+    sniperTimersRef.current = [];
+  }, []);
+
+  useEffect(() => clearSniperTimers, [clearSniperTimers]);
+
+  // Keep soundEngine mute state synchronized
+  useEffect(() => {
+    soundEngine.setMuted(!soundEnabled);
+  }, [soundEnabled]);
+
+  useEffect(() => {
+    if (state.doubleStep) {
+      setSelectedSquare(state.doubleStep.activeSquare);
+      setTargetingUpgrade(null);
+    }
+  }, [state.doubleStep]);
+
+  useEffect(() => {
+    if (!state.gameOver) {
+      setGameOverDismissed(false);
+    }
+  }, [state.gameOver]);
+
+  useEffect(() => {
+    if (state.toasts.length === 0) return;
+    setVisibleToasts((prev) => [...state.toasts, ...prev].slice(0, 3));
+
+    const ids = state.toasts.map((t) => t.id);
+    const timer = window.setTimeout(() => {
+      setVisibleToasts((prev) => prev.filter((t) => !ids.includes(t.id)));
+    }, 3600);
+
+    return () => window.clearTimeout(timer);
+  }, [state.toasts]);
+
+  useEffect(() => {
+    if (state.effects.length === 0) return;
+    setActiveEffects((prev) => [...prev, ...state.effects]);
+
+    const hasImpact = state.effects.some(
+      (e) =>
+        e.kind === 'points_gain' ||
+        e.kind === 'armor_pierce' ||
+        e.kind === 'shield_break',
+    );
+    if (hasImpact) {
+      setShakeKey((k) => k + 1);
+    }
+
+    const ids = state.effects.map((e) => e.id);
+    const timer = window.setTimeout(() => {
+      setActiveEffects((prev) => prev.filter((e) => !ids.includes(e.id)));
+    }, 1450);
+
+    return () => window.clearTimeout(timer);
+  }, [state.effects]);
+
+  // Play 8-bit Web Audio sound effects synced to each state transition
+  useEffect(() => {
+    const topLog = state.logs[0];
+    if (!topLog || topLog.id === lastLogIdRef.current) return;
+    lastLogIdRef.current = topLog.id;
+
+    const sniperMeta = lastMoveWasSniperRef.current;
+    lastMoveWasSniperRef.current = null;
+
+    if (state.gameOver) {
+      soundEngine.playGameOver();
+      return;
+    }
+
+    const kinds = new Set(state.effects.map((e) => e.kind));
+
+    // If this transition was committed by the Bishop Sniper sequence,
+    // playBishopSniper() already fired; layer the coin chime or check cleanly.
+    if (sniperMeta) {
+      if (sniperMeta.blocked) {
+        // Shield break already triggered right as the sniper shot hit the shield
+        if (kinds.has('gold_mine_payout')) {
+          window.setTimeout(() => soundEngine.playCoin(), 140);
+        }
+        return;
+      }
+      if (sniperMeta.pierced) {
+        soundEngine.playArmorPierce();
+      }
+      soundEngine.playCoin();
+      if (state.inCheck) {
+        window.setTimeout(() => soundEngine.playCheck(), 150);
+      }
+      return;
+    }
+
+    if (kinds.has('shield_break')) {
+      soundEngine.playShieldBreak();
+    } else if (kinds.has('armor_pierce')) {
+      soundEngine.playArmorPierce();
+      window.setTimeout(() => soundEngine.playCoin(), 110);
+    } else if (kinds.has('upgrade_applied')) {
+      soundEngine.playBuy();
+    } else if (kinds.has('double_step_trigger')) {
+      soundEngine.playDoubleStep();
+    } else if (kinds.has('points_gain')) {
+      soundEngine.playCapture();
+      window.setTimeout(() => soundEngine.playCoin(), 95);
+    } else if (kinds.has('gold_mine_payout')) {
+      soundEngine.playCoin();
+    } else if (state.inCheck) {
+      soundEngine.playCheck();
+    } else {
+      soundEngine.playMove();
+    }
+  }, [state.logs, state.effects, state.gameOver, state.inCheck]);
+
+  const legalMoves = useMemo(() => {
+    if (!selectedSquare || targetingUpgrade || isAnimating) return [];
+    return getLegalMovesForSquare(state, selectedSquare);
+  }, [state, selectedSquare, targetingUpgrade, isAnimating]);
+
+  const eligibleTargetSquares = useMemo(() => {
+    if (!targetingUpgrade || isAnimating) return [];
+    return getEligibleSquaresForUpgrade(state, targetingUpgrade);
+  }, [state, targetingUpgrade, isAnimating]);
+
+  const handleDismissToast = useCallback((id: string) => {
+    setVisibleToasts((prev) => prev.filter((t) => t.id !== id));
+  }, []);
+
+  const handleResetGame = useCallback(() => {
+    soundEngine.unlock();
+    clearSniperTimers();
+    setSniperSequence(null);
+    lastMoveWasSniperRef.current = null;
+    dispatch({ type: 'RESET_GAME' });
+    setSelectedSquare(null);
+    setTargetingUpgrade(null);
+    setPendingPromotion(null);
+    setActiveEffects([]);
+    setVisibleToasts([]);
+    setGameOverDismissed(false);
+    setShakeKey(0);
+  }, [clearSniperTimers]);
+
+  const handleRejectedMarketClick = useCallback(() => {
+    soundEngine.unlock();
+    soundEngine.playReject();
+  }, []);
+
+  const handleSelectUpgrade = useCallback(
+    (upgradeType: UpgradeType) => {
+      soundEngine.unlock();
+      if (isAnimating) return;
+
+      if (targetingUpgrade === upgradeType) {
+        setTargetingUpgrade(null);
+        return;
+      }
+
+      if (selectedSquare && canApplyUpgrade(state, selectedSquare, upgradeType).ok) {
+        dispatch({ type: 'BUY_UPGRADE', square: selectedSquare, upgradeType });
+        setTargetingUpgrade(null);
+        return;
+      }
+
+      setSelectedSquare(null);
+      setTargetingUpgrade(upgradeType);
+    },
+    [isAnimating, selectedSquare, state, targetingUpgrade],
+  );
+
+  /** Triggers the 450ms Bishop Sniper sequence (Aim -> Fire -> Commit). */
+  const triggerBishopSniperAttack = useCallback(
+    (from: Square, to: Square) => {
+      clearSniperTimers();
+      const targetHasShield = hasModifier(state.pieceModifiers, to, 'shield');
+      const attackerHasArmorPiercing = hasModifier(
+        state.pieceModifiers,
+        from,
+        'armor_piercing',
+      );
+      const willBeBlocked = targetHasShield && !attackerHasArmorPiercing;
+      const willPierce = targetHasShield && attackerHasArmorPiercing;
+
+      const seqId = `sniper_${Date.now()}`;
+      setSelectedSquare(null);
+      setTargetingUpgrade(null);
+      setSniperSequence({
+        id: seqId,
+        from,
+        to,
+        phase: 'aim',
+        willBeBlocked,
+        willPierce,
+      });
+      soundEngine.playSniperLock();
+
+      // Phase 2: Fire sniper shot (muzzle flash, tracer, screen shake, audio)
+      const fireTimer = window.setTimeout(() => {
+        setSniperSequence((prev) => (prev ? { ...prev, phase: 'fire' } : null));
+        soundEngine.playBishopSniper();
+        setShakeKey((k) => k + 1);
+
+        if (willBeBlocked) {
+          const shieldTimer = window.setTimeout(() => {
+            soundEngine.playShieldBreak();
+          }, 55);
+          sniperTimersRef.current.push(shieldTimer);
+        }
+      }, SNIPER_AIM_MS);
+
+      // Phase 3: Commit actual move to engine & release lock
+      const commitTimer = window.setTimeout(() => {
+        lastMoveWasSniperRef.current = { blocked: willBeBlocked, pierced: willPierce };
+        setSniperSequence(null);
+        dispatch({ type: 'MAKE_MOVE', from, to });
+      }, SNIPER_TOTAL_MS);
+
+      sniperTimersRef.current = [fireTimer, commitTimer];
+    },
+    [clearSniperTimers, state.pieceModifiers],
+  );
+
+  const handleSquareClick = useCallback(
+    (square: Square) => {
+      soundEngine.unlock();
+      if (state.gameOver || isAnimating) return;
+
+      if (targetingUpgrade) {
+        if (canApplyUpgrade(state, square, targetingUpgrade).ok) {
+          dispatch({ type: 'BUY_UPGRADE', square, upgradeType: targetingUpgrade });
+          setTargetingUpgrade(null);
+          setSelectedSquare(square);
+        } else {
+          setTargetingUpgrade(null);
+        }
+        return;
+      }
+
+      const chess = new Chess(state.fen);
+      const clickedPiece = chess.get(square);
+
+      if (selectedSquare) {
+        if (selectedSquare === square) {
+          if (!state.doubleStep) {
+            setSelectedSquare(null);
+          }
+          return;
+        }
+
+        const matchingMove = legalMoves.find((m) => m.to === square);
+        if (matchingMove) {
+          if (needsPromotion(state, selectedSquare, square)) {
+            setPendingPromotion({ from: selectedSquare, to: square });
+            return;
+          }
+
+          // Special Bishop Sniper capture sequence!
+          if (matchingMove.piece === 'b' && Boolean(matchingMove.captured)) {
+            triggerBishopSniperAttack(selectedSquare, square);
+            return;
+          }
+
+          dispatch({ type: 'MAKE_MOVE', from: selectedSquare, to: square });
+          setSelectedSquare(null);
+          return;
+        }
+      }
+
+      if (clickedPiece && clickedPiece.color === state.turn) {
+        if (state.doubleStep && state.doubleStep.activeSquare !== square) {
+          return;
+        }
+        setSelectedSquare(square);
+      } else if (!state.doubleStep) {
+        setSelectedSquare(null);
+      }
+    },
+    [
+      state,
+      isAnimating,
+      targetingUpgrade,
+      selectedSquare,
+      legalMoves,
+      triggerBishopSniperAttack,
+    ],
+  );
+
+  const handlePromotionChoice = useCallback(
+    (piece: PieceSymbol) => {
+      soundEngine.unlock();
+      if (!pendingPromotion) return;
+      dispatch({
+        type: 'MAKE_MOVE',
+        from: pendingPromotion.from,
+        to: pendingPromotion.to,
+        promotion: piece,
+      });
+      setPendingPromotion(null);
+      setSelectedSquare(null);
+    },
+    [pendingPromotion],
+  );
+
+  const handleSkipDoubleStep = useCallback(() => {
+    soundEngine.unlock();
+    if (isAnimating) return;
+    dispatch({ type: 'SKIP_DOUBLE_STEP' });
+    setSelectedSquare(null);
+  }, [isAnimating]);
+
+  const handleToggleSound = useCallback(() => {
+    soundEngine.unlock();
+    setSoundEnabled((prev) => {
+      const next = !prev;
+      soundEngine.setMuted(!next);
+      if (next) {
+        soundEngine.playCoin();
+      }
+      return next;
+    });
+  }, []);
+
+  return (
+    <div
+      onPointerDown={() => soundEngine.unlock()}
+      className="min-h-screen bg-[#0d0a1a] text-[#f4f1ff] flex flex-col relative"
+    >
+      {/* Subtle CRT Scanlines Overlay */}
+      <div className="crt-scanlines fixed inset-0 pointer-events-none z-30 opacity-30" />
+
+      {/* Retro Arcade Top Bar */}
+      <header className="relative z-20 border-b-4 border-[#5a468c] bg-[#140f26]">
+        <div className="max-w-7xl mx-auto px-4 sm:px-6 py-3 flex flex-wrap items-center justify-between gap-3">
+          <div className="flex items-center gap-3">
+            <div className="w-10 h-10 bg-[#231b42] border-4 border-[#facc15] flex items-center justify-center pixel-shadow-sm">
+              <PixelSwordIcon className="w-6 h-6" />
+            </div>
+            <div>
+              <h1 className="font-pixel-title text-xs sm:text-sm text-[#fef08a] tracking-wide leading-snug">
+                TACTICAL UPGRADE CHESS
+              </h1>
+              <p className="text-xs text-[#a599d4] mt-0.5">
+                8-BIT COIN EKONOMİSİ • FİL SNIPER FX • PASS &amp; PLAY
+              </p>
+            </div>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2">
+            {state.gameOver && gameOverDismissed && (
+              <button
+                type="button"
+                onClick={() => setGameOverDismissed(false)}
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-[#2b1c07] hover:bg-[#3d280a] border-2 border-[#facc15] text-[#fef08a] font-pixel-title text-[8px] pixel-btn cursor-pointer"
+              >
+                <PixelCrownIcon className="w-4 h-3" />
+                SONUÇ
+              </button>
+            )}
+
+            <button
+              type="button"
+              onClick={() => setTheme((t) => (t === 'emerald' ? 'slate' : 'emerald'))}
+              title="Tahta temasını değiştir"
+              className="inline-flex items-center gap-1.5 px-2.5 py-1.5 bg-[#231b42] hover:bg-[#31265c] border-2 border-[#5a468c] text-[#f4f1ff] text-xs font-bold pixel-btn cursor-pointer"
+            >
+              <Palette className="w-3.5 h-3.5 text-[#4ade80]" />
+              <span className="hidden sm:inline">
+                {theme === 'emerald' ? 'Zümrüt Tahta' : 'Arduvaz Tahta'}
+              </span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setFlipped((f) => !f)}
+              title="Tahtayı 180° çevir"
+              className="inline-flex items-center gap-1.5 px-2.5 py-1.5 bg-[#231b42] hover:bg-[#31265c] border-2 border-[#5a468c] text-[#f4f1ff] text-xs font-bold pixel-btn cursor-pointer"
+            >
+              <ArrowUpDown className="w-3.5 h-3.5 text-[#38bdf8]" />
+              <span className="hidden sm:inline">Çevir</span>
+            </button>
+
+            {/* Pixel-Art Mute / Unmute Button */}
+            <button
+              type="button"
+              onClick={handleToggleSound}
+              title={soundEnabled ? '8-Bit sesleri kapat' : '8-Bit sesleri aç'}
+              aria-label={soundEnabled ? 'Sesleri kapat' : 'Sesleri aç'}
+              aria-pressed={!soundEnabled}
+              className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 border-2 font-pixel-title text-[8px] pixel-btn cursor-pointer ${
+                soundEnabled
+                  ? 'bg-[#08291b] hover:bg-[#0d3a27] border-[#4ade80] text-[#4ade80]'
+                  : 'bg-[#2b0f18] hover:bg-[#3d1522] border-[#fb7185] text-[#fb7185]'
+              }`}
+            >
+              {soundEnabled ? (
+                <PixelSoundOnIcon className="w-4 h-4" />
+              ) : (
+                <PixelSoundOffIcon className="w-4 h-4" />
+              )}
+              <span className="hidden md:inline">
+                {soundEnabled ? 'SES: AÇIK' : 'SES: KAPALI'}
+              </span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setShowRules(true)}
+              className="inline-flex items-center gap-1.5 px-2.5 py-1.5 bg-[#231b42] hover:bg-[#31265c] border-2 border-[#5a468c] text-[#fef08a] text-xs font-bold pixel-btn cursor-pointer"
+            >
+              <BookOpen className="w-3.5 h-3.5 text-[#facc15]" />
+              <span>Kurallar</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={handleResetGame}
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-[#4ade80] hover:bg-[#86efac] border-2 border-[#06040d] text-[#06040d] font-pixel-title text-[9px] pixel-btn cursor-pointer"
+            >
+              <RotateCcw className="w-3.5 h-3.5" />
+              <span>YENİ OYUN</span>
+            </button>
+          </div>
+        </div>
+      </header>
+
+      {/* Main Arcade Layout */}
+      <main className="relative z-10 flex-1 max-w-7xl w-full mx-auto px-3 sm:px-6 py-4 sm:py-6">
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
+          {/* Left / Center: Atari Pixel Chessboard + Buff Legend */}
+          <div className="lg:col-span-7 xl:col-span-7 flex flex-col items-center gap-3.5">
+            <ChessBoard
+              state={state}
+              selectedSquare={selectedSquare}
+              legalMoves={legalMoves}
+              targetingUpgrade={targetingUpgrade}
+              eligibleTargetSquares={eligibleTargetSquares}
+              activeEffects={activeEffects}
+              sniperSequence={sniperSequence}
+              isAnimating={isAnimating}
+              shakeKey={shakeKey}
+              flipped={flipped}
+              theme={theme}
+              onSquareClick={handleSquareClick}
+            />
+
+            {/* Retro Pixel Buff Legend */}
+            <div className="w-full max-w-[660px] rounded-none bg-[#17122b] border-4 border-[#5a468c] pixel-shadow px-3.5 py-2.5 flex flex-wrap items-center justify-center sm:justify-between gap-2.5 text-xs text-[#d9d2f5]">
+              <span className="inline-flex items-center gap-1.5">
+                <span className="w-5 h-5 bg-[#0b233d] border-2 border-[#38bdf8] inline-flex items-center justify-center p-0.5">
+                  <PixelShieldIcon className="w-full h-full" />
+                </span>
+                Kalkan (1x Block)
+              </span>
+              <span className="inline-flex items-center gap-1.5">
+                <span className="w-5 h-5 bg-[#2b1c07] border-2 border-[#facc15] inline-flex items-center justify-center p-0.5">
+                  <PixelBoltIcon className="w-full h-full" />
+                </span>
+                Çift Adım (2x)
+              </span>
+              <span className="inline-flex items-center gap-1.5">
+                <span className="w-5 h-5 bg-[#310a18] border-2 border-[#fb7185] inline-flex items-center justify-center p-0.5">
+                  <PixelSwordIcon className="w-full h-full" />
+                </span>
+                Zırh Delici
+              </span>
+              <span className="inline-flex items-center gap-1.5">
+                <span className="w-5 h-5 bg-[#08291b] border-2 border-[#4ade80] inline-flex items-center justify-center p-0.5">
+                  <PixelCoinIcon className="w-full h-full" />
+                </span>
+                Altın Madeni (+1 Coin/2 Tur)
+              </span>
+            </div>
+          </div>
+
+          {/* Right Sidebar: Turn & Coins, Market, Combat Log */}
+          <aside className="lg:col-span-5 xl:col-span-5 flex flex-col gap-4">
+            <PlayerStatusPanel
+              state={state}
+              onSkipDoubleStep={handleSkipDoubleStep}
+            />
+
+            <MarketPanel
+              state={state}
+              selectedSquare={selectedSquare}
+              targetingUpgrade={targetingUpgrade}
+              onSelectUpgrade={handleSelectUpgrade}
+              onCancelTargeting={() => setTargetingUpgrade(null)}
+              onRejectedClick={handleRejectedMarketClick}
+            />
+
+            <EventLogPanel logs={state.logs} />
+          </aside>
+        </div>
+      </main>
+
+      {/* Live Retro Toast Notifications */}
+      <ToastStack toasts={visibleToasts} onDismiss={handleDismissToast} />
+
+      {/* Modals */}
+      {pendingPromotion && (
+        <PromotionModal
+          color={state.turn}
+          onSelect={handlePromotionChoice}
+          onCancel={() => setPendingPromotion(null)}
+        />
+      )}
+
+      {state.gameOver && !gameOverDismissed && (
+        <GameOverModal
+          gameOver={state.gameOver}
+          stats={state.stats}
+          onNewGame={handleResetGame}
+          onClose={() => setGameOverDismissed(true)}
+        />
+      )}
+
+      {showRules && <RulesModal onClose={() => setShowRules(false)} />}
+    </div>
+  );
+}
+
+export default App;

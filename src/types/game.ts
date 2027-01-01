@@ -1,0 +1,244 @@
+import type { Color, PieceSymbol, Square } from 'chess.js';
+
+export type { Color, PieceSymbol, Square };
+
+export type UpgradeType = 'shield' | 'double_step' | 'armor_piercing' | 'gold_mine';
+
+export type PlayerType = 'human' | 'ai';
+
+export type BoardTheme = 'emerald' | 'slate';
+
+export interface PieceUpgrade {
+  id: string;
+  type: UpgradeType;
+  /** Number of full turns survived (used by gold_mine) */
+  turnsSurvived?: number;
+  /** Remaining uses for consumable buffs (shield, double_step) */
+  charges?: number;
+  purchasedOnTurn: number;
+}
+
+/**
+ * Tracks all active upgrades per board square (e.g. "e4" -> [PieceUpgrade, ...]).
+ * Relocated automatically when pieces move or castle, and cleared when captured.
+ */
+export type PieceModifiersMap = Record<string, PieceUpgrade[]>;
+
+export interface UpgradeDefinition {
+  type: UpgradeType;
+  name: string;
+  cost: number;
+  eligiblePieces: PieceSymbol[];
+  eligibleLabel: string;
+  shortDesc: string;
+  detailedDesc: string;
+  accent: 'sky' | 'amber' | 'rose' | 'emerald';
+}
+
+export const CAPTURE_POINTS: Record<PieceSymbol, number> = {
+  p: 1,
+  n: 3,
+  b: 3,
+  r: 5,
+  q: 9,
+  k: 0,
+};
+
+export const PIECE_NAMES_TR: Record<PieceSymbol, string> = {
+  p: 'Piyon',
+  n: 'At',
+  b: 'Fil',
+  r: 'Kale',
+  q: 'Vezir',
+  k: 'Şah',
+};
+
+export const COLOR_NAMES_TR: Record<Color, string> = {
+  w: 'Beyaz',
+  b: 'Siyah',
+};
+
+export const UPGRADE_CATALOG: Record<UpgradeType, UpgradeDefinition> = {
+  shield: {
+    type: 'shield',
+    name: 'Kalkan',
+    cost: 3,
+    eligiblePieces: ['p', 'n', 'b', 'r', 'q'],
+    eligibleLabel: 'Şah hariç tüm taşlar',
+    shortDesc: '1 kez ele geçirilmeyi engeller ve saldırıyı püskürtür.',
+    detailedDesc:
+      'Rakip bu taşı almaya çalışırsa kalkan kırılır, taş yerinde kalır ve saldıran taş kendi karesine geri döner (sıra geçer).',
+    accent: 'sky',
+  },
+  double_step: {
+    type: 'double_step',
+    name: 'Çift Adım',
+    cost: 4,
+    eligiblePieces: ['p', 'k', 'r'],
+    eligibleLabel: 'Piyon / Şah / Kale',
+    shortDesc: 'Tek seferliğine aynı turda 2 kez üst üste hamle yapar.',
+    detailedDesc:
+      'Bu taş hareket ettikten sonra (şah çekmediyse) aynı turda standart hareketini 2. kez tekrarlayabilir.',
+    accent: 'amber',
+  },
+  armor_piercing: {
+    type: 'armor_piercing',
+    name: 'Zırh Delici',
+    cost: 5,
+    eligiblePieces: ['n', 'b', 'q'],
+    eligibleLabel: 'At / Fil / Vezir',
+    shortDesc: 'Rakip taşların Kalkanını yok sayarak doğrudan ele geçirir.',
+    detailedDesc:
+      'Kalıcı yetenek: Kalkanlı bir rakip taşa saldırdığında kalkanı parçalar ve taşı anında tahtadan kaldırır.',
+    accent: 'rose',
+  },
+  gold_mine: {
+    type: 'gold_mine',
+    name: 'Altın Madeni',
+    cost: 2,
+    eligiblePieces: ['p'],
+    eligibleLabel: 'Sadece Piyon',
+    shortDesc: 'Hayatta kaldığı her 2 turda sahibine +1 Coin kazandırır.',
+    detailedDesc:
+      'Piyon tahtada hayatta kaldığı her 2 tam turda bir hazinene +1 ekstra Coin ekler.',
+    accent: 'emerald',
+  },
+};
+
+export const UPGRADE_LIST: UpgradeDefinition[] = [
+  UPGRADE_CATALOG.shield,
+  UPGRADE_CATALOG.double_step,
+  UPGRADE_CATALOG.armor_piercing,
+  UPGRADE_CATALOG.gold_mine,
+];
+
+export type GameEventKind =
+  | 'move'
+  | 'capture'
+  | 'upgrade'
+  | 'shield_break'
+  | 'armor_pierce'
+  | 'gold_mine'
+  | 'double_step'
+  | 'check'
+  | 'game_over';
+
+export interface GameEventLog {
+  id: string;
+  turnNumber: number;
+  actor: Color;
+  kind: GameEventKind;
+  message: string;
+  san?: string;
+  pointsDelta?: number;
+  timestamp: number;
+}
+
+export type ToastVariant =
+  | 'info'
+  | 'success'
+  | 'shield'
+  | 'pierce'
+  | 'gold'
+  | 'warning'
+  | 'danger';
+
+export interface ToastNotification {
+  id: string;
+  title: string;
+  subtitle?: string;
+  variant: ToastVariant;
+}
+
+export type BoardEffectKind =
+  | 'shield_break'
+  | 'armor_pierce'
+  | 'points_gain'
+  | 'gold_mine_payout'
+  | 'upgrade_applied'
+  | 'double_step_trigger';
+
+export interface BoardEffect {
+  id: string;
+  kind: BoardEffectKind;
+  square: Square;
+  /** Used for attacker bounce-back visual on shield break */
+  secondarySquare?: Square;
+  label?: string;
+  /** When set, floating FX displays the pixel coin icon alongside the value */
+  coinsAmount?: number;
+  upgradeType?: UpgradeType;
+  createdAt: number;
+}
+
+export interface DoubleStepState {
+  activeSquare: Square;
+  color: Color;
+  step1From: Square;
+}
+
+export interface SniperAnimationState {
+  id: string;
+  from: Square;
+  to: Square;
+  phase: 'aim' | 'fire';
+  willBeBlocked: boolean;
+  willPierce: boolean;
+}
+
+export type GameOverReason =
+  | 'checkmate'
+  | 'stalemate'
+  | 'draw_threefold'
+  | 'draw_insufficient'
+  | 'draw_fifty_move'
+  | 'draw';
+
+export interface GameOverState {
+  reason: GameOverReason;
+  winner: Color | null;
+  headline: string;
+  detail: string;
+}
+
+export interface MatchStats {
+  totalMoves: number;
+  pointsEarned: Record<Color, number>;
+  pointsSpent: Record<Color, number>;
+  upgradesBought: Record<Color, number>;
+  shieldsBroken: number;
+  armorPierces: number;
+  goldMinePayouts: number;
+}
+
+export interface GameState {
+  fen: string;
+  turn: Color;
+  turnNumber: number;
+  scores: Record<Color, number>;
+  pieceModifiers: PieceModifiersMap;
+  /** Pieces captured BY each player (e.g. capturedBy.w contains black pieces White took) */
+  capturedBy: Record<Color, PieceSymbol[]>;
+  lastMove: { from: Square; to: Square; intercepted?: boolean } | null;
+  doubleStep: DoubleStepState | null;
+  logs: GameEventLog[];
+  toasts: ToastNotification[];
+  effects: BoardEffect[];
+  inCheck: boolean;
+  gameOver: GameOverState | null;
+  stats: MatchStats;
+  players: Record<Color, PlayerType>;
+}
+
+export type GameAction =
+  | { type: 'MAKE_MOVE'; from: Square; to: Square; promotion?: PieceSymbol }
+  | { type: 'BUY_UPGRADE'; square: Square; upgradeType: UpgradeType }
+  | { type: 'SKIP_DOUBLE_STEP' }
+  | { type: 'RESET_GAME'; options?: CreateGameOptions };
+
+export interface CreateGameOptions {
+  fen?: string;
+  startingScores?: Record<Color, number>;
+  players?: Record<Color, PlayerType>;
+  initialModifiers?: PieceModifiersMap;
+}

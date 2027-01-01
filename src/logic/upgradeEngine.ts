@@ -1,0 +1,961 @@
+import { Chess, type Move, type PieceSymbol, type Square } from 'chess.js';
+import {
+  CAPTURE_POINTS,
+  COLOR_NAMES_TR,
+  PIECE_NAMES_TR,
+  UPGRADE_CATALOG,
+  type BoardEffect,
+  type Color,
+  type CreateGameOptions,
+  type GameEventLog,
+  type GameOverState,
+  type GameState,
+  type PieceModifiersMap,
+  type PieceUpgrade,
+  type ToastNotification,
+  type UpgradeType,
+} from '../types/game';
+
+let uidCounter = 0;
+function nextId(prefix: string): string {
+  uidCounter += 1;
+  return `${prefix}_${Date.now()}_${uidCounter}`;
+}
+
+/** Deep-clones the PieceModifiersMap so engine transitions remain purely immutable. */
+export function cloneModifiers(modifiers: PieceModifiersMap): PieceModifiersMap {
+  const copy: PieceModifiersMap = {};
+  for (const [sq, list] of Object.entries(modifiers)) {
+    if (list && list.length > 0) {
+      copy[sq] = list.map((u) => ({ ...u }));
+    }
+  }
+  return copy;
+}
+
+export function hasModifier(
+  modifiers: PieceModifiersMap,
+  square: string,
+  type: UpgradeType,
+): boolean {
+  return (modifiers[square] ?? []).some((u) => u.type === type);
+}
+
+/**
+ * Flips the active side in a FEN string while clearing the en passant square
+ * and advancing clocks cleanly.
+ */
+export function flipTurnInFen(fen: string, advanceClocks = true): string {
+  const parts = fen.split(' ');
+  const currentTurn = parts[1] as Color;
+  const nextTurn: Color = currentTurn === 'w' ? 'b' : 'w';
+  parts[1] = nextTurn;
+  parts[3] = '-'; // En passant is only valid immediately after a double pawn push
+
+  if (advanceClocks) {
+    parts[4] = String(Number(parts[4] || 0) + 1);
+    if (currentTurn === 'b') {
+      parts[5] = String(Number(parts[5] || 1) + 1);
+    }
+  }
+  return parts.join(' ');
+}
+
+function detectGameOver(chess: Chess): GameOverState | null {
+  if (!chess.isGameOver()) return null;
+
+  if (chess.isCheckmate()) {
+    const winner: Color = chess.turn() === 'w' ? 'b' : 'w';
+    return {
+      reason: 'checkmate',
+      winner,
+      headline: `${COLOR_NAMES_TR[winner]} Kazandı!`,
+      detail: `Şah Mat — ${COLOR_NAMES_TR[winner]} taktiksel üstünlükle oyunu bitirdi.`,
+    };
+  }
+  if (chess.isStalemate()) {
+    return {
+      reason: 'stalemate',
+      winner: null,
+      headline: 'Beraberlik (Pat)',
+      detail: `${COLOR_NAMES_TR[chess.turn()]} için yasal hamle kalmadı.`,
+    };
+  }
+  if (chess.isThreefoldRepetition()) {
+    return {
+      reason: 'draw_threefold',
+      winner: null,
+      headline: 'Beraberlik',
+      detail: 'Üç kez konum tekrarı nedeniyle oyun berabere bitti.',
+    };
+  }
+  if (chess.isInsufficientMaterial()) {
+    return {
+      reason: 'draw_insufficient',
+      winner: null,
+      headline: 'Beraberlik',
+      detail: 'Mat için yetersiz taş materyali kaldı.',
+    };
+  }
+  return {
+    reason: 'draw_fifty_move',
+    winner: null,
+    headline: 'Beraberlik',
+    detail: '50 hamle kuralı veya beraberlik koşulu nedeniyle oyun sona erdi.',
+  };
+}
+
+/**
+ * Advances Gold Mine counters for all surviving Gold Mine pawns belonging to
+ * `activeColor` at the start of their turn. Every 2 full turns survived grants +1 KP.
+ */
+function tickGoldMinesForTurn(
+  fen: string,
+  modifiers: PieceModifiersMap,
+  activeColor: Color,
+  turnNumber: number,
+): {
+  modifiers: PieceModifiersMap;
+  goldEarned: number;
+  logs: GameEventLog[];
+  toasts: ToastNotification[];
+  effects: BoardEffect[];
+  payoutCount: number;
+} {
+  const chess = new Chess(fen);
+  const nextModifiers = cloneModifiers(modifiers);
+  const logs: GameEventLog[] = [];
+  const toasts: ToastNotification[] = [];
+  const effects: BoardEffect[] = [];
+  let goldEarned = 0;
+  let payoutCount = 0;
+
+  for (const [sq, upgrades] of Object.entries(nextModifiers)) {
+    const piece = chess.get(sq as Square);
+    if (!piece || piece.color !== activeColor || piece.type !== 'p') continue;
+
+    for (const upgrade of upgrades) {
+      if (upgrade.type !== 'gold_mine') continue;
+      const nextSurvived = (upgrade.turnsSurvived ?? 0) + 1;
+      upgrade.turnsSurvived = nextSurvived;
+
+      if (nextSurvived % 2 === 0) {
+        goldEarned += 1;
+        payoutCount += 1;
+        effects.push({
+          id: nextId('fx'),
+          kind: 'gold_mine_payout',
+          square: sq as Square,
+          label: '+1',
+          coinsAmount: 1,
+          createdAt: Date.now(),
+        });
+        logs.push({
+          id: nextId('log'),
+          turnNumber,
+          actor: activeColor,
+          kind: 'gold_mine',
+          message: `${COLOR_NAMES_TR[activeColor]} Altın Madeni (${sq.toUpperCase()}) +1 Coin üretti!`,
+          pointsDelta: 1,
+          timestamp: Date.now(),
+        });
+      }
+    }
+  }
+
+  if (goldEarned > 0) {
+    toasts.push({
+      id: nextId('toast'),
+      title: `ALTIN MADENİ: +${goldEarned} COIN!`,
+      subtitle: `${COLOR_NAMES_TR[activeColor]} hayatta kalan piyonlarından Coin kazandı.`,
+      variant: 'gold',
+    });
+  }
+
+  return { modifiers: nextModifiers, goldEarned, logs, toasts, effects, payoutCount };
+}
+
+export function createInitialGameState(options: CreateGameOptions = {}): GameState {
+  const chess = options.fen ? new Chess(options.fen) : new Chess();
+  const startingScores = options.startingScores ?? { w: 0, b: 0 };
+
+  return {
+    fen: chess.fen(),
+    turn: chess.turn(),
+    turnNumber: chess.moveNumber(),
+    scores: { w: startingScores.w, b: startingScores.b },
+    pieceModifiers: options.initialModifiers ? cloneModifiers(options.initialModifiers) : {},
+    capturedBy: { w: [], b: [] },
+    lastMove: null,
+    doubleStep: null,
+    logs: [
+      {
+        id: nextId('log'),
+        turnNumber: 1,
+        actor: chess.turn(),
+        kind: 'move',
+        message: 'Yeni Tactical Upgrade Chess oyunu başladı. İyi şanslar!',
+        timestamp: Date.now(),
+      },
+    ],
+    toasts: [],
+    effects: [],
+    inCheck: chess.inCheck(),
+    gameOver: detectGameOver(chess),
+    stats: {
+      totalMoves: 0,
+      pointsEarned: { w: 0, b: 0 },
+      pointsSpent: { w: 0, b: 0 },
+      upgradesBought: { w: 0, b: 0 },
+      shieldsBroken: 0,
+      armorPierces: 0,
+      goldMinePayouts: 0,
+    },
+    players: options.players ?? { w: 'human', b: 'human' },
+  };
+}
+
+export function canApplyUpgrade(
+  state: GameState,
+  square: Square,
+  upgradeType: UpgradeType,
+): { ok: boolean; reason?: string } {
+  if (state.gameOver) {
+    return { ok: false, reason: 'Oyun sona erdi.' };
+  }
+  if (state.doubleStep) {
+    return {
+      ok: false,
+      reason: 'Çift Adım devam ederken market kullanılamaz.',
+    };
+  }
+
+  const def = UPGRADE_CATALOG[upgradeType];
+  if (state.scores[state.turn] < def.cost) {
+    return { ok: false, reason: `Yetersiz Coin (${def.cost} COIN gerekli).` };
+  }
+
+  const chess = new Chess(state.fen);
+  const piece = chess.get(square);
+  if (!piece) {
+    return { ok: false, reason: 'Bu karede taş yok.' };
+  }
+  if (piece.color !== state.turn) {
+    return { ok: false, reason: 'Sadece kendi taşlarını güçlendirebilirsin.' };
+  }
+  if (!def.eligiblePieces.includes(piece.type)) {
+    return {
+      ok: false,
+      reason: `${def.name} sadece ${def.eligibleLabel} için kullanılabilir.`,
+    };
+  }
+  if (hasModifier(state.pieceModifiers, square, upgradeType)) {
+    return { ok: false, reason: `Bu taşta zaten ${def.name} var.` };
+  }
+
+  return { ok: true };
+}
+
+export function getEligibleSquaresForUpgrade(
+  state: GameState,
+  upgradeType: UpgradeType,
+): Square[] {
+  if (state.gameOver || state.doubleStep) return [];
+  const def = UPGRADE_CATALOG[upgradeType];
+  if (state.scores[state.turn] < def.cost) return [];
+
+  const chess = new Chess(state.fen);
+  const eligible: Square[] = [];
+
+  for (const row of chess.board()) {
+    for (const cell of row) {
+      if (!cell) continue;
+      if (cell.color !== state.turn) continue;
+      if (!def.eligiblePieces.includes(cell.type)) continue;
+      if (hasModifier(state.pieceModifiers, cell.square, upgradeType)) continue;
+      eligible.push(cell.square);
+    }
+  }
+  return eligible;
+}
+
+export function purchaseUpgrade(
+  state: GameState,
+  square: Square,
+  upgradeType: UpgradeType,
+): GameState {
+  const check = canApplyUpgrade(state, square, upgradeType);
+  if (!check.ok) {
+    return {
+      ...state,
+      toasts: [
+        {
+          id: nextId('toast'),
+          title: 'Satın Alma Başarısız',
+          subtitle: check.reason,
+          variant: 'warning',
+        },
+      ],
+    };
+  }
+
+  const def = UPGRADE_CATALOG[upgradeType];
+  const chess = new Chess(state.fen);
+  const piece = chess.get(square)!;
+  const actor = state.turn;
+
+  const newUpgrade: PieceUpgrade = {
+    id: nextId('upg'),
+    type: upgradeType,
+    purchasedOnTurn: state.turnNumber,
+    ...(upgradeType === 'shield' || upgradeType === 'double_step' ? { charges: 1 } : {}),
+    ...(upgradeType === 'gold_mine' ? { turnsSurvived: 0 } : {}),
+  };
+
+  const nextModifiers = cloneModifiers(state.pieceModifiers);
+  nextModifiers[square] = [...(nextModifiers[square] ?? []), newUpgrade];
+
+  const pieceName = PIECE_NAMES_TR[piece.type];
+  const logEntry: GameEventLog = {
+    id: nextId('log'),
+    turnNumber: state.turnNumber,
+    actor,
+    kind: 'upgrade',
+    message: `${COLOR_NAMES_TR[actor]} ${pieceName} (${square.toUpperCase()}) için ${def.name} satın aldı (-${def.cost} Coin).`,
+    pointsDelta: -def.cost,
+    timestamp: Date.now(),
+  };
+
+  const toast: ToastNotification = {
+    id: nextId('toast'),
+    title: `${def.name.toUpperCase()} AKTİF!`,
+    subtitle: `${square.toUpperCase()} ${pieceName} güçlendirildi (-${def.cost} Coin).`,
+    variant:
+      upgradeType === 'shield'
+        ? 'shield'
+        : upgradeType === 'armor_piercing'
+          ? 'pierce'
+          : upgradeType === 'gold_mine'
+            ? 'gold'
+            : 'success',
+  };
+
+  const effect: BoardEffect = {
+    id: nextId('fx'),
+    kind: 'upgrade_applied',
+    square,
+    upgradeType,
+    label: def.name,
+    createdAt: Date.now(),
+  };
+
+  return {
+    ...state,
+    scores: {
+      ...state.scores,
+      [actor]: state.scores[actor] - def.cost,
+    },
+    pieceModifiers: nextModifiers,
+    logs: [logEntry, ...state.logs].slice(0, 120),
+    toasts: [toast],
+    effects: [effect],
+    stats: {
+      ...state.stats,
+      pointsSpent: {
+        ...state.stats.pointsSpent,
+        [actor]: state.stats.pointsSpent[actor] + def.cost,
+      },
+      upgradesBought: {
+        ...state.stats.upgradesBought,
+        [actor]: state.stats.upgradesBought[actor] + 1,
+      },
+    },
+  };
+}
+
+export function getLegalMovesForSquare(state: GameState, square: Square): Move[] {
+  if (state.gameOver) return [];
+  if (state.doubleStep && state.doubleStep.activeSquare !== square) {
+    return [];
+  }
+  const chess = new Chess(state.fen);
+  return chess.moves({ square, verbose: true });
+}
+
+export function needsPromotion(state: GameState, from: Square, to: Square): boolean {
+  const moves = getLegalMovesForSquare(state, from);
+  return moves.some((m) => m.to === to && Boolean(m.promotion));
+}
+
+/**
+ * Relocates modifiers for a piece moving from `from` to `to`, handling promotion
+ * cleanup (removing pawn-only gold_mine) and castling rook relocation.
+ */
+function relocateModifiersAfterMove(
+  modifiers: PieceModifiersMap,
+  move: Move,
+  capturedSquare: Square | null,
+): PieceModifiersMap {
+  const next = cloneModifiers(modifiers);
+
+  // Remove any modifiers on the captured piece
+  if (capturedSquare && next[capturedSquare]) {
+    delete next[capturedSquare];
+  }
+
+  // Move attacker's modifiers from `from` to `to`
+  const movingMods = next[move.from];
+  delete next[move.from];
+  if (movingMods && movingMods.length > 0) {
+    const filtered = move.promotion
+      ? movingMods.filter((u) => {
+          // Promoted pawn loses gold_mine (pawn-only); keeps shield, etc.
+          if (u.type === 'gold_mine') return false;
+          // If promoted to non-rook/king/pawn, drop double_step unless rook
+          if (u.type === 'double_step' && move.promotion !== 'r') return false;
+          return true;
+        })
+      : movingMods;
+
+    if (filtered.length > 0) {
+      next[move.to] = filtered;
+    }
+  }
+
+  // Handle castling: relocate rook's modifiers alongside the king
+  if (move.flags.includes('k') || move.flags.includes('q')) {
+    const rookMoves: Record<string, [Square, Square]> = {
+      g1: ['h1', 'f1'],
+      c1: ['a1', 'd1'],
+      g8: ['h8', 'f8'],
+      c8: ['a8', 'd8'],
+    };
+    const pair = rookMoves[move.to];
+    if (pair) {
+      const [rookFrom, rookTo] = pair;
+      if (next[rookFrom] && next[rookFrom].length > 0) {
+        next[rookTo] = next[rookFrom];
+        delete next[rookFrom];
+      }
+    }
+  }
+
+  return next;
+}
+
+/**
+ * Main move executor with Upgrade Interceptor (Shield vs Armor Piercing),
+ * modifier relocation, economy payouts, Double Step chaining, and Gold Mine ticking.
+ */
+export function applyMove(
+  state: GameState,
+  from: Square,
+  to: Square,
+  promotion: PieceSymbol = 'q',
+): GameState {
+  if (state.gameOver) return state;
+
+  // During Double Step's 2nd move, only the active piece may move
+  if (state.doubleStep && state.doubleStep.activeSquare !== from) {
+    return state;
+  }
+
+  const chess = new Chess(state.fen);
+  const legalMoves = chess.moves({ square: from, verbose: true });
+  const candidate = legalMoves.find(
+    (m) => m.to === to && (!m.promotion || m.promotion === promotion),
+  );
+  if (!candidate) {
+    return state;
+  }
+
+  const mover: Color = state.turn;
+  const opponent: Color = mover === 'w' ? 'b' : 'w';
+  const isCapture = Boolean(candidate.captured);
+  const isEnPassant = candidate.flags.includes('e');
+  const capturedSquare: Square | null = isCapture
+    ? isEnPassant
+      ? (`${to[0]}${from[1]}` as Square)
+      : to
+    : null;
+
+  const targetHasShield =
+    capturedSquare !== null && hasModifier(state.pieceModifiers, capturedSquare, 'shield');
+  const attackerHasArmorPiercing = hasModifier(state.pieceModifiers, from, 'armor_piercing');
+
+  // =========================================================================
+  // UPGRADE INTERCEPTOR: Target has Shield and attacker lacks Armor Piercing
+  // =========================================================================
+  if (targetHasShield && !attackerHasArmorPiercing && capturedSquare) {
+    const nextModifiers = cloneModifiers(state.pieceModifiers);
+    // Remove shield from target
+    nextModifiers[capturedSquare] = (nextModifiers[capturedSquare] ?? []).filter(
+      (u) => u.type !== 'shield',
+    );
+    if (nextModifiers[capturedSquare].length === 0) {
+      delete nextModifiers[capturedSquare];
+    }
+
+    // If this bounce occurred during Double Step's 2nd step, consume double_step
+    if (state.doubleStep) {
+      nextModifiers[from] = (nextModifiers[from] ?? []).filter((u) => u.type !== 'double_step');
+      if (nextModifiers[from].length === 0) {
+        delete nextModifiers[from];
+      }
+    }
+
+    const attackerName = PIECE_NAMES_TR[candidate.piece];
+    const targetName = candidate.captured ? PIECE_NAMES_TR[candidate.captured] : 'Taş';
+
+    // Safety check: if the mover's King is currently in check, flipping the turn
+    // without moving would leave their King exposed (invalid FEN in chess.js).
+    // In that edge case, the shield still shatters and the player must still answer check.
+    const moverWasInCheck = chess.inCheck();
+    let nextFen = state.fen;
+    let nextTurn: Color = mover;
+    let nextTurnNumber = state.turnNumber;
+    const newLogs: GameEventLog[] = [];
+    const newToasts: ToastNotification[] = [];
+    const newEffects: BoardEffect[] = [
+      {
+        id: nextId('fx'),
+        kind: 'shield_break',
+        square: capturedSquare,
+        secondarySquare: from,
+        label: 'BLOCK! SHIELD BREAK!',
+        createdAt: Date.now(),
+      },
+    ];
+
+    let goldEarned = 0;
+    let payoutCount = 0;
+    let finalModifiers = nextModifiers;
+
+    if (!moverWasInCheck) {
+      nextFen = flipTurnInFen(state.fen, true);
+      const flippedChess = new Chess(nextFen);
+      nextTurn = flippedChess.turn();
+      nextTurnNumber = flippedChess.moveNumber();
+
+      // Tick Gold Mines for the opponent whose turn is now starting
+      const goldTick = tickGoldMinesForTurn(nextFen, nextModifiers, nextTurn, nextTurnNumber);
+      finalModifiers = goldTick.modifiers;
+      goldEarned = goldTick.goldEarned;
+      payoutCount = goldTick.payoutCount;
+      newLogs.push(...goldTick.logs);
+      newToasts.push(...goldTick.toasts);
+      newEffects.push(...goldTick.effects);
+
+      newLogs.unshift({
+        id: nextId('log'),
+        turnNumber: state.turnNumber,
+        actor: mover,
+        kind: 'shield_break',
+        message: `Kalkan kırıldı! ${COLOR_NAMES_TR[mover]} ${attackerName} (${from.toUpperCase()}→${to.toUpperCase()}) saldırısı ${targetName} kalkanından sekti. Sıra ${COLOR_NAMES_TR[opponent]} oyuncuya geçti.`,
+        timestamp: Date.now(),
+      });
+
+      newToasts.unshift({
+        id: nextId('toast'),
+        title: 'SHIELD BREAK! (BLOCK)',
+        subtitle: `${capturedSquare.toUpperCase()} ${targetName} korundu, ${attackerName} geri döndü.`,
+        variant: 'shield',
+      });
+    } else {
+      newLogs.unshift({
+        id: nextId('log'),
+        turnNumber: state.turnNumber,
+        actor: mover,
+        kind: 'shield_break',
+        message: `Kalkan kırıldı! ${capturedSquare.toUpperCase()} kalkanı düştü ancak ${COLOR_NAMES_TR[mover]} Şah hâlâ tehdit altında.`,
+        timestamp: Date.now(),
+      });
+      newToasts.unshift({
+        id: nextId('toast'),
+        title: 'Kalkan Kırıldı! (Şah Tehdidi Sürüyor)',
+        subtitle: 'Şahını kurtaracak bir hamle yapmalısın.',
+        variant: 'warning',
+      });
+    }
+
+    const nextScores = {
+      ...state.scores,
+      ...(goldEarned > 0 ? { [nextTurn]: state.scores[nextTurn] + goldEarned } : {}),
+    };
+
+    return {
+      ...state,
+      fen: nextFen,
+      turn: nextTurn,
+      turnNumber: nextTurnNumber,
+      scores: nextScores,
+      pieceModifiers: finalModifiers,
+      lastMove: { from, to, intercepted: true },
+      doubleStep: null,
+      logs: [...newLogs, ...state.logs].slice(0, 120),
+      toasts: newToasts,
+      effects: newEffects,
+      inCheck: new Chess(nextFen).inCheck(),
+      stats: {
+        ...state.stats,
+        totalMoves: state.stats.totalMoves + 1,
+        shieldsBroken: state.stats.shieldsBroken + 1,
+        goldMinePayouts: state.stats.goldMinePayouts + payoutCount,
+        pointsEarned: {
+          ...state.stats.pointsEarned,
+          ...(goldEarned > 0
+            ? { [nextTurn]: state.stats.pointsEarned[nextTurn] + goldEarned }
+            : {}),
+        },
+      },
+    };
+  }
+
+  // =========================================================================
+  // STANDARD OR ARMOR-PIERCING MOVE EXECUTION
+  // =========================================================================
+  const executed = chess.move({ from, to, promotion });
+  const armorPierced = targetHasShield && attackerHasArmorPiercing;
+
+  let nextModifiers = relocateModifiersAfterMove(
+    state.pieceModifiers,
+    executed,
+    capturedSquare,
+  );
+
+  const newLogs: GameEventLog[] = [];
+  const newToasts: ToastNotification[] = [];
+  const newEffects: BoardEffect[] = [];
+
+  const nextScores = { ...state.scores };
+  const nextCapturedBy: Record<Color, PieceSymbol[]> = {
+    w: [...state.capturedBy.w],
+    b: [...state.capturedBy.b],
+  };
+
+  let capturePoints = 0;
+  if (executed.captured) {
+    capturePoints = CAPTURE_POINTS[executed.captured];
+    nextScores[mover] += capturePoints;
+    nextCapturedBy[mover].push(executed.captured);
+
+    const targetName = PIECE_NAMES_TR[executed.captured];
+    if (armorPierced) {
+      newEffects.push({
+        id: nextId('fx'),
+        kind: 'armor_pierce',
+        square: to,
+        label: `PIERCE! +${capturePoints}`,
+        coinsAmount: capturePoints,
+        createdAt: Date.now(),
+      });
+      newLogs.push({
+        id: nextId('log'),
+        turnNumber: state.turnNumber,
+        actor: mover,
+        kind: 'armor_pierce',
+        san: executed.san,
+        pointsDelta: capturePoints,
+        message: `Zırh Delici! ${COLOR_NAMES_TR[mover]} (${executed.san}) kalkanı parçalayıp ${targetName} aldı (+${capturePoints} Coin)!`,
+        timestamp: Date.now(),
+      });
+      newToasts.push({
+        id: nextId('toast'),
+        title: `ZIRH DELİCİ! +${capturePoints} COIN`,
+        subtitle: `Kalkan parçalandı ve ${targetName} doğrudan ele geçirildi!`,
+        variant: 'pierce',
+      });
+    } else {
+      newEffects.push({
+        id: nextId('fx'),
+        kind: 'points_gain',
+        square: to,
+        label: `+${capturePoints}`,
+        coinsAmount: capturePoints,
+        createdAt: Date.now(),
+      });
+      newLogs.push({
+        id: nextId('log'),
+        turnNumber: state.turnNumber,
+        actor: mover,
+        kind: 'capture',
+        san: executed.san,
+        pointsDelta: capturePoints,
+        message: `${COLOR_NAMES_TR[mover]} ${executed.san} ile ${targetName} ele geçirdi (+${capturePoints} Coin).`,
+        timestamp: Date.now(),
+      });
+      newToasts.push({
+        id: nextId('toast'),
+        title: `+${capturePoints} COIN KAZANILDI!`,
+        subtitle: `${COLOR_NAMES_TR[mover]} ${targetName} ele geçirdi (${executed.san}).`,
+        variant: 'success',
+      });
+    }
+  } else {
+    newLogs.push({
+      id: nextId('log'),
+      turnNumber: state.turnNumber,
+      actor: mover,
+      kind: 'move',
+      san: executed.san,
+      message: `${COLOR_NAMES_TR[mover]} oynadı: ${executed.san}${state.doubleStep ? ' (Çift Adım 2/2)' : ''}`,
+      timestamp: Date.now(),
+    });
+  }
+
+  // Check if game ended right after this move
+  const gameOver = detectGameOver(chess);
+  if (gameOver) {
+    // Clean up double_step if we were finishing step 2
+    if (state.doubleStep && nextModifiers[to]) {
+      nextModifiers[to] = nextModifiers[to].filter((u) => u.type !== 'double_step');
+      if (nextModifiers[to].length === 0) delete nextModifiers[to];
+    }
+
+    newLogs.unshift({
+      id: nextId('log'),
+      turnNumber: state.turnNumber,
+      actor: mover,
+      kind: 'game_over',
+      message: `${gameOver.headline} — ${gameOver.detail}`,
+      timestamp: Date.now(),
+    });
+    newToasts.unshift({
+      id: nextId('toast'),
+      title: gameOver.headline,
+      subtitle: gameOver.detail,
+      variant: gameOver.winner ? 'success' : 'info',
+    });
+
+    return {
+      ...state,
+      fen: chess.fen(),
+      turn: chess.turn(),
+      turnNumber: chess.moveNumber(),
+      scores: nextScores,
+      pieceModifiers: nextModifiers,
+      capturedBy: nextCapturedBy,
+      lastMove: { from, to },
+      doubleStep: null,
+      logs: [...newLogs, ...state.logs].slice(0, 120),
+      toasts: newToasts,
+      effects: newEffects,
+      inCheck: chess.inCheck(),
+      gameOver,
+      stats: {
+        ...state.stats,
+        totalMoves: state.stats.totalMoves + 1,
+        armorPierces: state.stats.armorPierces + (armorPierced ? 1 : 0),
+        shieldsBroken: state.stats.shieldsBroken + (armorPierced ? 1 : 0),
+        pointsEarned: {
+          ...state.stats.pointsEarned,
+          [mover]: state.stats.pointsEarned[mover] + capturePoints,
+        },
+      },
+    };
+  }
+
+  // =========================================================================
+  // DOUBLE STEP HANDLING
+  // =========================================================================
+  let nextDoubleStep = state.doubleStep;
+  let finalFen = chess.fen();
+  let finalTurn: Color = chess.turn();
+  let finalTurnNumber = chess.moveNumber();
+  let turnFinished = true;
+
+  if (state.doubleStep) {
+    // Completed 2nd step: consume double_step buff and finish turn
+    if (nextModifiers[to]) {
+      nextModifiers[to] = nextModifiers[to].filter((u) => u.type !== 'double_step');
+      if (nextModifiers[to].length === 0) delete nextModifiers[to];
+    }
+    nextDoubleStep = null;
+    turnFinished = true;
+  } else if (hasModifier(nextModifiers, to, 'double_step')) {
+    // Piece has Double Step! Check if 2nd step is legally possible (must not already be giving check)
+    if (!chess.inCheck()) {
+      const candidateDoubleFen = flipTurnInFen(chess.fen(), false);
+      try {
+        const step2Chess = new Chess(candidateDoubleFen);
+        const step2Moves = step2Chess.moves({ square: to, verbose: true });
+        if (step2Moves.length > 0) {
+          finalFen = candidateDoubleFen;
+          finalTurn = mover;
+          finalTurnNumber = state.turnNumber;
+          nextDoubleStep = {
+            activeSquare: to,
+            color: mover,
+            step1From: from,
+          };
+          turnFinished = false;
+
+          newEffects.push({
+            id: nextId('fx'),
+            kind: 'double_step_trigger',
+            square: to,
+            label: 'ÇİFT ADIM 2/2',
+            createdAt: Date.now(),
+          });
+          newLogs.unshift({
+            id: nextId('log'),
+            turnNumber: state.turnNumber,
+            actor: mover,
+            kind: 'double_step',
+            message: `Çift Adım tetiklendi! ${COLOR_NAMES_TR[mover]} ${to.toUpperCase()} taşıyla 2. hamlesini yapabilir.`,
+            timestamp: Date.now(),
+          });
+          newToasts.unshift({
+            id: nextId('toast'),
+            title: 'Çift Adım Aktif!',
+            subtitle: `${to.toUpperCase()} karesindeki taşla 2. hamleni yap veya turu bitir.`,
+            variant: 'info',
+          });
+        }
+      } catch {
+        // Fallback: if FEN cannot be flipped safely, keep double_step for later
+        turnFinished = true;
+      }
+    } else {
+      // Giving check on step 1 ends turn, preserving double_step for later
+      newLogs.unshift({
+        id: nextId('log'),
+        turnNumber: state.turnNumber,
+        actor: mover,
+        kind: 'check',
+        message: `Şah çekildi! Sıra ${COLOR_NAMES_TR[opponent]} oyuncuya geçti (Çift Adım saklandı).`,
+        timestamp: Date.now(),
+      });
+    }
+  }
+
+  // If check was given on a normal turn end, show a clear alert
+  const finalChess = new Chess(finalFen);
+  const nowInCheck = finalChess.inCheck();
+  if (turnFinished && nowInCheck) {
+    newToasts.unshift({
+      id: nextId('toast'),
+      title: 'ŞAH!',
+      subtitle: `${COLOR_NAMES_TR[finalTurn]} Şah tehdit altında.`,
+      variant: 'danger',
+    });
+  }
+
+  // =========================================================================
+  // GOLD MINE PASSIVE INCOME TICK (only when turn passes to next player)
+  // =========================================================================
+  let goldEarned = 0;
+  let payoutCount = 0;
+  if (turnFinished) {
+    const goldTick = tickGoldMinesForTurn(finalFen, nextModifiers, finalTurn, finalTurnNumber);
+    nextModifiers = goldTick.modifiers;
+    goldEarned = goldTick.goldEarned;
+    payoutCount = goldTick.payoutCount;
+    if (goldEarned > 0) {
+      nextScores[finalTurn] += goldEarned;
+    }
+    newLogs.unshift(...goldTick.logs);
+    newToasts.push(...goldTick.toasts);
+    newEffects.push(...goldTick.effects);
+  }
+
+  const nextPointsEarned = { ...state.stats.pointsEarned };
+  nextPointsEarned[mover] += capturePoints;
+  if (goldEarned > 0) {
+    nextPointsEarned[finalTurn] += goldEarned;
+  }
+
+  return {
+    ...state,
+    fen: finalFen,
+    turn: finalTurn,
+    turnNumber: finalTurnNumber,
+    scores: nextScores,
+    pieceModifiers: nextModifiers,
+    capturedBy: nextCapturedBy,
+    lastMove: { from, to },
+    doubleStep: nextDoubleStep,
+    logs: [...newLogs, ...state.logs].slice(0, 120),
+    toasts: newToasts,
+    effects: newEffects,
+    inCheck: nowInCheck,
+    gameOver: null,
+    stats: {
+      ...state.stats,
+      totalMoves: state.stats.totalMoves + 1,
+      armorPierces: state.stats.armorPierces + (armorPierced ? 1 : 0),
+      shieldsBroken: state.stats.shieldsBroken + (armorPierced ? 1 : 0),
+      goldMinePayouts: state.stats.goldMinePayouts + payoutCount,
+      pointsEarned: nextPointsEarned,
+    },
+  };
+}
+
+/**
+ * Allows the player to skip the optional 2nd step of Double Step and pass the turn,
+ * preserving the Double Step buff for a future turn since only 1 move was made.
+ */
+export function skipDoubleStep(state: GameState): GameState {
+  if (!state.doubleStep || state.gameOver) return state;
+
+  const actor = state.turn;
+  const nextFen = flipTurnInFen(state.fen, false);
+  const nextChess = new Chess(nextFen);
+  const nextTurn = nextChess.turn();
+  const nextTurnNumber = nextChess.moveNumber();
+
+  const goldTick = tickGoldMinesForTurn(
+    nextFen,
+    state.pieceModifiers,
+    nextTurn,
+    nextTurnNumber,
+  );
+
+  const nextScores = { ...state.scores };
+  if (goldTick.goldEarned > 0) {
+    nextScores[nextTurn] += goldTick.goldEarned;
+  }
+
+  const skipLog: GameEventLog = {
+    id: nextId('log'),
+    turnNumber: state.turnNumber,
+    actor,
+    kind: 'double_step',
+    message: `${COLOR_NAMES_TR[actor]} 2. adımı pas geçti (Çift Adım korundu). Sıra ${COLOR_NAMES_TR[nextTurn]} oyuncuda.`,
+    timestamp: Date.now(),
+  };
+
+  return {
+    ...state,
+    fen: nextFen,
+    turn: nextTurn,
+    turnNumber: nextTurnNumber,
+    scores: nextScores,
+    pieceModifiers: goldTick.modifiers,
+    doubleStep: null,
+    logs: [...goldTick.logs, skipLog, ...state.logs].slice(0, 120),
+    toasts:
+      goldTick.toasts.length > 0
+        ? goldTick.toasts
+        : [
+            {
+              id: nextId('toast'),
+              title: '2. Adım Pas Geçildi',
+              subtitle: 'Çift Adım özelliği bir sonraki tur için saklandı.',
+              variant: 'info',
+            },
+          ],
+    effects: goldTick.effects,
+    inCheck: nextChess.inCheck(),
+    stats: {
+      ...state.stats,
+      goldMinePayouts: state.stats.goldMinePayouts + goldTick.payoutCount,
+      pointsEarned: {
+        ...state.stats.pointsEarned,
+        ...(goldTick.goldEarned > 0
+          ? { [nextTurn]: state.stats.pointsEarned[nextTurn] + goldTick.goldEarned }
+          : {}),
+      },
+    },
+  };
+}

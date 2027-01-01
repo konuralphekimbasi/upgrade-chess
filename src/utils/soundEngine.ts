@@ -1,0 +1,443 @@
+/**
+ * 8-Bit Atari / NES Web Audio API Sound Engine (zero external audio files).
+ * Handles browser autoplay policy via unlockAudio() on first user gesture.
+ */
+
+let audioCtx: AudioContext | null = null;
+let noiseBuffer: AudioBuffer | null = null;
+let muted = false;
+
+function getAudioContext(): AudioContext | null {
+  if (typeof window === 'undefined') return null;
+  const Ctor =
+    window.AudioContext ||
+    (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
+  if (!Ctor) return null;
+
+  if (!audioCtx) {
+    audioCtx = new Ctor();
+  }
+  if (audioCtx.state === 'suspended') {
+    void audioCtx.resume().catch(() => {});
+  }
+  return audioCtx;
+}
+
+/**
+ * Generates and caches a 0.6s white-noise AudioBuffer for retro explosions,
+ * sniper rifle cracks, and crystalline shield shatters.
+ */
+function getNoiseBuffer(ctx: AudioContext): AudioBuffer {
+  if (noiseBuffer && noiseBuffer.sampleRate === ctx.sampleRate) {
+    return noiseBuffer;
+  }
+  const length = Math.floor(ctx.sampleRate * 0.6);
+  const buffer = ctx.createBuffer(1, length, ctx.sampleRate);
+  const data = buffer.getChannelData(0);
+  for (let i = 0; i < length; i++) {
+    // Quantized 8-bit style stepped noise
+    data[i] = i % 2 === 0 ? Math.random() * 2 - 1 : data[i - 1] ?? 0;
+  }
+  noiseBuffer = buffer;
+  return buffer;
+}
+
+/**
+ * Must be called on the user's first pointer/click interaction to satisfy
+ * browser autoplay policies cleanly.
+ */
+export function unlockAudio(): void {
+  const ctx = getAudioContext();
+  if (ctx && ctx.state === 'suspended') {
+    void ctx.resume().catch(() => {});
+  }
+}
+
+export function setSoundMuted(nextMuted: boolean): void {
+  muted = nextMuted;
+}
+
+export function isSoundMuted(): boolean {
+  return muted;
+}
+
+function playOsc(
+  ctx: AudioContext,
+  options: {
+    type: OscillatorType;
+    startFreq: number;
+    endFreq?: number;
+    duration: number;
+    delay?: number;
+    volume?: number;
+    rampMode?: 'exp' | 'step' | 'linear';
+  },
+): void {
+  const {
+    type,
+    startFreq,
+    endFreq,
+    duration,
+    delay = 0,
+    volume = 0.08,
+    rampMode = 'exp',
+  } = options;
+  const start = ctx.currentTime + delay;
+  const osc = ctx.createOscillator();
+  const gain = ctx.createGain();
+
+  osc.type = type;
+  osc.frequency.setValueAtTime(startFreq, start);
+  if (endFreq !== undefined) {
+    if (rampMode === 'step') {
+      osc.frequency.setValueAtTime(endFreq, start + duration * 0.45);
+    } else if (rampMode === 'linear') {
+      osc.frequency.linearRampToValueAtTime(endFreq, start + duration);
+    } else {
+      osc.frequency.exponentialRampToValueAtTime(Math.max(20, endFreq), start + duration);
+    }
+  }
+
+  gain.gain.setValueAtTime(0.0001, start);
+  gain.gain.linearRampToValueAtTime(volume, start + 0.006);
+  gain.gain.setValueAtTime(volume * 0.85, start + Math.max(0.008, duration * 0.72));
+  gain.gain.exponentialRampToValueAtTime(0.0001, start + duration);
+
+  osc.connect(gain);
+  gain.connect(ctx.destination);
+  osc.start(start);
+  osc.stop(start + duration + 0.02);
+}
+
+function playNoiseBurst(
+  ctx: AudioContext,
+  options: {
+    duration: number;
+    delay?: number;
+    volume?: number;
+    filterType?: BiquadFilterType;
+    filterFreq?: number;
+    filterEndFreq?: number;
+  },
+): void {
+  const {
+    duration,
+    delay = 0,
+    volume = 0.12,
+    filterType = 'bandpass',
+    filterFreq = 1200,
+    filterEndFreq,
+  } = options;
+  const start = ctx.currentTime + delay;
+  const source = ctx.createBufferSource();
+  source.buffer = getNoiseBuffer(ctx);
+
+  const filter = ctx.createBiquadFilter();
+  filter.type = filterType;
+  filter.frequency.setValueAtTime(filterFreq, start);
+  if (filterEndFreq !== undefined) {
+    filter.frequency.exponentialRampToValueAtTime(
+      Math.max(40, filterEndFreq),
+      start + duration,
+    );
+  }
+
+  const gain = ctx.createGain();
+  gain.gain.setValueAtTime(0.0001, start);
+  gain.gain.linearRampToValueAtTime(volume, start + 0.005);
+  gain.gain.exponentialRampToValueAtTime(0.0001, start + duration);
+
+  source.connect(filter);
+  filter.connect(gain);
+  gain.connect(ctx.destination);
+
+  source.start(start);
+  source.stop(start + duration + 0.02);
+}
+
+/** Normal piece move: short, punchy retro tick/step with rapid pitch drop. */
+export function playMove(): void {
+  if (muted) return;
+  const ctx = getAudioContext();
+  if (!ctx) return;
+
+  playOsc(ctx, {
+    type: 'triangle',
+    startFreq: 340,
+    endFreq: 155,
+    duration: 0.065,
+    volume: 0.09,
+  });
+  playOsc(ctx, {
+    type: 'square',
+    startFreq: 220,
+    endFreq: 120,
+    duration: 0.04,
+    volume: 0.035,
+  });
+}
+
+/** Standard capture: two-stage explosion/hit (white noise burst + low sawtooth drop). */
+export function playCapture(): void {
+  if (muted) return;
+  const ctx = getAudioContext();
+  if (!ctx) return;
+
+  // Stage 1: gritty noise impact burst
+  playNoiseBurst(ctx, {
+    duration: 0.11,
+    volume: 0.11,
+    filterType: 'lowpass',
+    filterFreq: 1800,
+    filterEndFreq: 280,
+  });
+  // Stage 2: low-frequency sawtooth punch
+  playOsc(ctx, {
+    type: 'sawtooth',
+    startFreq: 195,
+    endFreq: 52,
+    duration: 0.15,
+    delay: 0.02,
+    volume: 0.08,
+  });
+}
+
+/** Subtle scope lock blip played as the Bishop locks crosshair onto target. */
+export function playSniperLock(): void {
+  if (muted) return;
+  const ctx = getAudioContext();
+  if (!ctx) return;
+
+  playOsc(ctx, {
+    type: 'square',
+    startFreq: 1180,
+    endFreq: 1560,
+    duration: 0.045,
+    volume: 0.04,
+    rampMode: 'step',
+  });
+  playOsc(ctx, {
+    type: 'square',
+    startFreq: 1760,
+    duration: 0.035,
+    delay: 0.08,
+    volume: 0.035,
+  });
+}
+
+/**
+ * Bishop Sniper attack sound:
+ * 1) Crisp mechanical bolt/scope click
+ * 2) High-energy sharp sniper shot (white noise crack + steep pitch drop)
+ */
+export function playBishopSniper(): void {
+  if (muted) return;
+  const ctx = getAudioContext();
+  if (!ctx) return;
+
+  // Mechanical trigger / bolt click
+  playOsc(ctx, {
+    type: 'square',
+    startFreq: 2100,
+    endFreq: 2700,
+    duration: 0.022,
+    delay: 0,
+    volume: 0.06,
+    rampMode: 'step',
+  });
+  playOsc(ctx, {
+    type: 'square',
+    startFreq: 1450,
+    duration: 0.018,
+    delay: 0.024,
+    volume: 0.045,
+  });
+
+  // High-impact sniper crack (sharp high-pass noise burst)
+  playNoiseBurst(ctx, {
+    duration: 0.17,
+    delay: 0.042,
+    volume: 0.17,
+    filterType: 'highpass',
+    filterFreq: 1100,
+    filterEndFreq: 240,
+  });
+  // Secondary low body boom
+  playNoiseBurst(ctx, {
+    duration: 0.19,
+    delay: 0.045,
+    volume: 0.12,
+    filterType: 'lowpass',
+    filterFreq: 750,
+    filterEndFreq: 120,
+  });
+  // Razor-sharp descending laser/rifle pitch drop
+  playOsc(ctx, {
+    type: 'sawtooth',
+    startFreq: 1480,
+    endFreq: 85,
+    duration: 0.16,
+    delay: 0.042,
+    volume: 0.095,
+  });
+}
+
+/** Classic two-note bright arcade Coin pickup (B5 -> E6). */
+export function playCoin(): void {
+  if (muted) return;
+  const ctx = getAudioContext();
+  if (!ctx) return;
+
+  playOsc(ctx, {
+    type: 'square',
+    startFreq: 987.77, // B5
+    duration: 0.07,
+    delay: 0,
+    volume: 0.065,
+  });
+  playOsc(ctx, {
+    type: 'square',
+    startFreq: 1318.51, // E6
+    duration: 0.19,
+    delay: 0.065,
+    volume: 0.07,
+  });
+}
+
+/** High-frequency crystalline energy/glass shatter for Shield Break. */
+export function playShieldBreak(): void {
+  if (muted) return;
+  const ctx = getAudioContext();
+  if (!ctx) return;
+
+  playNoiseBurst(ctx, {
+    duration: 0.16,
+    volume: 0.11,
+    filterType: 'highpass',
+    filterFreq: 2600,
+    filterEndFreq: 900,
+  });
+  const shardFreqs = [2217, 1661, 1245, 880, 587];
+  shardFreqs.forEach((freq, i) => {
+    playOsc(ctx, {
+      type: 'square',
+      startFreq: freq,
+      endFreq: freq * 0.72,
+      duration: 0.055,
+      delay: i * 0.028,
+      volume: 0.065,
+    });
+  });
+}
+
+/** Fast, upbeat 8-bit power-up arpeggio when buying an upgrade from the Market. */
+export function playBuy(): void {
+  if (muted) return;
+  const ctx = getAudioContext();
+  if (!ctx) return;
+
+  const notes = [523.25, 659.25, 783.99, 1046.5]; // C5 -> E5 -> G5 -> C6
+  notes.forEach((freq, i) => {
+    playOsc(ctx, {
+      type: 'square',
+      startFreq: freq,
+      duration: i === notes.length - 1 ? 0.13 : 0.055,
+      delay: i * 0.05,
+      volume: 0.065,
+    });
+  });
+}
+
+/** Piercing arcade slash when Armor Piercing destroys a Shielded piece. */
+export function playArmorPierce(): void {
+  if (muted) return;
+  const ctx = getAudioContext();
+  if (!ctx) return;
+
+  playNoiseBurst(ctx, {
+    duration: 0.14,
+    volume: 0.13,
+    filterType: 'bandpass',
+    filterFreq: 2200,
+    filterEndFreq: 500,
+  });
+  playOsc(ctx, {
+    type: 'sawtooth',
+    startFreq: 240,
+    endFreq: 1120,
+    duration: 0.09,
+    delay: 0,
+    volume: 0.08,
+  });
+  playOsc(ctx, {
+    type: 'square',
+    startFreq: 1320,
+    endFreq: 440,
+    duration: 0.13,
+    delay: 0.085,
+    volume: 0.075,
+  });
+}
+
+export function playDoubleStep(): void {
+  if (muted) return;
+  const ctx = getAudioContext();
+  if (!ctx) return;
+
+  playOsc(ctx, { type: 'square', startFreq: 587.33, duration: 0.055, delay: 0, volume: 0.06 });
+  playOsc(ctx, { type: 'square', startFreq: 880, duration: 0.055, delay: 0.055, volume: 0.06 });
+  playOsc(ctx, { type: 'square', startFreq: 1174.66, duration: 0.11, delay: 0.11, volume: 0.065 });
+}
+
+export function playCheck(): void {
+  if (muted) return;
+  const ctx = getAudioContext();
+  if (!ctx) return;
+
+  playOsc(ctx, { type: 'square', startFreq: 440, duration: 0.085, delay: 0, volume: 0.075 });
+  playOsc(ctx, { type: 'square', startFreq: 370, duration: 0.12, delay: 0.095, volume: 0.075 });
+}
+
+export function playReject(): void {
+  if (muted) return;
+  const ctx = getAudioContext();
+  if (!ctx) return;
+
+  playOsc(ctx, { type: 'square', startFreq: 155, duration: 0.075, delay: 0, volume: 0.075 });
+  playOsc(ctx, { type: 'square', startFreq: 110, duration: 0.11, delay: 0.08, volume: 0.075 });
+}
+
+export function playGameOver(): void {
+  if (muted) return;
+  const ctx = getAudioContext();
+  if (!ctx) return;
+
+  const fanfare = [523.25, 659.25, 783.99, 1046.5];
+  fanfare.forEach((freq, i) => {
+    playOsc(ctx, {
+      type: 'square',
+      startFreq: freq,
+      duration: i === fanfare.length - 1 ? 0.32 : 0.11,
+      delay: i * 0.11,
+      volume: 0.075,
+    });
+  });
+}
+
+export const soundEngine = {
+  unlock: unlockAudio,
+  setMuted: setSoundMuted,
+  isMuted: isSoundMuted,
+  playMove,
+  playCapture,
+  playSniperLock,
+  playBishopSniper,
+  playCoin,
+  playShieldBreak,
+  playBuy,
+  playArmorPierce,
+  playDoubleStep,
+  playCheck,
+  playReject,
+  playGameOver,
+};

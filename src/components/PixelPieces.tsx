@@ -1,0 +1,445 @@
+import React, { useMemo } from 'react';
+import type { Color, PieceSymbol } from '../types/game';
+
+/**
+ * 16x16 Pixel-Art Chess Piece Sprites
+ * Legend:
+ *  . = transparent
+ *  O = dark pixel outline
+ *  H = bright pixel highlight
+ *  M = main body fill
+ *  S = shadow pixel fill
+ *  A = accent / gem / detail pixel
+ */
+const PIECE_SPRITES: Record<PieceSymbol, readonly string[]> = {
+  p: [
+    '................',
+    '................',
+    '......OOOO......',
+    '.....OHMMMO.....',
+    '.....OHMMSO.....',
+    '.....OMMSSO.....',
+    '......OOOO......',
+    '.....OHMMSO.....',
+    '......OMSO......',
+    '.....OHMMSO.....',
+    '.....OMMSSO.....',
+    '....OHMMSSSO....',
+    '...OHMMMMSSSO...',
+    '...OOOOOOOOOO...',
+    '..OHMMMMMMSSSO..',
+    '..OOOOOOOOOOOO..',
+  ],
+  r: [
+    '................',
+    '..OOO.OOOO.OOO..',
+    '..OHO.OHMO.OSO..',
+    '..OHMMMMMMMMSO..',
+    '...OHMMMMMSSO...',
+    '....OOOOOOOO....',
+    '....OHMMMSSO....',
+    '....OHMMMSSO....',
+    '....OHMMMSSO....',
+    '....OHMMMSSO....',
+    '....OHMMMSSO....',
+    '...OHMMMMMSSO...',
+    '...OHMMMMMSSO...',
+    '..OOOOOOOOOOOO..',
+    '..OHMMMMMMMSSO..',
+    '.OOOOOOOOOOOOOO.',
+  ],
+  n: [
+    '................',
+    '......OOO.......',
+    '.....OHMOO......',
+    '....OHMMMSO.....',
+    '...OHAMMMSSO....',
+    '..OHMMMMMMSSO...',
+    '..OHMOOOMMSSO...',
+    '...OO..OHMSSO...',
+    '......OHMMSSO...',
+    '.....OHMMMSSO...',
+    '....OHMMMMSSO...',
+    '....OHMMMMSSO...',
+    '...OHMMMMMSSO...',
+    '..OOOOOOOOOOOO..',
+    '..OHMMMMMMMSSO..',
+    '.OOOOOOOOOOOOOO.',
+  ],
+  b: [
+    '.......OO.......',
+    '......OHSO......',
+    '.......OO.......',
+    '.....OOHMOO.....',
+    '....OHMMMSSO....',
+    '...OHMMAMSSSO...',
+    '...OHMAAAMSSO...',
+    '...OHMMAMSSSO...',
+    '....OHMMMSSO....',
+    '.....OOOOOO.....',
+    '.....OHMSSO.....',
+    '....OHMMMSSO....',
+    '...OHMMMMMSSO...',
+    '..OOOOOOOOOOOO..',
+    '..OHMMMMMMMSSO..',
+    '.OOOOOOOOOOOOOO.',
+  ],
+  q: [
+    '.......OO.......',
+    '..O...OAAO...O..',
+    '.OAO..OHSO..OAO.',
+    '..OHO.OHSO.OSO..',
+    '..OHMOOHMOOMSO..',
+    '..OHMMMMMMMSSO..',
+    '...OHMMMMMSSO...',
+    '...OOMAAAAMOO...',
+    '....OHMMMSSO....',
+    '....OHMMMSSO....',
+    '...OHMMMMMSSO...',
+    '...OHMMMMMSSO...',
+    '..OHMMMMMMMSSO..',
+    '..OOOOOOOOOOOO..',
+    '..OHMMMMMMMSSO..',
+    '.OOOOOOOOOOOOOO.',
+  ],
+  k: [
+    '......OOOO......',
+    '......OAAO......',
+    '....OOAAAAOO....',
+    '....OOAAAAOO....',
+    '......OAAO......',
+    '...OOOOOOOOOO...',
+    '..OHMMMMMMMSSO..',
+    '..OHMMMAAMMSSO..',
+    '...OHMMMMMSSO...',
+    '....OOOOOOOO....',
+    '....OHMMMSSO....',
+    '...OHMMMMMSSO...',
+    '..OHMMMMMMMSSO..',
+    '..OOOOOOOOOOOO..',
+    '..OHMMMMMMMSSO..',
+    '.OOOOOOOOOOOOOO.',
+  ],
+};
+
+const PALETTES: Record<Color, Record<string, string>> = {
+  // White: warm cream & gold tones with crisp dark pixel outline
+  w: {
+    O: '#140c1f',
+    H: '#fffbeb',
+    M: '#f7d98b',
+    S: '#c9973e',
+    A: '#f59e0b',
+  },
+  // Black: deep navy/anthracite with vivid lavender-silver pixel highlights
+  b: {
+    O: '#07040f',
+    H: '#c4b5fd',
+    M: '#2d2952',
+    S: '#181533',
+    A: '#e2e8f0',
+  },
+};
+
+interface PixelRect {
+  x: number;
+  y: number;
+  w: number;
+  fill: string;
+}
+
+function buildRunLengthRects(
+  sprite: readonly string[],
+  palette: Record<string, string>,
+): PixelRect[] {
+  const rects: PixelRect[] = [];
+  for (let y = 0; y < sprite.length; y++) {
+    const row = sprite[y];
+    let x = 0;
+    while (x < row.length) {
+      const ch = row[x];
+      const fill = palette[ch];
+      if (!fill) {
+        x += 1;
+        continue;
+      }
+      let run = 1;
+      while (x + run < row.length && row[x + run] === ch) {
+        run += 1;
+      }
+      rects.push({ x, y, w: run, fill });
+      x += run;
+    }
+  }
+  return rects;
+}
+
+interface PixelPieceSvgProps {
+  type: PieceSymbol;
+  color: Color;
+  className?: string;
+}
+
+export const PixelPieceSvg: React.FC<PixelPieceSvgProps> = ({
+  type,
+  color,
+  className = 'w-full h-full',
+}) => {
+  const rects = useMemo(
+    () => buildRunLengthRects(PIECE_SPRITES[type], PALETTES[color]),
+    [type, color],
+  );
+
+  return (
+    <svg
+      viewBox="0 0 16 16"
+      shapeRendering="crispEdges"
+      className={`${className} pixelated select-none pointer-events-none ${
+        color === 'b'
+          ? 'drop-shadow-[0_2px_0_rgba(6,4,13,0.9)]'
+          : 'drop-shadow-[0_2px_0_rgba(6,4,13,0.75)]'
+      }`}
+      aria-hidden="true"
+    >
+      {rects.map((r, idx) => (
+        <rect key={idx} x={r.x} y={r.y} width={r.w} height={1} fill={r.fill} />
+      ))}
+    </svg>
+  );
+};
+
+/* ============================================================================
+ * 12x12 / 16x16 RETRO PIXEL-ART ICONS (Coin, Shield, Sword, Bolt, Crown)
+ * ============================================================================ */
+
+const COIN_SPRITE = [
+  '....OOOO....',
+  '..OOHHHHOO..',
+  '.OHHMMMMMMO.',
+  '.OHMMHHMMSO.',
+  'OHMMHMAMMSO.',
+  'OHMMHMAMMSO.',
+  'OHMMHMAMMSO.',
+  'OHMMHMAMMSO.',
+  '.OMMMMMMSSO.',
+  '.OMMMSSSSSO.',
+  '..OOSSSSOO..',
+  '....OOOO....',
+];
+
+const COIN_PALETTE: Record<string, string> = {
+  O: '#1a0e05',
+  H: '#fef9c3',
+  M: '#facc15',
+  S: '#ca8a04',
+  A: '#f59e0b',
+};
+
+const SHIELD_SPRITE = [
+  '.OOOOOOOOOO.',
+  'OHHHHHHHHHSO',
+  'OHMMMMMMMMMO',
+  'OHMMHHHMMSSO',
+  'OHMMHMAMMSSO',
+  'OHMMHHHMMSSO',
+  '.OHMMMMMSSO.',
+  '.OHMMMMMSSO.',
+  '..OHMMMSSO..',
+  '...OHMSSO...',
+  '....OSSO....',
+  '.....OO.....',
+];
+
+const SHIELD_PALETTE: Record<string, string> = {
+  O: '#081829',
+  H: '#e0f2fe',
+  M: '#38bdf8',
+  S: '#0284c7',
+  A: '#bae6fd',
+};
+
+const SWORD_SPRITE = [
+  '.........OOO',
+  '........OHHO',
+  '.......OHHMO',
+  '......OHHMO.',
+  '.....OHHMO..',
+  '.OO.OHHMO...',
+  '.OAOOHMO....',
+  '..OAAAO.....',
+  '..OAAO......',
+  '.OAMOAO.....',
+  'OAMO..O.....',
+  'OOO.........',
+];
+
+const SWORD_PALETTE: Record<string, string> = {
+  O: '#1f0711',
+  H: '#ffe4e6',
+  M: '#fb7185',
+  A: '#facc15',
+};
+
+const BOLT_SPRITE = [
+  '......OOOO..',
+  '.....OHHMO..',
+  '....OHHMO...',
+  '...OHHMO....',
+  '..OHHHMOOOO.',
+  '.OHHHHHHHMO.',
+  '.OOOOOHHMO..',
+  '.....OHMO...',
+  '....OHMO....',
+  '...OHMO.....',
+  '..OHMO......',
+  '..OOO.......',
+];
+
+const BOLT_PALETTE: Record<string, string> = {
+  O: '#1c1005',
+  H: '#fef08a',
+  M: '#f59e0b',
+};
+
+const CROWN_SPRITE = [
+  '................',
+  '.OO....OO....OO.',
+  'OAAO..OAAO..OAAO',
+  '.OO...OHHO...OO.',
+  '.OHMO.OHMO.OMSO.',
+  '.OHMMOOHMOOMSSO.',
+  '.OHMMMMMMMMMSSO.',
+  '.OHMMAMMMAMMSSO.',
+  '.OHMMMMMMMMMSSO.',
+  '..OOOOOOOOOOOO..',
+  '..OHMMMMMMMSSO..',
+  '..OOOOOOOOOOOO..',
+];
+
+const CROWN_PALETTE: Record<string, string> = {
+  O: '#1a0e05',
+  H: '#fef9c3',
+  M: '#facc15',
+  S: '#b45309',
+  A: '#f43f5e',
+};
+
+interface PixelIconProps {
+  className?: string;
+}
+
+function renderPixelIcon(
+  sprite: readonly string[],
+  palette: Record<string, string>,
+  w: number,
+  h: number,
+  className: string,
+) {
+  const rects = buildRunLengthRects(sprite, palette);
+  return (
+    <svg
+      viewBox={`0 0 ${w} ${h}`}
+      shapeRendering="crispEdges"
+      className={`${className} pixelated select-none pointer-events-none shrink-0`}
+      aria-hidden="true"
+    >
+      {rects.map((r, i) => (
+        <rect key={i} x={r.x} y={r.y} width={r.w} height={1} fill={r.fill} />
+      ))}
+    </svg>
+  );
+}
+
+export const PixelCoinIcon: React.FC<PixelIconProps> = ({ className = 'w-4 h-4' }) =>
+  renderPixelIcon(COIN_SPRITE, COIN_PALETTE, 12, 12, className);
+
+export const PixelShieldIcon: React.FC<PixelIconProps> = ({ className = 'w-4 h-4' }) =>
+  renderPixelIcon(SHIELD_SPRITE, SHIELD_PALETTE, 12, 12, className);
+
+export const PixelSwordIcon: React.FC<PixelIconProps> = ({ className = 'w-4 h-4' }) =>
+  renderPixelIcon(SWORD_SPRITE, SWORD_PALETTE, 12, 12, className);
+
+export const PixelBoltIcon: React.FC<PixelIconProps> = ({ className = 'w-4 h-4' }) =>
+  renderPixelIcon(BOLT_SPRITE, BOLT_PALETTE, 12, 12, className);
+
+export const PixelCrownIcon: React.FC<PixelIconProps> = ({ className = 'w-8 h-8' }) =>
+  renderPixelIcon(CROWN_SPRITE, CROWN_PALETTE, 16, 12, className);
+
+const SOUND_ON_SPRITE = [
+  '......OO....',
+  '.....OHMO.GG',
+  '....OHMOO..G',
+  '.OOOHMOO.G.G',
+  'OHHMMOO...GG',
+  'OHHMMOO.G..G',
+  'OHHMMOO.G..G',
+  'OHHMMOO...GG',
+  '.OOOHMOO.G.G',
+  '....OHMOO..G',
+  '.....OHMO.GG',
+  '......OO....',
+];
+
+const SOUND_ON_PALETTE: Record<string, string> = {
+  O: '#06040d',
+  H: '#e2e8f0',
+  M: '#94a3b8',
+  G: '#4ade80',
+};
+
+const SOUND_OFF_SPRITE = [
+  '......OO....',
+  '.....OHMO...',
+  '....OHMOO...',
+  '.OOOHMOO.R.R',
+  'OHHMMOO..R.R',
+  'OHHMMOO...R.',
+  'OHHMMOO...R.',
+  'OHHMMOO..R.R',
+  '.OOOHMOO.R.R',
+  '....OHMOO...',
+  '.....OHMO...',
+  '......OO....',
+];
+
+const SOUND_OFF_PALETTE: Record<string, string> = {
+  O: '#06040d',
+  H: '#cbd5e1',
+  M: '#64748b',
+  R: '#fb7185',
+};
+
+const CROSSHAIR_SPRITE = [
+  '.......OO.......',
+  '..OOO..RR..OOO..',
+  '.ORRO..RR..ORRO.',
+  '.OR....RR....RO.',
+  '.O..OOOOOOOO..O.',
+  '....OR....RO....',
+  '....O..RR..O....',
+  'OORRR.RHH..RRROO',
+  'OORRR..HHR.RRROO',
+  '....O..RR..O....',
+  '....OR....RO....',
+  '.O..OOOOOOOO..O.',
+  '.OR....RR....RO.',
+  '.ORRO..RR..ORRO.',
+  '..OOO..RR..OOO..',
+  '.......OO.......',
+];
+
+const CROSSHAIR_PALETTE: Record<string, string> = {
+  O: '#14040a',
+  R: '#ef4444',
+  H: '#fef08a',
+};
+
+export const PixelSoundOnIcon: React.FC<PixelIconProps> = ({ className = 'w-4 h-4' }) =>
+  renderPixelIcon(SOUND_ON_SPRITE, SOUND_ON_PALETTE, 12, 12, className);
+
+export const PixelSoundOffIcon: React.FC<PixelIconProps> = ({ className = 'w-4 h-4' }) =>
+  renderPixelIcon(SOUND_OFF_SPRITE, SOUND_OFF_PALETTE, 12, 12, className);
+
+export const PixelCrosshairIcon: React.FC<PixelIconProps> = ({
+  className = 'w-full h-full',
+}) => renderPixelIcon(CROSSHAIR_SPRITE, CROSSHAIR_PALETTE, 16, 16, className);

@@ -1,0 +1,444 @@
+@import "tailwindcss";
+
+@layer base {
+  body {
+    font-family: 'Pixelify Sans', 'VT323', ui-monospace, SFMono-Regular, Menlo, monospace;
+    background-color: #0d0a1a;
+    background-image:
+      radial-gradient(circle at 20% 15%, rgba(124, 58, 237, 0.14) 0%, transparent 45%),
+      radial-gradient(circle at 85% 85%, rgba(16, 185, 129, 0.1) 0%, transparent 45%),
+      linear-gradient(rgba(255, 255, 255, 0.025) 1px, transparent 1px),
+      linear-gradient(90deg, rgba(255, 255, 255, 0.025) 1px, transparent 1px);
+    background-size: 100% 100%, 100% 100%, 24px 24px, 24px 24px;
+    image-rendering: pixelated;
+  }
+}
+
+/* Pixel typography helpers */
+.font-pixel-title {
+  font-family: 'Press Start 2P', 'Pixelify Sans', monospace;
+}
+
+.font-pixel-body {
+  font-family: 'Pixelify Sans', 'VT323', monospace;
+}
+
+.font-pixel-vt {
+  font-family: 'VT323', 'Pixelify Sans', monospace;
+}
+
+.pixelated {
+  image-rendering: pixelated;
+  image-rendering: crisp-edges;
+}
+
+/* Subtle retro CRT scanlines */
+.crt-scanlines {
+  background: repeating-linear-gradient(
+    to bottom,
+    rgba(0, 0, 0, 0) 0px,
+    rgba(0, 0, 0, 0) 2px,
+    rgba(0, 0, 0, 0.14) 3px,
+    rgba(0, 0, 0, 0.14) 4px
+  );
+}
+
+/* Retro Atari hard pixel box shadows */
+.pixel-shadow {
+  box-shadow: 4px 4px 0px #06040d;
+}
+
+.pixel-shadow-lg {
+  box-shadow: 6px 6px 0px #06040d;
+}
+
+.pixel-shadow-sm {
+  box-shadow: 3px 3px 0px #06040d;
+}
+
+.pixel-btn {
+  box-shadow: 4px 4px 0px #06040d;
+  transition: transform 60ms steps(2), box-shadow 60ms steps(2), background-color 80ms steps(2);
+}
+
+.pixel-btn:hover:not([aria-disabled='true']) {
+  transform: translate(-1px, -1px);
+  box-shadow: 5px 5px 0px #06040d;
+}
+
+.pixel-btn:active:not([aria-disabled='true']) {
+  transform: translate(3px, 3px);
+  box-shadow: 1px 1px 0px #06040d;
+}
+
+/* ============================================================
+   STEPPED ATARI / 8-BIT PIXEL ANIMATIONS (steps() timing)
+   ============================================================ */
+
+/* Selected piece idle pixel bounce */
+@keyframes pixelBounce {
+  0%, 100% {
+    transform: translateY(0px);
+  }
+  50% {
+    transform: translateY(-5px);
+  }
+}
+
+/* Board screen shake on capture / pierce / shield break */
+@keyframes pixelBoardShake {
+  0% { transform: translate(0, 0); }
+  20% { transform: translate(-5px, 3px); }
+  40% { transform: translate(5px, -4px); }
+  60% { transform: translate(-4px, -2px); }
+  80% { transform: translate(4px, 3px); }
+  100% { transform: translate(0, 0); }
+}
+
+/* Reject shake for unaffordable Market cards */
+@keyframes pixelRejectShake {
+  0%, 100% { transform: translateX(0px); }
+  20% { transform: translateX(-6px); }
+  40% { transform: translateX(6px); }
+  60% { transform: translateX(-4px); }
+  80% { transform: translateX(4px); }
+}
+
+/* Floating combat / coin text rising in crisp pixel steps */
+@keyframes pixelFloatUp {
+  0% {
+    opacity: 1;
+    transform: translate(-50%, 4px) scale(0.95);
+  }
+  20% {
+    opacity: 1;
+    transform: translate(-50%, -8px) scale(1.08);
+  }
+  75% {
+    opacity: 1;
+    transform: translate(-50%, -26px) scale(1);
+  }
+  100% {
+    opacity: 0;
+    transform: translate(-50%, -40px) scale(0.95);
+  }
+}
+
+/* Shield block blue pixel flash */
+@keyframes pixelShieldFlash {
+  0% {
+    opacity: 1;
+    background-color: rgba(56, 189, 248, 0.78);
+    box-shadow: inset 0 0 0 4px #e0f2fe, 0 0 0 4px #38bdf8;
+  }
+  33% {
+    opacity: 0.95;
+    background-color: rgba(14, 165, 233, 0.55);
+    box-shadow: inset 0 0 0 3px #38bdf8, 0 0 0 8px rgba(56, 189, 248, 0.65);
+  }
+  66% {
+    opacity: 0.7;
+    background-color: rgba(56, 189, 248, 0.25);
+    box-shadow: inset 0 0 0 2px #7dd3fc, 0 0 0 12px rgba(56, 189, 248, 0.25);
+  }
+  100% {
+    opacity: 0;
+    background-color: transparent;
+    box-shadow: inset 0 0 0 0 transparent, 0 0 0 14px transparent;
+  }
+}
+
+/* Armor pierce crimson pixel flash */
+@keyframes pixelPierceFlash {
+  0% {
+    opacity: 1;
+    background-color: rgba(244, 63, 94, 0.75);
+    box-shadow: inset 0 0 0 4px #ffe4e6;
+  }
+  50% {
+    opacity: 0.85;
+    background-color: rgba(225, 29, 72, 0.45);
+    box-shadow: inset 0 0 0 3px #fb7185;
+  }
+  100% {
+    opacity: 0;
+    background-color: transparent;
+  }
+}
+
+/* Attacker stepped recoil when blocked by a shield */
+@keyframes pixelRecoil {
+  0%, 100% { transform: translate(0, 0); }
+  25% { transform: translate(0, -7px); }
+  50% { transform: translate(-5px, 3px); }
+  75% { transform: translate(5px, -2px); }
+}
+
+/* Blinking pixel aura for Shielded piece */
+@keyframes pixelAuraBlink {
+  0%, 100% {
+    opacity: 1;
+    box-shadow: inset 0 0 0 3px #38bdf8, 0 0 0 2px rgba(56, 189, 248, 0.45);
+  }
+  50% {
+    opacity: 0.45;
+    box-shadow: inset 0 0 0 3px #bae6fd, 0 0 0 2px rgba(56, 189, 248, 0.15);
+  }
+}
+
+/* Spinning miniature Gold Mine pixel coin (horizontal squeeze steps) */
+@keyframes pixelCoinSpin {
+  0%, 100% { transform: scaleX(1); }
+  25% { transform: scaleX(0.45); }
+  50% { transform: scaleX(0.18); }
+  75% { transform: scaleX(0.45); }
+}
+
+/* Upgrade equipped stepped flash */
+@keyframes pixelUpgradeFlash {
+  0% {
+    opacity: 1;
+    box-shadow: inset 0 0 0 4px #fde047, 0 0 0 4px #4ade80;
+  }
+  50% {
+    opacity: 0.7;
+    box-shadow: inset 0 0 0 3px #4ade80, 0 0 0 8px rgba(74, 222, 128, 0.3);
+  }
+  100% {
+    opacity: 0;
+    box-shadow: inset 0 0 0 0 transparent;
+  }
+}
+
+/* Stepped pixel particle scatter (uses --px, --py CSS vars) */
+@keyframes pixelParticleBurst {
+  0% {
+    opacity: 1;
+    transform: translate(0, 0) scale(1);
+  }
+  70% {
+    opacity: 1;
+    transform: translate(calc(var(--px) * 0.85), calc(var(--py) * 0.85)) scale(1);
+  }
+  100% {
+    opacity: 0;
+    transform: translate(var(--px), var(--py)) scale(0.5);
+  }
+}
+
+/* Stepped toast slide in */
+@keyframes pixelToastIn {
+  0% {
+    opacity: 0;
+    transform: translateY(10px);
+  }
+  100% {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+/* Target pulsing border */
+@keyframes pixelTargetBlink {
+  0%, 100% { opacity: 1; }
+  50% { opacity: 0.45; }
+}
+
+.animate-pixel-bounce {
+  animation: pixelBounce 0.48s steps(2) infinite;
+}
+
+.animate-board-shake {
+  animation: pixelBoardShake 0.28s steps(4);
+}
+
+.animate-pixel-reject {
+  animation: pixelRejectShake 0.26s steps(4);
+}
+
+.animate-pixel-float {
+  animation: pixelFloatUp 1.35s steps(6) forwards;
+}
+
+.animate-pixel-shield-flash {
+  animation: pixelShieldFlash 0.65s steps(4) forwards;
+}
+
+.animate-pixel-pierce-flash {
+  animation: pixelPierceFlash 0.6s steps(4) forwards;
+}
+
+.animate-pixel-recoil {
+  animation: pixelRecoil 0.45s steps(4);
+}
+
+.animate-pixel-aura {
+  animation: pixelAuraBlink 0.9s steps(2) infinite;
+}
+
+.animate-pixel-coin-spin {
+  animation: pixelCoinSpin 0.9s steps(4) infinite;
+}
+
+.animate-pixel-upgrade {
+  animation: pixelUpgradeFlash 0.6s steps(4) forwards;
+}
+
+.animate-pixel-particle {
+  animation: pixelParticleBurst 0.55s steps(4) forwards;
+}
+
+.animate-pixel-toast {
+  animation: pixelToastIn 0.2s steps(3) forwards;
+}
+
+.animate-pixel-target {
+  animation: pixelTargetBlink 0.65s steps(2) infinite;
+}
+
+/* ============================================================
+   BISHOP SNIPER 8-BIT ATTACK ANIMATIONS
+   ============================================================ */
+
+@keyframes sniperCrosshairLock {
+  0% {
+    opacity: 0.35;
+    transform: scale(1.65);
+  }
+  45% {
+    opacity: 1;
+    transform: scale(1.15);
+  }
+  80% {
+    opacity: 1;
+    transform: scale(0.95);
+  }
+  100% {
+    opacity: 1;
+    transform: scale(1);
+  }
+}
+
+@keyframes sniperLaserPulse {
+  0%, 100% {
+    opacity: 0.95;
+  }
+  50% {
+    opacity: 0.45;
+  }
+}
+
+@keyframes sniperMuzzleFlash {
+  0% {
+    opacity: 1;
+    transform: scale(0.6);
+  }
+  35% {
+    opacity: 1;
+    transform: scale(1.35);
+  }
+  75% {
+    opacity: 0.85;
+    transform: scale(1.05);
+  }
+  100% {
+    opacity: 0;
+    transform: scale(0.4);
+  }
+}
+
+@keyframes sniperTracerFlash {
+  0% {
+    opacity: 1;
+    stroke-dashoffset: 1000;
+  }
+  35% {
+    opacity: 1;
+    stroke-dashoffset: 0;
+  }
+  80% {
+    opacity: 0.8;
+    stroke-dashoffset: 0;
+  }
+  100% {
+    opacity: 0;
+    stroke-dashoffset: 0;
+  }
+}
+
+@keyframes sniperRicochet {
+  0% {
+    opacity: 1;
+    stroke-dashoffset: 260;
+  }
+  50% {
+    opacity: 1;
+    stroke-dashoffset: 0;
+  }
+  100% {
+    opacity: 0;
+    stroke-dashoffset: 0;
+  }
+}
+
+@keyframes sniperTargetHit {
+  0%, 100% {
+    filter: brightness(1);
+    transform: translate(0, 0);
+  }
+  25% {
+    filter: brightness(2.4) saturate(2);
+    transform: translate(4px, -3px);
+  }
+  55% {
+    filter: brightness(0.4) contrast(2);
+    transform: translate(-4px, 3px);
+  }
+  80% {
+    filter: brightness(2);
+    transform: translate(2px, -2px);
+  }
+}
+
+.animate-sniper-lock {
+  animation: sniperCrosshairLock 0.19s steps(3) forwards;
+}
+
+.animate-sniper-laser {
+  animation: sniperLaserPulse 0.14s steps(2) infinite;
+}
+
+.animate-muzzle-flash {
+  animation: sniperMuzzleFlash 0.19s steps(3) forwards;
+}
+
+.animate-sniper-tracer {
+  stroke-dasharray: 1000;
+  animation: sniperTracerFlash 0.2s steps(4) forwards;
+}
+
+.animate-sniper-ricochet {
+  stroke-dasharray: 260;
+  animation: sniperRicochet 0.22s steps(3) forwards;
+}
+
+.animate-sniper-hit {
+  animation: sniperTargetHit 0.2s steps(4);
+}
+
+/* Retro square scrollbar */
+::-webkit-scrollbar {
+  width: 8px;
+  height: 8px;
+}
+::-webkit-scrollbar-track {
+  background: #0d0a1a;
+  border-left: 2px solid #2b2247;
+}
+::-webkit-scrollbar-thumb {
+  background: #4c3d7a;
+  border: 2px solid #0d0a1a;
+}
+::-webkit-scrollbar-thumb:hover {
+  background: #7c66c4;
+}

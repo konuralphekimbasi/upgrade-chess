@@ -1,0 +1,637 @@
+import React, { useMemo } from 'react';
+import { Chess, type Move, type Square } from 'chess.js';
+import {
+  PixelBoltIcon,
+  PixelCoinIcon,
+  PixelCrosshairIcon,
+  PixelPieceSvg,
+  PixelShieldIcon,
+  PixelSwordIcon,
+} from './PixelPieces';
+import {
+  UPGRADE_CATALOG,
+  type BoardEffect,
+  type BoardTheme,
+  type GameState,
+  type PieceUpgrade,
+  type SniperAnimationState,
+  type UpgradeType,
+} from '../types/game';
+import { hasModifier } from '../logic/upgradeEngine';
+
+interface ChessBoardProps {
+  state: GameState;
+  selectedSquare: Square | null;
+  legalMoves: Move[];
+  targetingUpgrade: UpgradeType | null;
+  eligibleTargetSquares: Square[];
+  activeEffects: BoardEffect[];
+  sniperSequence: SniperAnimationState | null;
+  isAnimating: boolean;
+  shakeKey: number;
+  flipped: boolean;
+  theme: BoardTheme;
+  onSquareClick: (square: Square) => void;
+}
+
+const FILES = ['a', 'b', 'c', 'd', 'e', 'f', 'g', 'h'] as const;
+const RANKS = ['8', '7', '6', '5', '4', '3', '2', '1'] as const;
+
+const THEME_CLASSES: Record<
+  BoardTheme,
+  { light: string; dark: string; lightText: string; darkText: string }
+> = {
+  emerald: {
+    light: 'bg-[#d4ead0]',
+    dark: 'bg-[#2a664c]',
+    lightText: 'text-[#21523d]',
+    darkText: 'text-[#d4ead0]',
+  },
+  slate: {
+    light: 'bg-[#c4cbe0]',
+    dark: 'bg-[#393d63]',
+    lightText: 'text-[#272a47]',
+    darkText: 'text-[#d8def2]',
+  },
+};
+
+const TARGET_OVERLAY_BY_ACCENT: Record<string, string> = {
+  sky: 'border-[#38bdf8] bg-[#38bdf8]/25',
+  amber: 'border-[#facc15] bg-[#facc15]/25',
+  rose: 'border-[#fb7185] bg-[#fb7185]/25',
+  emerald: 'border-[#4ade80] bg-[#4ade80]/25',
+};
+
+const PARTICLE_VECTORS: ReadonlyArray<{ px: string; py: string }> = [
+  { px: '-24px', py: '-24px' },
+  { px: '0px', py: '-30px' },
+  { px: '24px', py: '-24px' },
+  { px: '30px', py: '0px' },
+  { px: '24px', py: '24px' },
+  { px: '0px', py: '28px' },
+  { px: '-24px', py: '24px' },
+  { px: '-30px', py: '0px' },
+];
+
+/** Returns exact square center in 800x800 SVG overlay space. */
+function getSquareCenter(square: Square, flipped: boolean): { x: number; y: number } {
+  const fileIdx = FILES.indexOf(square[0] as (typeof FILES)[number]);
+  const rankIdx = RANKS.indexOf(square[1] as (typeof RANKS)[number]);
+  const col = flipped ? 7 - fileIdx : fileIdx;
+  const row = flipped ? 7 - rankIdx : rankIdx;
+  return { x: col * 100 + 50, y: row * 100 + 50 };
+}
+
+export const ChessBoard: React.FC<ChessBoardProps> = ({
+  state,
+  selectedSquare,
+  legalMoves,
+  targetingUpgrade,
+  eligibleTargetSquares,
+  activeEffects,
+  sniperSequence,
+  isAnimating,
+  shakeKey,
+  flipped,
+  theme,
+  onSquareClick,
+}) => {
+  const chess = useMemo(() => new Chess(state.fen), [state.fen]);
+
+  const legalMoveMap = useMemo(() => {
+    const map = new Map<Square, Move>();
+    for (const m of legalMoves) {
+      map.set(m.to, m);
+    }
+    return map;
+  }, [legalMoves]);
+
+  const eligibleSet = useMemo(() => new Set(eligibleTargetSquares), [eligibleTargetSquares]);
+
+  const selectedHasArmorPiercing =
+    selectedSquare !== null && hasModifier(state.pieceModifiers, selectedSquare, 'armor_piercing');
+
+  const checkedKingSquare = useMemo(() => {
+    if (!state.inCheck) return null;
+    for (const row of chess.board()) {
+      for (const cell of row) {
+        if (cell && cell.type === 'k' && cell.color === state.turn) {
+          return cell.square;
+        }
+      }
+    }
+    return null;
+  }, [chess, state.inCheck, state.turn]);
+
+  // Compute Sniper SVG line, muzzle flash, and ricochet geometry
+  const sniperGeometry = useMemo(() => {
+    if (!sniperSequence) return null;
+    const start = getSquareCenter(sniperSequence.from, flipped);
+    const end = getSquareCenter(sniperSequence.to, flipped);
+    const dx = end.x - start.x;
+    const dy = end.y - start.y;
+    const dist = Math.hypot(dx, dy) || 1;
+    const ux = dx / dist;
+    const uy = dy / dist;
+
+    // Muzzle starts near the edge of the Bishop facing its target
+    const muzzleX = start.x + ux * 32;
+    const muzzleY = start.y + uy * 32;
+
+    // Deflected cyan ricochet spark vector when target has Shield
+    const ricochetX = end.x + (-uy * 0.72 - ux * 0.65) * 95;
+    const ricochetY = end.y + (ux * 0.72 - uy * 0.65) * 95;
+
+    return {
+      start,
+      end,
+      muzzleX,
+      muzzleY,
+      ricochetX,
+      ricochetY,
+    };
+  }, [sniperSequence, flipped]);
+
+  const displayRanks = flipped ? [...RANKS].reverse() : RANKS;
+  const displayFiles = flipped ? [...FILES].reverse() : FILES;
+  const palette = THEME_CLASSES[theme];
+
+  return (
+    <div
+      className="relative w-full max-w-[660px] mx-auto select-none"
+      data-sniper-phase={sniperSequence?.phase ?? 'idle'}
+    >
+      {/* Arcade Cabinet Outer Bezel with Screen Shake */}
+      <div
+        key={shakeKey}
+        className={`rounded-none p-2 sm:p-3 bg-[#17122b] border-4 border-[#5a468c] pixel-shadow-lg ${
+          shakeKey > 0 ? 'animate-board-shake' : ''
+        }`}
+      >
+        {/* Targeting Mode Banner */}
+        {targetingUpgrade && (
+          <div className="mb-2 px-3 py-2 rounded-none bg-[#231b42] border-2 border-[#facc15] flex items-center justify-between gap-2 text-xs">
+            <span className="font-pixel-body font-bold text-[#fef9c3]">
+              <span className="text-[#4ade80] uppercase">
+                [{UPGRADE_CATALOG[targetingUpgrade].name}]
+              </span>{' '}
+              uygulanacak parlayan taşını seç!
+            </span>
+            <span className="text-[#a599d4] text-[11px]">İptal: boş kare</span>
+          </div>
+        )}
+
+        {/* Relative wrapper for the 8x8 Grid + Bishop Sniper SVG Overlay */}
+        <div className="relative">
+          <div className="grid grid-cols-8 aspect-square w-full rounded-none overflow-hidden border-4 border-[#06040d]">
+            {displayRanks.map((rank, rIdx) =>
+              displayFiles.map((file, fIdx) => {
+                const sq = `${file}${rank}` as Square;
+                const fileIndex = FILES.indexOf(file);
+                const rankIndex = RANKS.indexOf(rank);
+                const isLight = (fileIndex + rankIndex) % 2 === 0;
+
+                const piece = chess.get(sq);
+                const modifiers: PieceUpgrade[] = state.pieceModifiers[sq] ?? [];
+                const hasShield = modifiers.some((m) => m.type === 'shield');
+                const hasDoubleStep = modifiers.some((m) => m.type === 'double_step');
+                const hasArmorPiercing = modifiers.some((m) => m.type === 'armor_piercing');
+                const goldMine = modifiers.find((m) => m.type === 'gold_mine');
+
+                const isSelected = selectedSquare === sq;
+                const legalMove = legalMoveMap.get(sq);
+                const isLegalTarget = Boolean(legalMove);
+                const isCaptureTarget = Boolean(legalMove?.captured);
+                const isLastFrom = state.lastMove?.from === sq;
+                const isLastTo = state.lastMove?.to === sq;
+                const isDoubleStepActive = state.doubleStep?.activeSquare === sq;
+                const isCheckedKing = checkedKingSquare === sq;
+                const isUpgradeTarget = targetingUpgrade !== null && eligibleSet.has(sq);
+
+                // Bishop Sniper square roles
+                const isSniperShooter = sniperSequence?.from === sq;
+                const isSniperTarget = sniperSequence?.to === sq;
+                const isSniperAiming = isSniperTarget && sniperSequence?.phase === 'aim';
+                const isSniperFiring = sniperSequence?.phase === 'fire';
+
+                // Active VFX on this square
+                const sqEffects = activeEffects.filter((fx) => fx.square === sq);
+                const isRecoiling =
+                  activeEffects.some(
+                    (fx) => fx.kind === 'shield_break' && fx.secondarySquare === sq,
+                  ) ||
+                  (isSniperShooter && isSniperFiring);
+                const shieldBreakFx = sqEffects.find((fx) => fx.kind === 'shield_break');
+                const armorPierceFx = sqEffects.find((fx) => fx.kind === 'armor_pierce');
+                const captureFx = sqEffects.find((fx) => fx.kind === 'points_gain');
+                const upgradeFx = sqEffects.find((fx) => fx.kind === 'upgrade_applied');
+                const floatingLabelFx = sqEffects.find((fx) => Boolean(fx.label));
+
+                const sniperFireBurst = isSniperTarget && isSniperFiring;
+                const burstFx = shieldBreakFx ?? armorPierceFx ?? captureFx;
+
+                const targetShieldBlocks =
+                  isCaptureTarget && hasShield && !selectedHasArmorPiercing;
+                const targetArmorPierces =
+                  isCaptureTarget && hasShield && selectedHasArmorPiercing;
+
+                const showRankLabel = fIdx === 0;
+                const showFileLabel = rIdx === 7;
+
+                return (
+                  <button
+                    key={sq}
+                    type="button"
+                    onClick={() => onSquareClick(sq)}
+                    data-square={sq}
+                    title={
+                      modifiers.length > 0
+                        ? `${sq.toUpperCase()}: ${modifiers
+                            .map((m) => UPGRADE_CATALOG[m.type].name)
+                            .join(', ')}`
+                        : sq.toUpperCase()
+                    }
+                    className={[
+                      'relative aspect-square w-full flex items-center justify-center rounded-none focus:outline-none',
+                      isAnimating ? 'cursor-wait' : 'cursor-pointer',
+                      isLight ? palette.light : palette.dark,
+                      isSelected
+                        ? 'shadow-[inset_0_0_0_4px_#facc15] brightness-110 z-10'
+                        : '',
+                      isSniperShooter
+                        ? 'shadow-[inset_0_0_0_4px_#facc15] brightness-110 z-10'
+                        : '',
+                      !isSelected && !isSniperShooter && (isLastFrom || isLastTo)
+                        ? state.lastMove?.intercepted
+                          ? 'after:absolute after:inset-0 after:bg-[#38bdf8]/30 after:pointer-events-none'
+                          : 'after:absolute after:inset-0 after:bg-[#facc15]/28 after:pointer-events-none'
+                        : '',
+                      isDoubleStepActive
+                        ? 'shadow-[inset_0_0_0_4px_#f59e0b] bg-[#f59e0b]/25 z-10'
+                        : '',
+                      isCheckedKing
+                        ? 'shadow-[inset_0_0_0_4px_#ef4444] bg-[#dc2626]/65'
+                        : '',
+                      targetingUpgrade && !isUpgradeTarget ? 'opacity-55' : '',
+                      isUpgradeTarget ? 'z-20' : '',
+                    ]
+                      .filter(Boolean)
+                      .join(' ')}
+                  >
+                    {/* Targeting Mode Blinking Pixel Frame */}
+                    {isUpgradeTarget && targetingUpgrade && (
+                      <span
+                        className={`absolute inset-0.5 border-4 border-dashed animate-pixel-target pointer-events-none ${
+                          TARGET_OVERLAY_BY_ACCENT[UPGRADE_CATALOG[targetingUpgrade].accent]
+                        }`}
+                      />
+                    )}
+
+                    {/* Shield Blinking Blue Pixel Aura */}
+                    {piece && hasShield && (
+                      <span className="absolute inset-1 animate-pixel-aura pointer-events-none z-10" />
+                    )}
+
+                    {/* Armor Piercing Crimson Pixel Corner Frame */}
+                    {piece && hasArmorPiercing && !hasShield && (
+                      <span className="absolute inset-1 border-2 border-[#fb7185] pointer-events-none z-10" />
+                    )}
+
+                    {/* Legal Move Square Pixel Marker (Non-Capture) */}
+                    {isLegalTarget && !isCaptureTarget && (
+                      <span className="w-[26%] h-[26%] bg-[#0d0a1a]/65 border-2 border-[#fef9c3]/80 pointer-events-none z-10" />
+                    )}
+
+                    {/* Legal Capture Pixel Frame */}
+                    {isCaptureTarget && (
+                      <span
+                        className={[
+                          'absolute inset-1 border-4 pointer-events-none z-20',
+                          targetShieldBlocks
+                            ? 'border-[#38bdf8] bg-[#38bdf8]/20'
+                            : targetArmorPierces
+                              ? 'border-[#f43f5e] bg-[#f43f5e]/25'
+                              : 'border-[#ef4444] bg-[#ef4444]/15',
+                        ].join(' ')}
+                      />
+                    )}
+
+                    {/* 16x16 Pixel Art Chess Piece */}
+                    {piece && (
+                      <div
+                        className={[
+                          'relative z-10 w-[82%] h-[82%]',
+                          isSelected ? 'animate-pixel-bounce' : '',
+                          isRecoiling ? 'animate-pixel-recoil' : '',
+                          sniperFireBurst && !sniperSequence?.willBeBlocked
+                            ? 'animate-sniper-hit'
+                            : '',
+                        ]
+                          .filter(Boolean)
+                          .join(' ')}
+                      >
+                        <PixelPieceSvg type={piece.type} color={piece.color} />
+                      </div>
+                    )}
+
+                    {/* Bishop Sniper Crosshair Lock on Target Square */}
+                    {(isSniperAiming || (isSniperTarget && isSniperFiring)) && (
+                      <span
+                        key={`crosshair-${sniperSequence?.id}`}
+                        className="absolute inset-0.5 z-40 pointer-events-none flex items-center justify-center animate-sniper-lock"
+                      >
+                        <PixelCrosshairIcon className="w-[92%] h-[92%] drop-shadow-[0_0_4px_rgba(239,68,68,0.95)]" />
+                      </span>
+                    )}
+
+                    {/* Pixel Buff Badges on Piece Corners */}
+                    {piece && hasShield && (
+                      <span
+                        title="Kalkan Aktif"
+                        className="absolute top-0.5 right-0.5 z-20 flex items-center justify-center w-4 h-4 sm:w-5 sm:h-5 bg-[#0c2340] border-2 border-[#38bdf8] p-0.5"
+                      >
+                        <PixelShieldIcon className="w-full h-full" />
+                      </span>
+                    )}
+
+                    {piece && hasDoubleStep && (
+                      <span
+                        title="Çift Adım Hazır"
+                        className={`absolute top-0.5 left-0.5 z-20 flex items-center justify-center w-4 h-4 sm:w-5 sm:h-5 bg-[#291b07] border-2 border-[#facc15] p-0.5 ${
+                          isDoubleStepActive ? 'animate-pixel-bounce' : ''
+                        }`}
+                      >
+                        <PixelBoltIcon className="w-full h-full" />
+                      </span>
+                    )}
+
+                    {piece && hasArmorPiercing && (
+                      <span
+                        title="Zırh Delici"
+                        className="absolute bottom-0.5 right-0.5 z-20 flex items-center justify-center w-4 h-4 sm:w-5 sm:h-5 bg-[#2d0a16] border-2 border-[#fb7185] p-0.5"
+                      >
+                        <PixelSwordIcon className="w-full h-full" />
+                      </span>
+                    )}
+
+                    {piece && goldMine && (
+                      <span
+                        title={`Altın Madeni (${(goldMine.turnsSurvived ?? 0) % 2}/2 tur)`}
+                        className="absolute bottom-0.5 left-0.5 z-20 flex items-center gap-0.5 px-1 h-4 sm:h-5 bg-[#082619] border-2 border-[#4ade80] text-[#fef08a] font-pixel-title text-[7px] sm:text-[8px] leading-none"
+                      >
+                        <span className="inline-block animate-pixel-coin-spin">
+                          <PixelCoinIcon className="w-2.5 h-2.5 sm:w-3 sm:h-3" />
+                        </span>
+                        <span>{(goldMine.turnsSurvived ?? 0) % 2}/2</span>
+                      </span>
+                    )}
+
+                    {/* Shield Break Blue Pixel Flash (including Sniper Shield Ricochet!) */}
+                    {(shieldBreakFx || (sniperFireBurst && sniperSequence?.willBeBlocked)) && (
+                      <span className="absolute inset-0 animate-pixel-shield-flash pointer-events-none z-30" />
+                    )}
+
+                    {/* Armor Pierce Crimson Pixel Flash */}
+                    {(armorPierceFx || (sniperFireBurst && sniperSequence?.willPierce)) && (
+                      <span className="absolute inset-0 animate-pixel-pierce-flash pointer-events-none z-30" />
+                    )}
+
+                    {/* Upgrade Equipped Pixel Flash */}
+                    {upgradeFx && (
+                      <span className="absolute inset-0 animate-pixel-upgrade pointer-events-none z-30" />
+                    )}
+
+                    {/* Exploding 8-Bit Pixel Particles */}
+                    {(burstFx || sniperFireBurst) && (
+                      <span
+                        key={`particles-${burstFx?.id ?? sniperSequence?.id}`}
+                        className="absolute inset-0 flex items-center justify-center pointer-events-none z-30 overflow-visible"
+                      >
+                        {PARTICLE_VECTORS.map((vec, i) => {
+                          const isBlueSpark =
+                            burstFx?.kind === 'shield_break' ||
+                            (sniperFireBurst && sniperSequence?.willBeBlocked);
+                          const isCrimsonSpark =
+                            burstFx?.kind === 'armor_pierce' ||
+                            (sniperFireBurst && sniperSequence?.willPierce);
+
+                          const colorClass = isBlueSpark
+                            ? i % 2 === 0
+                              ? 'bg-[#38bdf8]'
+                              : 'bg-[#e0f2fe]'
+                            : isCrimsonSpark
+                              ? i % 2 === 0
+                                ? 'bg-[#fb7185]'
+                                : 'bg-[#fef08a]'
+                              : i % 2 === 0
+                                ? 'bg-[#facc15]'
+                                : 'bg-[#f97316]';
+                          return (
+                            <span
+                              key={i}
+                              style={
+                                {
+                                  '--px': vec.px,
+                                  '--py': vec.py,
+                                } as React.CSSProperties
+                              }
+                              className={`absolute w-1.5 h-1.5 sm:w-2 sm:h-2 border border-[#06040d] animate-pixel-particle ${colorClass}`}
+                            />
+                          );
+                        })}
+                      </span>
+                    )}
+
+                    {/* Floating Retro Combat / Coin Text */}
+                    {floatingLabelFx && (
+                      <span
+                        key={floatingLabelFx.id}
+                        className={[
+                          'absolute left-1/2 top-1/4 z-40 whitespace-nowrap px-2 py-1 border-2 border-[#06040d] font-pixel-title text-[8px] sm:text-[10px] tracking-tight inline-flex items-center gap-1 pointer-events-none pixel-shadow-sm animate-pixel-float',
+                          floatingLabelFx.kind === 'shield_break'
+                            ? 'bg-[#38bdf8] text-[#06040d]'
+                            : floatingLabelFx.kind === 'armor_pierce'
+                              ? 'bg-[#f43f5e] text-[#fff1f2]'
+                              : floatingLabelFx.kind === 'gold_mine_payout'
+                                ? 'bg-[#facc15] text-[#06040d]'
+                                : floatingLabelFx.kind === 'double_step_trigger'
+                                  ? 'bg-[#f59e0b] text-[#06040d]'
+                                  : floatingLabelFx.kind === 'upgrade_applied'
+                                    ? 'bg-[#4ade80] text-[#06040d]'
+                                    : 'bg-[#facc15] text-[#06040d]',
+                        ].join(' ')}
+                      >
+                        <span>{floatingLabelFx.label}</span>
+                        {floatingLabelFx.coinsAmount !== undefined && (
+                          <PixelCoinIcon className="w-3 h-3 sm:w-3.5 sm:h-3.5" />
+                        )}
+                      </span>
+                    )}
+
+                    {/* Coordinate Labels */}
+                    {showRankLabel && (
+                      <span
+                        className={`absolute top-0.5 left-1 font-pixel-title text-[7px] sm:text-[8px] leading-none pointer-events-none opacity-85 ${
+                          isLight ? palette.lightText : palette.darkText
+                        }`}
+                      >
+                        {rank}
+                      </span>
+                    )}
+                    {showFileLabel && (
+                      <span
+                        className={`absolute bottom-0.5 right-1 font-pixel-title text-[7px] sm:text-[8px] leading-none pointer-events-none opacity-85 ${
+                          isLight ? palette.lightText : palette.darkText
+                        }`}
+                      >
+                        {file}
+                      </span>
+                    )}
+                  </button>
+                );
+              }),
+            )}
+          </div>
+
+          {/* ==============================================================
+              BISHOP SNIPER FULL-BOARD PIXEL SVG OVERLAY (Laser, Muzzle, Tracer)
+              ============================================================== */}
+          {sniperSequence && sniperGeometry && (
+            <svg
+              viewBox="0 0 800 800"
+              shapeRendering="crispEdges"
+              className="absolute inset-0 w-full h-full pointer-events-none z-30"
+              aria-hidden="true"
+            >
+              {/* Phase 1: Red Dashed Pixel Laser Sightline */}
+              {sniperSequence.phase === 'aim' && (
+                <g className="animate-sniper-laser">
+                  <line
+                    x1={sniperGeometry.muzzleX}
+                    y1={sniperGeometry.muzzleY}
+                    x2={sniperGeometry.end.x}
+                    y2={sniperGeometry.end.y}
+                    stroke="#06040d"
+                    strokeWidth="9"
+                    strokeDasharray="14 12"
+                  />
+                  <line
+                    x1={sniperGeometry.muzzleX}
+                    y1={sniperGeometry.muzzleY}
+                    x2={sniperGeometry.end.x}
+                    y2={sniperGeometry.end.y}
+                    stroke="#ef4444"
+                    strokeWidth="5"
+                    strokeDasharray="14 12"
+                  />
+                  {/* Scope laser emitter gleam at Bishop */}
+                  <rect
+                    x={sniperGeometry.muzzleX - 7}
+                    y={sniperGeometry.muzzleY - 7}
+                    width="14"
+                    height="14"
+                    fill="#ef4444"
+                    stroke="#06040d"
+                    strokeWidth="3"
+                  />
+                </g>
+              )}
+
+              {/* Phase 2: Muzzle Flash + High-Velocity Tracer Bullet + Shield Ricochet */}
+              {sniperSequence.phase === 'fire' && (
+                <g>
+                  {/* Pixel Tracer Outer Beam */}
+                  <line
+                    x1={sniperGeometry.muzzleX}
+                    y1={sniperGeometry.muzzleY}
+                    x2={sniperGeometry.end.x}
+                    y2={sniperGeometry.end.y}
+                    stroke={sniperSequence.willPierce ? '#f43f5e' : '#f97316'}
+                    strokeWidth="12"
+                    className="animate-sniper-tracer"
+                  />
+                  {/* Pixel Tracer Bright Core */}
+                  <line
+                    x1={sniperGeometry.muzzleX}
+                    y1={sniperGeometry.muzzleY}
+                    x2={sniperGeometry.end.x}
+                    y2={sniperGeometry.end.y}
+                    stroke="#fef9c3"
+                    strokeWidth="5"
+                    className="animate-sniper-tracer"
+                  />
+
+                  {/* Pixel Muzzle Flash Starburst at Bishop */}
+                  <g transform={`translate(${sniperGeometry.muzzleX}, ${sniperGeometry.muzzleY})`}>
+                    <g className="animate-muzzle-flash">
+                      <rect x="-22" y="-6" width="44" height="12" fill="#f97316" />
+                      <rect x="-6" y="-22" width="12" height="44" fill="#f97316" />
+                      <rect x="-15" y="-15" width="30" height="30" fill="#facc15" />
+                      <rect x="-8" y="-8" width="16" height="16" fill="#ffffff" />
+                    </g>
+                  </g>
+
+                  {/* If Shield Blocks: Cyan Pixel Ricochet Deflection Beam */}
+                  {sniperSequence.willBeBlocked ? (
+                    <g>
+                      <line
+                        x1={sniperGeometry.end.x}
+                        y1={sniperGeometry.end.y}
+                        x2={sniperGeometry.ricochetX}
+                        y2={sniperGeometry.ricochetY}
+                        stroke="#38bdf8"
+                        strokeWidth="10"
+                        className="animate-sniper-ricochet"
+                      />
+                      <line
+                        x1={sniperGeometry.end.x}
+                        y1={sniperGeometry.end.y}
+                        x2={sniperGeometry.ricochetX}
+                        y2={sniperGeometry.ricochetY}
+                        stroke="#e0f2fe"
+                        strokeWidth="4"
+                        className="animate-sniper-ricochet"
+                      />
+                      <rect
+                        x={sniperGeometry.end.x - 16}
+                        y={sniperGeometry.end.y - 16}
+                        width="32"
+                        height="32"
+                        fill="#38bdf8"
+                        stroke="#e0f2fe"
+                        strokeWidth="4"
+                        className="animate-muzzle-flash"
+                      />
+                    </g>
+                  ) : (
+                    /* Direct Hit Pixel Impact Flash */
+                    <g transform={`translate(${sniperGeometry.end.x}, ${sniperGeometry.end.y})`}>
+                      <g className="animate-muzzle-flash">
+                        <rect
+                          x="-24"
+                          y="-8"
+                          width="48"
+                          height="16"
+                          fill={sniperSequence.willPierce ? '#f43f5e' : '#ef4444'}
+                        />
+                        <rect
+                          x="-8"
+                          y="-24"
+                          width="16"
+                          height="48"
+                          fill={sniperSequence.willPierce ? '#f43f5e' : '#ef4444'}
+                        />
+                        <rect x="-14" y="-14" width="28" height="28" fill="#facc15" />
+                        <rect x="-7" y="-7" width="14" height="14" fill="#ffffff" />
+                      </g>
+                    </g>
+                  )}
+                </g>
+              )}
+            </svg>
+          )}
+        </div>
+      </div>
+    </div>
+  );
+};
