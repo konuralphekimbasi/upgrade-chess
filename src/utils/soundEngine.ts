@@ -1599,8 +1599,102 @@ export function playQueenHiss(): void {
 }
 
 /**
- * Medusa stone petrification climb (0.0s–0.7s) + heavy statue fall & stone shatter (0.7s–1.1s)
- * + serpent-tail glide whoosh (1.1s), triggered right after the 1.0s stare & hiss phase.
+ * Light, graceful, rhythmic 8-bit footsteps ("tık-tık-tık") for normal Queen movement
+ * while her Medusa identity remains completely hidden.
+ */
+export function playQueenStep(): void {
+  runSfx('playQueenStep', (ctx) => {
+    const steps: Array<{ delay: number; freq: number; endFreq: number }> = [
+      { delay: 0.0, freq: 440, endFreq: 195 },
+      { delay: 0.125, freq: 475, endFreq: 210 },
+      { delay: 0.25, freq: 430, endFreq: 190 },
+      { delay: 0.375, freq: 460, endFreq: 205 },
+    ];
+    steps.forEach(({ delay, freq, endFreq }) => {
+      playOsc(ctx, {
+        type: 'triangle',
+        startFreq: freq,
+        endFreq,
+        duration: 0.055,
+        delay,
+        volume: 0.24,
+      });
+      playOsc(ctx, {
+        type: 'square',
+        startFreq: freq * 1.9,
+        endFreq: freq * 1.1,
+        duration: 0.028,
+        delay: delay + 0.008,
+        volume: 0.13,
+        rampMode: 'step',
+      });
+    });
+  });
+}
+
+/**
+ * Soft, undulating grass/leaf slither rustle ("fışş-fışş-şşş") via frequency-modulated
+ * bandpass white noise synced with the Medusa Queen's S-curve glide after petrifying a target.
+ */
+export function playSnakeSlither(): void {
+  runSfx('playSnakeSlither', (ctx) => {
+    const now = ctx.currentTime;
+    const dur = 0.56;
+
+    // Primary undulating grass-brush noise ("fışş-fışş-şşş")
+    const src = ctx.createBufferSource();
+    src.buffer = getNoiseBuffer(ctx);
+    const filter = ctx.createBiquadFilter();
+    filter.type = 'bandpass';
+    filter.Q.setValueAtTime(2.4, now);
+    filter.frequency.setValueAtTime(1550, now);
+    filter.frequency.linearRampToValueAtTime(2700, now + 0.11);
+    filter.frequency.linearRampToValueAtTime(1400, now + 0.23);
+    filter.frequency.linearRampToValueAtTime(2550, now + 0.35);
+    filter.frequency.linearRampToValueAtTime(1350, now + 0.46);
+    filter.frequency.linearRampToValueAtTime(1050, now + dur);
+
+    const gain = ctx.createGain();
+    gain.gain.setValueAtTime(0.02, now);
+    gain.gain.linearRampToValueAtTime(0.28, now + 0.06);
+    gain.gain.linearRampToValueAtTime(0.18, now + 0.18);
+    gain.gain.linearRampToValueAtTime(0.27, now + 0.3);
+    gain.gain.linearRampToValueAtTime(0.2, now + 0.44);
+    gain.gain.exponentialRampToValueAtTime(0.001, now + dur);
+
+    src.connect(filter);
+    filter.connect(gain);
+    gain.connect(ctx.destination);
+    src.start(now);
+    src.stop(now + dur + 0.02);
+
+    // Subtle high dry-leaf whisper overtone
+    const leafSrc = ctx.createBufferSource();
+    leafSrc.buffer = getNoiseBuffer(ctx);
+    const leafFilter = ctx.createBiquadFilter();
+    leafFilter.type = 'bandpass';
+    leafFilter.Q.setValueAtTime(3.0, now);
+    leafFilter.frequency.setValueAtTime(3400, now);
+    leafFilter.frequency.linearRampToValueAtTime(4300, now + 0.15);
+    leafFilter.frequency.linearRampToValueAtTime(3000, now + 0.32);
+    leafFilter.frequency.linearRampToValueAtTime(2200, now + dur);
+
+    const leafGain = ctx.createGain();
+    leafGain.gain.setValueAtTime(0.01, now);
+    leafGain.gain.linearRampToValueAtTime(0.13, now + 0.08);
+    leafGain.gain.exponentialRampToValueAtTime(0.001, now + dur);
+
+    leafSrc.connect(leafFilter);
+    leafFilter.connect(leafGain);
+    leafGain.connect(ctx.destination);
+    leafSrc.start(now);
+    leafSrc.stop(now + dur + 0.02);
+  });
+}
+
+/**
+ * Medusa stone petrification climb (0.0s–0.7s) + heavy statue fall & stone shatter (0.7s–1.1s),
+ * triggered right after the 1.0s stare & hiss phase.
  */
 export function playQueenMedusa(): void {
   runSfx('playQueenMedusa', (ctx) => {
@@ -1652,16 +1746,6 @@ export function playQueenMedusa(): void {
         rampMode: 'step',
       });
     });
-
-    // 3) 1.12s: Soft serpent-tail glide whoosh
-    playNoiseBurst(ctx, {
-      duration: 0.32,
-      delay: 1.12,
-      volume: 0.18,
-      filterType: 'bandpass',
-      filterFreq: 1350,
-      filterEndFreq: 680,
-    });
   });
 }
 
@@ -1687,6 +1771,8 @@ export const soundEngine = {
   playKnightEat,
   playRookSlide,
   playRookCrush,
+  playQueenStep,
+  playSnakeSlither,
   playQueenHiss,
   playQueenMedusa,
   playEnPassant,

@@ -316,6 +316,13 @@ export const ChessBoard: React.FC<ChessBoardProps> = ({
     const tailAngleDeg =
       Math.atan2(fromPos.row - toPos.row, fromPos.col - toPos.col) * (180 / Math.PI);
 
+    // Perpendicular unit normal for Medusa Queen's S-curve slither glide (capture only)
+    const dCol = toPos.col - fromPos.col;
+    const dRow = toPos.row - fromPos.row;
+    const dist = Math.hypot(dCol, dRow) || 1;
+    const slitherWaveX = `${((-dRow / dist) * 24).toFixed(1)}%`;
+    const slitherWaveY = `${((dCol / dist) * 24).toFixed(1)}%`;
+
     return {
       fromPos,
       toPos,
@@ -331,6 +338,8 @@ export const ChessBoard: React.FC<ChessBoardProps> = ({
       fromCenter,
       toCenter,
       tailAngleDeg,
+      slitherWaveX,
+      slitherWaveY,
     };
   }, [pieceMoveSequence, flipped]);
 
@@ -1514,92 +1523,34 @@ export const ChessBoard: React.FC<ChessBoardProps> = ({
                 </>
               )}
 
-              {/* 5A) QUEEN NORMAL MOVE: Prominent Piece-Colored Slithering Serpent Tail -> Smooth Retract */}
-              {pieceMoveSequence.kind === 'queen_glide' && (() => {
-                const qPal =
-                  pieceMoveSequence.color === 'w'
-                    ? { O: '#120b1e', H: '#ffffff', M: '#f7f0dc', S: '#cbb88e' }
-                    : { O: '#05030a', H: '#c4b5fd', M: '#221e3f', S: '#100d22' };
-                const isRetracting = pieceMoveSequence.phase === 'retract';
-                const anchorPos = isRetracting
-                  ? pieceMoveOverlay.toPos
-                  : pieceMoveOverlay.fromPos;
-
-                return (
-                  <div
-                    data-testid="queen-glide-piece"
-                    style={
-                      {
-                        left: `${anchorPos.col * 12.5}%`,
-                        top: `${anchorPos.row * 12.5}%`,
-                        width: '12.5%',
-                        height: '12.5%',
-                        '--mx': pieceMoveOverlay.dxPct,
-                        '--my': pieceMoveOverlay.dyPct,
-                      } as React.CSSProperties
-                    }
-                    className={`absolute flex items-center justify-center z-20 ${
-                      !isRetracting ? 'animate-queen-glide-move' : ''
-                    }`}
-                  >
-                    <div className="relative w-[82%] h-[82%] flex items-center justify-center">
-                      {/* Directional Piece-Colored Pixel Serpent Tail trailing directly behind Queen */}
-                      <span
-                        style={{
-                          transform: `rotate(${pieceMoveOverlay.tailAngleDeg}deg)`,
-                        }}
-                        className="absolute left-1/2 top-[62%] w-0 h-0 pointer-events-none z-0"
-                      >
-                        <svg
-                          data-testid="queen-serpent-tail"
-                          data-tail-phase={isRetracting ? 'retract' : 'slither'}
-                          viewBox="0 0 28 18"
-                          shapeRendering="crispEdges"
-                          className={`absolute left-[1px] top-0 w-14 sm:w-16 h-9 sm:h-11 ${
-                            isRetracting
-                              ? 'animate-queen-tail-retract'
-                              : 'animate-queen-tail-slither'
-                          }`}
-                        >
-                          {/* 2x Thicker Bold Undulating Serpent Tail in Queen's exact piece palette */}
-                          {/* Crisp dark outline */}
-                          <rect x="0" y="4" width="8" height="10" fill={qPal.O} />
-                          <rect x="7" y="6" width="7" height="10" fill={qPal.O} />
-                          <rect x="13" y="3" width="7" height="9" fill={qPal.O} />
-                          <rect x="19" y="5" width="6" height="8" fill={qPal.O} />
-                          <rect x="24" y="7" width="4" height="5" fill={qPal.O} />
-                          {/* Thick main serpent body */}
-                          <rect x="1" y="5" width="7" height="8" fill={qPal.M} />
-                          <rect x="7" y="7" width="7" height="8" fill={qPal.M} />
-                          <rect x="13" y="4" width="7" height="7" fill={qPal.M} />
-                          <rect x="19" y="6" width="5" height="6" fill={qPal.M} />
-                          <rect x="24" y="8" width="3" height="3" fill={qPal.M} />
-                          {/* Upper highlight ridge & lower scale bands */}
-                          <rect x="1" y="5" width="6" height="2" fill={qPal.H} />
-                          <rect x="8" y="7" width="5" height="2" fill={qPal.H} />
-                          <rect x="14" y="4" width="5" height="2" fill={qPal.H} />
-                          <rect x="20" y="6" width="3" height="2" fill={qPal.H} />
-                          <rect x="2" y="11" width="5" height="2" fill={qPal.S} />
-                          <rect x="8" y="13" width="5" height="2" fill={qPal.S} />
-                          <rect x="14" y="9" width="5" height="2" fill={qPal.S} />
-                          <rect x="20" y="10" width="3" height="2" fill={qPal.S} />
-                        </svg>
-                      </span>
-
-                      <div className="relative z-10 w-full h-full">
-                        <PixelPieceSvg type="q" color={pieceMoveSequence.color} />
-                      </div>
-                    </div>
+              {/* 5A) QUEEN NORMAL MOVE: Completely Hidden Medusa — Standard Graceful Queen Step Walk (NO snakes, NO tail!) */}
+              {pieceMoveSequence.kind === 'queen_glide' && (
+                <div
+                  data-testid="queen-glide-piece"
+                  style={
+                    {
+                      left: `${pieceMoveOverlay.fromPos.col * 12.5}%`,
+                      top: `${pieceMoveOverlay.fromPos.row * 12.5}%`,
+                      width: '12.5%',
+                      height: '12.5%',
+                      '--mx': pieceMoveOverlay.dxPct,
+                      '--my': pieceMoveOverlay.dyPct,
+                    } as React.CSSProperties
+                  }
+                  className="absolute flex items-center justify-center z-20 animate-queen-glide-move"
+                >
+                  <div className="w-[82%] h-[82%]">
+                    <PixelPieceSvg type="q" color={pieceMoveSequence.color} />
                   </div>
-                );
-              })()}
+                </div>
+              )}
 
               {/* 5B) QUEEN MEDUSA CAPTURE: Piece-Colored Crown Snakes + Forked Tongues -> Petrify & Shatter -> Serpent-Tail Glide & Retract */}
               {pieceMoveSequence.kind === 'queen_medusa' && (() => {
                 const qPal =
                   pieceMoveSequence.color === 'w'
-                    ? { O: '#120b1e', H: '#ffffff', M: '#f7f0dc', S: '#cbb88e', eye: '#dc2626' }
-                    : { O: '#05030a', H: '#c4b5fd', M: '#221e3f', S: '#100d22', eye: '#f43f5e' };
+                    ? { O: '#120b1e', H: '#ffffff', M: '#f7f0dc', S: '#cbb88e', eye: '#dc2626', scale: '#786240' }
+                    : { O: '#05030a', H: '#c4b5fd', M: '#221e3f', S: '#100d22', eye: '#f43f5e', scale: '#8b7cc8' };
                 const isRetracting = pieceMoveSequence.phase === 'retract';
                 const isGliding = pieceMoveSequence.phase === 'finish';
                 const queenAnchorPos = isRetracting
@@ -1803,7 +1754,7 @@ export const ChessBoard: React.FC<ChessBoardProps> = ({
                         </div>
                       )}
 
-                    {/* Queen: Piece-Colored Crown Snakes + Forked Tongues (`act`/`shatter`) -> Trailing Serpent Tail (`finish`/`retract`) */}
+                    {/* Queen: Piece-Colored Crown Snakes + Forked Tongues (`stare`/`act`/`shatter`) -> Long S-Curving Serpent Tail (`finish`/`retract`) */}
                     <div
                       style={
                         {
@@ -1813,6 +1764,8 @@ export const ChessBoard: React.FC<ChessBoardProps> = ({
                           height: '12.5%',
                           '--mx': pieceMoveOverlay.dxPct,
                           '--my': pieceMoveOverlay.dyPct,
+                          '--swx': pieceMoveOverlay.slitherWaveX,
+                          '--swy': pieceMoveOverlay.slitherWaveY,
                         } as React.CSSProperties
                       }
                       className={`absolute flex items-center justify-center z-20 ${
@@ -1820,43 +1773,59 @@ export const ChessBoard: React.FC<ChessBoardProps> = ({
                       }`}
                     >
                       <div className="relative w-[82%] h-[82%] flex items-center justify-center">
-                        {/* Prominent Directional Piece-Colored Serpent Tail during Glide & Retract */}
+                        {/* Long, Sleek, Sharply Tapered S-Curving Medusa Serpent Tail (Capture ONLY!) */}
                         {(isGliding || isRetracting) && (
                           <span
                             style={{
                               transform: `rotate(${pieceMoveOverlay.tailAngleDeg}deg)`,
                             }}
-                            className="absolute left-1/2 top-[62%] w-0 h-0 pointer-events-none z-0"
+                            className="absolute left-1/2 top-[68%] w-0 h-0 pointer-events-none z-0"
                           >
                             <svg
                               data-testid="queen-serpent-tail"
                               data-tail-phase={isRetracting ? 'retract' : 'slither'}
-                              viewBox="0 0 28 18"
+                              viewBox="0 0 36 14"
                               shapeRendering="crispEdges"
-                              className={`absolute left-[1px] top-0 w-14 sm:w-16 h-9 sm:h-11 ${
+                              className={`absolute left-[1px] top-0 w-16 sm:w-20 h-6 sm:h-7 ${
                                 isRetracting
                                   ? 'animate-queen-tail-retract'
                                   : 'animate-queen-tail-slither'
                               }`}
                             >
-                              <rect x="0" y="4" width="8" height="10" fill={qPal.O} />
-                              <rect x="7" y="6" width="7" height="10" fill={qPal.O} />
-                              <rect x="13" y="3" width="7" height="9" fill={qPal.O} />
-                              <rect x="19" y="5" width="6" height="8" fill={qPal.O} />
-                              <rect x="24" y="7" width="4" height="5" fill={qPal.O} />
-                              <rect x="1" y="5" width="7" height="8" fill={qPal.M} />
-                              <rect x="7" y="7" width="7" height="8" fill={qPal.M} />
-                              <rect x="13" y="4" width="7" height="7" fill={qPal.M} />
-                              <rect x="19" y="6" width="5" height="6" fill={qPal.M} />
-                              <rect x="24" y="8" width="3" height="3" fill={qPal.M} />
-                              <rect x="1" y="5" width="6" height="2" fill={qPal.H} />
-                              <rect x="8" y="7" width="5" height="2" fill={qPal.H} />
-                              <rect x="14" y="4" width="5" height="2" fill={qPal.H} />
-                              <rect x="20" y="6" width="3" height="2" fill={qPal.H} />
-                              <rect x="2" y="11" width="5" height="2" fill={qPal.S} />
-                              <rect x="8" y="13" width="5" height="2" fill={qPal.S} />
-                              <rect x="14" y="9" width="5" height="2" fill={qPal.S} />
-                              <rect x="20" y="10" width="3" height="2" fill={qPal.S} />
+                              {/* Long sleek dark outline tapering cleanly from base to needle-sharp viper tip */}
+                              <rect x="0" y="4" width="7" height="6" fill={qPal.O} />
+                              <rect x="6" y="2" width="8" height="5" fill={qPal.O} />
+                              <rect x="13" y="5" width="2" height="2" fill={qPal.O} />
+                              <rect x="13" y="6" width="8" height="4" fill={qPal.O} />
+                              <rect x="20" y="6" width="1" height="2" fill={qPal.O} />
+                              <rect x="20" y="4" width="7" height="4" fill={qPal.O} />
+                              <rect x="26" y="6" width="5" height="3" fill={qPal.O} />
+                              <rect x="30" y="5" width="3" height="3" fill={qPal.O} />
+                              <rect x="33" y="5" width="2" height="2" fill={qPal.O} />
+                              <rect x="35" y="5" width="1" height="1" fill={qPal.O} />
+                              {/* Slender S-wave serpent body (4px -> 3px -> 2px -> 2px -> 1px) */}
+                              <rect x="0" y="5" width="6" height="4" fill={qPal.M} />
+                              <rect x="6" y="3" width="7" height="3" fill={qPal.M} />
+                              <rect x="13" y="6" width="1" height="1" fill={qPal.M} />
+                              <rect x="13" y="7" width="7" height="2" fill={qPal.M} />
+                              <rect x="20" y="5" width="6" height="2" fill={qPal.M} />
+                              <rect x="26" y="7" width="4" height="1" fill={qPal.M} />
+                              {/* Upper highlight spine & sharp pointed tip glint */}
+                              <rect x="0" y="5" width="6" height="1" fill={qPal.H} />
+                              <rect x="6" y="3" width="7" height="1" fill={qPal.H} />
+                              <rect x="13" y="7" width="7" height="1" fill={qPal.H} />
+                              <rect x="20" y="5" width="6" height="1" fill={qPal.H} />
+                              <rect x="30" y="6" width="3" height="1" fill={qPal.H} />
+                              <rect x="33" y="6" width="1" height="1" fill={qPal.H} />
+                              {/* Lower belly shadow */}
+                              <rect x="0" y="8" width="6" height="1" fill={qPal.S} />
+                              <rect x="6" y="5" width="7" height="1" fill={qPal.S} />
+                              {/* 5 crisp Gorgon serpent scale/boğum stripes along the S-curve */}
+                              <rect x="3" y="5" width="1" height="4" fill={qPal.scale} />
+                              <rect x="9" y="3" width="1" height="3" fill={qPal.scale} />
+                              <rect x="16" y="7" width="1" height="2" fill={qPal.scale} />
+                              <rect x="23" y="5" width="1" height="2" fill={qPal.scale} />
+                              <rect x="28" y="7" width="1" height="1" fill={qPal.scale} />
                             </svg>
                           </span>
                         )}

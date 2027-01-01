@@ -1213,18 +1213,19 @@ export function App() {
         const tFallShake = window.setTimeout(() => {
           setShakeKey((k) => k + 1);
         }, 1820);
-        // 2100–2500ms: Thick serpent-tail glide -> 2500–2660ms: tail retract -> commit
+        // 2100–2620ms: S-curve serpent-tail slither glide + grass slither SFX -> 2620–2800ms: smooth tail retract -> commit
         const tGlide = window.setTimeout(() => {
           setPieceMoveSequence((prev) =>
             prev?.id === seqId ? { ...prev, phase: 'finish' } : prev,
           );
+          soundEngine.playSnakeSlither();
         }, 2100);
         const tRetract = window.setTimeout(() => {
           setPieceMoveSequence((prev) =>
             prev?.id === seqId ? { ...prev, phase: 'retract' } : prev,
           );
-        }, 2500);
-        const tCommit = window.setTimeout(commitMove, 2660);
+        }, 2620);
+        const tCommit = window.setTimeout(commitMove, 2800);
         pieceMoveTimersRef.current = [
           tHiss2,
           tPetrify,
@@ -1237,7 +1238,7 @@ export function App() {
         return true;
       }
 
-      // 5B) QUEEN NORMAL MOVE: Prominent Piece-Colored Serpent Tail Glide -> Smooth Retract (~630ms)
+      // 5B) QUEEN NORMAL MOVE: Medusa stays 100% hidden — standard graceful step walk + retro footsteps (~500ms)
       if (move.piece === 'q' && !isCapture) {
         clearPieceMoveTimers();
         setSelectedSquare(null);
@@ -1251,15 +1252,10 @@ export function App() {
           to,
           phase: 'act',
         });
-        soundEngine.playMove();
+        soundEngine.playQueenStep();
 
-        const tRetract = window.setTimeout(() => {
-          setPieceMoveSequence((prev) =>
-            prev?.id === seqId ? { ...prev, phase: 'retract' } : prev,
-          );
-        }, 460);
-        const tCommit = window.setTimeout(commitMove, 630);
-        pieceMoveTimersRef.current = [tRetract, tCommit];
+        const tCommit = window.setTimeout(commitMove, 500);
+        pieceMoveTimersRef.current = [tCommit];
         return true;
       }
 

@@ -2035,18 +2035,57 @@
   }
 }
 
-@keyframes queenTailSlither {
-  0%, 100% {
-    transform: translateY(-50%) scaleY(1) skewY(-14deg);
+@keyframes queenRoyalStepWalk {
+  0% {
+    transform: translate(0%, 0%);
+  }
+  16% {
+    transform: translate(calc(var(--mx) * 0.25), calc(var(--my) * 0.25 - 3px));
+  }
+  33% {
+    transform: translate(calc(var(--mx) * 0.42), calc(var(--my) * 0.42));
+  }
+  52% {
+    transform: translate(calc(var(--mx) * 0.65), calc(var(--my) * 0.65 - 3px));
+  }
+  74% {
+    transform: translate(calc(var(--mx) * 0.86), calc(var(--my) * 0.86 - 2px));
+  }
+  100% {
+    transform: translate(var(--mx), var(--my));
+  }
+}
+
+@keyframes medusaSlitherGlide {
+  0% {
+    transform: translate(0%, 0%);
   }
   25% {
-    transform: translateY(-56%) scaleY(1.08) skewY(13deg);
+    transform: translate(calc(var(--mx) * 0.25 + var(--swx)), calc(var(--my) * 0.25 + var(--swy)));
   }
   50% {
-    transform: translateY(-46%) scaleY(0.95) skewY(-15deg);
+    transform: translate(calc(var(--mx) * 0.5 - var(--swx)), calc(var(--my) * 0.5 - var(--swy)));
   }
   75% {
-    transform: translateY(-54%) scaleY(1.06) skewY(12deg);
+    transform: translate(calc(var(--mx) * 0.75 + var(--swx) * 0.65), calc(var(--my) * 0.75 + var(--swy) * 0.65));
+  }
+  100% {
+    transform: translate(var(--mx), var(--my));
+  }
+}
+
+@keyframes queenTailSlither {
+  0%, 100% {
+    transform: translateY(-50%) rotate(-13deg) skewY(-12deg);
+  }
+  25% {
+    transform: translateY(-56%) rotate(11deg) skewY(12deg);
+  }
+  50% {
+    transform: translateY(-46%) rotate(-14deg) skewY(-13deg);
+  }
+  75% {
+    transform: translateY(-55%) rotate(13deg) skewY(11deg);
   }
 }
 
@@ -2055,13 +2094,13 @@
     opacity: 1;
     transform: translateY(-50%) scaleX(1);
   }
-  50% {
-    opacity: 0.85;
-    transform: translateY(-50%) scaleX(0.45);
+  55% {
+    opacity: 0.78;
+    transform: translateY(-50%) scaleX(0.4);
   }
   100% {
     opacity: 0;
-    transform: translateY(-50%) scaleX(0.05);
+    transform: translateY(-50%) scaleX(0.03);
   }
 }
 
@@ -2166,11 +2205,11 @@
 }
 
 .animate-medusa-glide {
-  animation: pieceGlideFast 0.4s ease-in-out forwards;
+  animation: medusaSlitherGlide 0.52s ease-in-out forwards;
 }
 
 .animate-queen-glide-move {
-  animation: pieceGlideFast 0.46s ease-in-out forwards;
+  animation: queenRoyalStepWalk 0.48s ease-in-out forwards;
 }
 
 .animate-snake-tongue {
@@ -2185,7 +2224,7 @@
 
 .animate-queen-tail-retract {
   transform-origin: left center;
-  animation: queenTailRetract 0.17s steps(4) forwards;
+  animation: queenTailRetract 0.18s steps(4) forwards;
 }
 
 /* Retro square scrollbar (vintage warm charcoal) */
