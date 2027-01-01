@@ -1300,7 +1300,9 @@ export const ChessBoard: React.FC<ChessBoardProps> = ({
             <div
               key={activeForkTaunt.id}
               data-testid="fork-taunt-banner"
-              className="absolute left-1/2 top-1/2 z-40 pointer-events-none animate-fork-banner"
+              className={`absolute left-1/2 z-40 pointer-events-none animate-fork-banner ${
+                activeCheckFx ? 'top-[66%]' : 'top-1/2'
+              }`}
             >
               <div className="px-5 py-3 bg-[#2a0810] border-4 border-[#facc15] pixel-shadow-lg flex flex-col items-center gap-1.5">
                 <div className="flex items-center gap-2.5">
@@ -2711,7 +2713,9 @@ export const ChessBoard: React.FC<ChessBoardProps> = ({
             <div
               key={activeCheckFx.id}
               data-testid="check-alert-banner"
-              className="absolute left-1/2 top-1/2 z-40 pointer-events-none animate-check-banner"
+              className={`absolute left-1/2 z-40 pointer-events-none animate-check-banner ${
+                activeForkTaunt ? 'top-[34%]' : 'top-1/2'
+              }`}
             >
               <div className="px-5 py-2.5 bg-[#2a070f] border-4 border-[#ef4444] pixel-shadow-lg flex flex-col items-center">
                 <span className="font-pixel-title text-lg sm:text-2xl text-[#fef08a] tracking-widest drop-shadow-[0_4px_0_#dc2626] whitespace-nowrap">

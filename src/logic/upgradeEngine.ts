@@ -505,6 +505,186 @@ const DIAGONAL_DIRS: ReadonlyArray<readonly [number, number]> = [
   [1, 1],
 ];
 
+const ORTHOGONAL_DIRS: ReadonlyArray<readonly [number, number]> = [
+  [-1, 0],
+  [1, 0],
+  [0, -1],
+  [0, 1],
+];
+
+const ALL_RAY_DIRS: ReadonlyArray<readonly [number, number]> = [
+  ...ORTHOGONAL_DIRS,
+  ...DIAGONAL_DIRS,
+];
+
+const FORK_PIECE_VALUE: Record<PieceSymbol, number> = {
+  p: 1,
+  n: 3,
+  b: 3,
+  r: 5,
+  q: 9,
+  k: 100,
+};
+
+/** Pure board-geometry attack check (strictly visible FEN only — never reads hidden traps/buffs). */
+function isSquareAttackedByColor(chess: Chess, targetSq: Square, byColor: Color): boolean {
+  const tf = FILE_CHARS.indexOf(targetSq[0]);
+  const tr = Number(targetSq[1]);
+
+  // 1. Enemy Pawns attacking targetSq
+  const pawnRank = tr + (byColor === 'w' ? -1 : 1);
+  if (pawnRank >= 1 && pawnRank <= 8) {
+    for (const df of [-1, 1]) {
+      const pf = tf + df;
+      if (pf >= 0 && pf <= 7) {
+        const occ = chess.get(`${FILE_CHARS[pf]}${pawnRank}` as Square);
+        if (occ && occ.color === byColor && occ.type === 'p') return true;
+      }
+    }
+  }
+
+  // 2. Knights
+  for (const [df, dr] of KNIGHT_OFFSETS) {
+    const nf = tf + df;
+    const nr = tr + dr;
+    if (nf < 0 || nf > 7 || nr < 1 || nr > 8) continue;
+    const occ = chess.get(`${FILE_CHARS[nf]}${nr}` as Square);
+    if (occ && occ.color === byColor && occ.type === 'n') return true;
+  }
+
+  // 3. King (adjacent squares)
+  for (const [df, dr] of ALL_RAY_DIRS) {
+    const kf = tf + df;
+    const kr = tr + dr;
+    if (kf < 0 || kf > 7 || kr < 1 || kr > 8) continue;
+    const occ = chess.get(`${FILE_CHARS[kf]}${kr}` as Square);
+    if (occ && occ.color === byColor && occ.type === 'k') return true;
+  }
+
+  // 4. Sliding pieces: Rooks/Queens on orthogonal rays, Bishops/Queens on diagonal rays
+  for (const [df, dr] of ORTHOGONAL_DIRS) {
+    let f = tf + df;
+    let r = tr + dr;
+    while (f >= 0 && f <= 7 && r >= 1 && r <= 8) {
+      const occ = chess.get(`${FILE_CHARS[f]}${r}` as Square);
+      if (occ) {
+        if (occ.color === byColor && (occ.type === 'r' || occ.type === 'q')) return true;
+        break;
+      }
+      f += df;
+      r += dr;
+    }
+  }
+
+  for (const [df, dr] of DIAGONAL_DIRS) {
+    let f = tf + df;
+    let r = tr + dr;
+    while (f >= 0 && f <= 7 && r >= 1 && r <= 8) {
+      const occ = chess.get(`${FILE_CHARS[f]}${r}` as Square);
+      if (occ) {
+        if (occ.color === byColor && (occ.type === 'b' || occ.type === 'q')) return true;
+        break;
+      }
+      f += df;
+      r += dr;
+    }
+  }
+
+  return false;
+}
+
+/**
+ * Checks whether the just-moved piece at `movedToSquare` forks at least 2 valuable enemy pieces
+ * (King, Queen, Rook, Bishop, or Knight — excluding pawns) using strictly visible board positions.
+ * Used for automatic FORK!!! triggers in VS BOT modes (never reads hidden traps or buffs).
+ */
+export function detectValuablePieceFork(
+  fen: string,
+  attackerColor: Color,
+  movedToSquare: Square,
+): ForkAlert | null {
+  const chess = new Chess(fen);
+  const attacker = chess.get(movedToSquare);
+  if (!attacker || attacker.color !== attackerColor) return null;
+
+  const enemyColor: Color = attackerColor === 'w' ? 'b' : 'w';
+  const af = FILE_CHARS.indexOf(movedToSquare[0]);
+  const ar = Number(movedToSquare[1]);
+
+  const attackedValuable: Array<{ square: Square; type: PieceSymbol }> = [];
+
+  const pushIfValuableEnemy = (f: number, r: number): boolean => {
+    if (f < 0 || f > 7 || r < 1 || r > 8) return true; // out of bounds stops rays
+    const sq = `${FILE_CHARS[f]}${r}` as Square;
+    const occ = chess.get(sq);
+    if (!occ) return false;
+    if (occ.color === enemyColor && occ.type !== 'p') {
+      attackedValuable.push({ square: sq, type: occ.type });
+    }
+    return true; // occupied square stops sliding rays
+  };
+
+  if (attacker.type === 'n') {
+    for (const [df, dr] of KNIGHT_OFFSETS) {
+      pushIfValuableEnemy(af + df, ar + dr);
+    }
+  } else if (attacker.type === 'p') {
+    const dir = attackerColor === 'w' ? 1 : -1;
+    pushIfValuableEnemy(af - 1, ar + dir);
+    pushIfValuableEnemy(af + 1, ar + dir);
+  } else if (attacker.type === 'k') {
+    for (const [df, dr] of ALL_RAY_DIRS) {
+      pushIfValuableEnemy(af + df, ar + dr);
+    }
+  } else {
+    const dirs =
+      attacker.type === 'b'
+        ? DIAGONAL_DIRS
+        : attacker.type === 'r'
+          ? ORTHOGONAL_DIRS
+          : ALL_RAY_DIRS;
+    for (const [df, dr] of dirs) {
+      let f = af + df;
+      let r = ar + dr;
+      while (f >= 0 && f <= 7 && r >= 1 && r <= 8) {
+        if (pushIfValuableEnemy(f, r)) break;
+        f += df;
+        r += dr;
+      }
+    }
+  }
+
+  if (attackedValuable.length < 2) return null;
+
+  // Filter out false-positive "stares" for King/Rook/Queen while keeping all real tactical forks
+  const attackerVal = FORK_PIECE_VALUE[attacker.type];
+  let qualifiedTargets = attackedValuable;
+
+  if (attacker.type === 'k') {
+    qualifiedTargets = attackedValuable.filter(
+      (t) => !isSquareAttackedByColor(chess, t.square, enemyColor),
+    );
+  } else if (attacker.type === 'r' || attacker.type === 'q') {
+    const hasKingTarget = attackedValuable.some((t) => t.type === 'k');
+    if (!hasKingTarget) {
+      qualifiedTargets = attackedValuable.filter(
+        (t) =>
+          FORK_PIECE_VALUE[t.type] >= attackerVal ||
+          !isSquareAttackedByColor(chess, t.square, enemyColor),
+      );
+    }
+  }
+
+  if (qualifiedTargets.length < 2) return null;
+
+  return {
+    id: nextId('fork_auto'),
+    knightSquare: movedToSquare,
+    targets: qualifiedTargets.map((t) => t.square),
+    color: attackerColor,
+  };
+}
+
 /**
  * Detects a non-checkmate Check state (`chess.inCheck() && !chess.isCheckmate()`),
  * and ray-casts along all 4 diagonals from the checked King to find if an enemy

@@ -4,6 +4,7 @@ import {
   applyMove,
   canApplyUpgrade,
   createInitialGameState,
+  detectValuablePieceFork,
   getEligibleSquaresForUpgrade,
   getLegalMovesForSquare,
   hasModifier,
@@ -550,6 +551,63 @@ describe('Tactical Upgrade Chess Engine', () => {
       let state = createInitialGameState({ fen });
       state = applyMove(state, 'b1', 'c3');
       expect(state.forkAlert).toBeNull();
+    });
+
+    it('detectValuablePieceFork detects Knight, Pawn, and Queen valuable forks for both sides while ignoring 2-pawn non-valuable attacks', () => {
+      // 1) White Knight Royal Fork (King e8 + Rook a8)
+      const whiteKnightFork = detectValuablePieceFork(
+        'r3k3/2N5/8/8/8/8/8/4K3 b - - 1 1',
+        'w',
+        'c7',
+      );
+      expect(whiteKnightFork).not.toBeNull();
+      expect(whiteKnightFork?.knightSquare).toBe('c7');
+      expect(whiteKnightFork?.color).toBe('w');
+      expect(whiteKnightFork?.targets.sort()).toEqual(['a8', 'e8']);
+
+      // 2) Black Knight Fork (White Queen d1 + White Rook h1 via Knight on f2)
+      const blackKnightFork = detectValuablePieceFork(
+        '4k3/8/8/8/8/8/5n2/K2Q3R w - - 1 1',
+        'b',
+        'f2',
+      );
+      expect(blackKnightFork).not.toBeNull();
+      expect(blackKnightFork?.color).toBe('b');
+      expect(blackKnightFork?.targets.sort()).toEqual(['d1', 'h1']);
+
+      // 3) Pawn Fork (White Pawn on d5 forks Black Knight c6 + Black Bishop e6)
+      const pawnFork = detectValuablePieceFork(
+        '4k3/8/2n1b3/3P4/8/8/8/4K3 b - - 1 1',
+        'w',
+        'd5',
+      );
+      expect(pawnFork).not.toBeNull();
+      expect(pawnFork?.targets.sort()).toEqual(['c6', 'e6']);
+
+      // 4) Queen Royal Fork (White Queen on a4 checks Black King e8 + attacks Black Knight a5)
+      const queenRoyalFork = detectValuablePieceFork(
+        '4k3/8/8/n7/Q7/8/8/4K3 b - - 1 1',
+        'w',
+        'a4',
+      );
+      expect(queenRoyalFork).not.toBeNull();
+      expect(queenRoyalFork?.targets.sort()).toEqual(['a5', 'e8']);
+
+      // 5) Knight only attacking two Pawns (e5 + g5) is NOT a valuable fork
+      const twoPawnsOnly = detectValuablePieceFork(
+        '4k3/8/8/4p1p1/8/5N2/8/4K3 b - - 1 1',
+        'w',
+        'f3',
+      );
+      expect(twoPawnsOnly).toBeNull();
+
+      // 6) Queen staring at two defended minor pieces (no King, both defended by pawns) -> null
+      const defendedMinors = detectValuablePieceFork(
+        '4k3/3p1p2/2n1b3/8/3Q4/8/8/4K3 b - - 1 1',
+        'w',
+        'd4',
+      );
+      expect(defendedMinors).toBeNull();
     });
   });
 

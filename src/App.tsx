@@ -27,6 +27,7 @@ import { gameReducer } from './logic/aiAdapter';
 import {
   canApplyUpgrade,
   createInitialGameState,
+  detectValuablePieceFork,
   getEligibleSquaresForUpgrade,
   getLegalMovesForSquare,
   hasModifier,
@@ -200,6 +201,8 @@ export function App() {
   const pieceMoveTimersRef = useRef<number[]>([]);
   const rookDustTimersRef = useRef<number[]>([]);
   const forkTauntTimerRef = useRef<number | null>(null);
+  const autoForkDelayTimerRef = useRef<number | null>(null);
+  const lastAutoForkMoveKeyRef = useRef<string | null>(null);
   const checkFxTimerRef = useRef<number | null>(null);
   const heroicFxTimerRef = useRef<number | null>(null);
   const checkmateModalTimerRef = useRef<number | null>(null);
@@ -322,6 +325,9 @@ export function App() {
       clearAllFreezeTimers();
       if (forkTauntTimerRef.current !== null) {
         window.clearTimeout(forkTauntTimerRef.current);
+      }
+      if (autoForkDelayTimerRef.current !== null) {
+        window.clearTimeout(autoForkDelayTimerRef.current);
       }
       if (checkFxTimerRef.current !== null) {
         window.clearTimeout(checkFxTimerRef.current);
@@ -765,12 +771,69 @@ export function App() {
     [isAnimating, isBotControllingTurn],
   );
 
+  // Manual FORK TAUNT! button is shown ONLY in 2P mode; in VS BOT modes FORK!!! triggers automatically
   const showForkTauntButton = Boolean(
-    state.forkAlert &&
+    gameMode === '2p' &&
+      state.forkAlert &&
       state.forkAlert.id !== usedForkAlertId &&
       !state.gameOver &&
       !isAnimating,
   );
+
+  // Auto-trigger FORK!!! in VS BOT modes (for both bot and human forks), strictly once per move,
+  // with a ~200ms post-animation delay so it never clashes with piece movement/capture animations.
+  useEffect(() => {
+    if (autoForkDelayTimerRef.current !== null) {
+      window.clearTimeout(autoForkDelayTimerRef.current);
+      autoForkDelayTimerRef.current = null;
+    }
+    if (gameMode === '2p' || state.gameOver || isAnimating) return;
+    if (!state.lastMove || state.lastMove.intercepted) return;
+
+    const moveKey = `${state.stats.totalMoves}:${state.lastMove.from}-${state.lastMove.to}`;
+    if (lastAutoForkMoveKeyRef.current === moveKey) return;
+
+    const chess = new Chess(state.fen);
+    const movedPiece = chess.get(state.lastMove.to);
+    if (!movedPiece) return;
+
+    const autoFork = detectValuablePieceFork(
+      state.fen,
+      movedPiece.color,
+      state.lastMove.to,
+    );
+    lastAutoForkMoveKeyRef.current = moveKey;
+    if (!autoFork) return;
+
+    autoForkDelayTimerRef.current = window.setTimeout(() => {
+      autoForkDelayTimerRef.current = null;
+      setActiveForkTaunt(autoFork);
+      setShakeKey((k) => k + 1);
+      soundEngine.playForkTaunt();
+
+      if (forkTauntTimerRef.current !== null) {
+        window.clearTimeout(forkTauntTimerRef.current);
+      }
+      forkTauntTimerRef.current = window.setTimeout(() => {
+        setActiveForkTaunt(null);
+        forkTauntTimerRef.current = null;
+      }, 1450);
+    }, 200);
+
+    return () => {
+      if (autoForkDelayTimerRef.current !== null) {
+        window.clearTimeout(autoForkDelayTimerRef.current);
+        autoForkDelayTimerRef.current = null;
+      }
+    };
+  }, [
+    gameMode,
+    state.fen,
+    state.lastMove,
+    state.stats.totalMoves,
+    state.gameOver,
+    isAnimating,
+  ]);
 
   const handleTriggerForkTaunt = useCallback(() => {
     soundEngine.unlock();
@@ -881,6 +944,11 @@ export function App() {
       setActiveHeroicFx(null);
       lastCheckAlertIdRef.current = null;
       lastHeroicAlertIdRef.current = null;
+      lastAutoForkMoveKeyRef.current = null;
+      if (autoForkDelayTimerRef.current !== null) {
+        window.clearTimeout(autoForkDelayTimerRef.current);
+        autoForkDelayTimerRef.current = null;
+      }
       if (forkTauntTimerRef.current !== null) {
         window.clearTimeout(forkTauntTimerRef.current);
         forkTauntTimerRef.current = null;
