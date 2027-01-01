@@ -1912,22 +1912,18 @@
 @keyframes medusaStatueShatter {
   0%, 20% {
     opacity: 1;
-    filter: grayscale(1) contrast(1.4) brightness(0.9);
     transform: translateY(0px) rotate(0deg) scale(1);
   }
   58% {
     opacity: 0.95;
-    filter: grayscale(1) contrast(1.4) brightness(0.9);
     transform: translateY(8px) rotate(85deg) scale(0.94);
   }
   84% {
     opacity: 0.45;
-    filter: grayscale(1) contrast(1.4) brightness(0.9);
     transform: translateY(10px) rotate(88deg) scale(0.74);
   }
   100% {
     opacity: 0;
-    filter: grayscale(1) contrast(1.4) brightness(0.9);
     transform: translateY(12px) rotate(90deg) scale(0.5);
   }
 }
@@ -1955,11 +1951,9 @@
 @keyframes medusaPetrifyClimb {
   0% {
     clip-path: inset(100% 0 0 0);
-    filter: grayscale(1) contrast(1.4) brightness(0.9);
   }
   100% {
     clip-path: inset(0% 0 0 0);
-    filter: grayscale(1) contrast(1.4) brightness(0.9);
   }
 }
 

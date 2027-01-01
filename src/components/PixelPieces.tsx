@@ -190,11 +190,31 @@ const CHARRED_PIECE_PALETTE: Record<string, string> = {
   A: '#71717a', // dull ash detail
 };
 
+const STONE_PIECE_PALETTES: Record<Color, Record<string, string>> = {
+  // White piece petrified: crisp medium-dark granite gray (#71717a - #52525b)
+  w: {
+    O: '#18181b',
+    H: '#a1a1aa',
+    M: '#71717a',
+    S: '#52525b',
+    A: '#d4d4d8',
+  },
+  // Black piece petrified: unmistakably distinct dark-gray stone statue (#6b7280 / #52525b) with bright stone bevels
+  b: {
+    O: '#18181b',
+    H: '#d4d4d8',
+    M: '#6b7280',
+    S: '#52525b',
+    A: '#a1a1aa',
+  },
+};
+
 interface PixelPieceSvgProps {
   type: PieceSymbol;
   color: Color;
   ice?: boolean;
   charred?: boolean;
+  stone?: boolean;
   className?: string;
 }
 
@@ -203,15 +223,22 @@ export const PixelPieceSvg: React.FC<PixelPieceSvgProps> = ({
   color,
   ice = false,
   charred = false,
+  stone = false,
   className = 'w-full h-full',
 }) => {
   const rects = useMemo(
     () =>
       buildRunLengthRects(
         PIECE_SPRITES[type],
-        ice ? ICE_PIECE_PALETTE : charred ? CHARRED_PIECE_PALETTE : PALETTES[color],
+        ice
+          ? ICE_PIECE_PALETTE
+          : charred
+            ? CHARRED_PIECE_PALETTE
+            : stone
+              ? STONE_PIECE_PALETTES[color]
+              : PALETTES[color],
       ),
-    [type, color, ice, charred],
+    [type, color, ice, charred, stone],
   );
 
   return (

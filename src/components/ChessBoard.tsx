@@ -1671,33 +1671,54 @@ export const ChessBoard: React.FC<ChessBoardProps> = ({
                               {/* Bottom-to-top climbing stone petrification mask (`clip-path: inset(100%->0%)`) */}
                               <div
                                 data-testid="medusa-petrified-target"
+                                data-stone-color={pieceMoveSequence.capturedColor}
                                 className="absolute inset-0 z-10 animate-medusa-petrify-climb"
                               >
                                 <PixelPieceSvg
                                   type={pieceMoveSequence.capturedPiece}
                                   color={pieceMoveSequence.capturedColor}
+                                  stone
                                 />
                                 <svg
                                   viewBox="0 0 16 16"
                                   shapeRendering="crispEdges"
                                   className="absolute inset-0 w-full h-full"
                                 >
+                                  {/* Fine light-gray stone crack bevels (#a1a1aa) + dark fissures (#18181b) */}
+                                  <path
+                                    d="M7.6 3 L6.6 6 L9.6 8 L7.6 12"
+                                    fill="none"
+                                    stroke="#a1a1aa"
+                                    strokeWidth="0.9"
+                                  />
                                   <path
                                     d="M7 3 L6 6 L9 8 L7 12"
                                     fill="none"
-                                    stroke="#1c1917"
-                                    strokeWidth="1.2"
+                                    stroke="#18181b"
+                                    strokeWidth="1.1"
+                                  />
+                                  <path
+                                    d="M11.6 5 L9.6 8 L12.6 10"
+                                    fill="none"
+                                    stroke="#a1a1aa"
+                                    strokeWidth="0.8"
                                   />
                                   <path
                                     d="M11 5 L9 8 L12 10"
                                     fill="none"
-                                    stroke="#44403c"
+                                    stroke="#27272a"
                                     strokeWidth="1"
+                                  />
+                                  <path
+                                    d="M4.6 9 L6.6 11 L5.6 14"
+                                    fill="none"
+                                    stroke="#a1a1aa"
+                                    strokeWidth="0.8"
                                   />
                                   <path
                                     d="M4 9 L6 11 L5 14"
                                     fill="none"
-                                    stroke="#292524"
+                                    stroke="#27272a"
                                     strokeWidth="1"
                                   />
                                 </svg>
@@ -1706,11 +1727,13 @@ export const ChessBoard: React.FC<ChessBoardProps> = ({
                           ) : (
                             <div
                               data-testid="medusa-petrified-target"
+                              data-stone-color={pieceMoveSequence.capturedColor}
                               className="relative w-[82%] h-[82%] animate-medusa-shatter"
                             >
                               <PixelPieceSvg
                                 type={pieceMoveSequence.capturedPiece}
                                 color={pieceMoveSequence.capturedColor}
+                                stone
                               />
                               <svg
                                 viewBox="0 0 16 16"
@@ -1718,15 +1741,39 @@ export const ChessBoard: React.FC<ChessBoardProps> = ({
                                 className="absolute inset-0 w-full h-full"
                               >
                                 <path
+                                  d="M7.6 3 L6.6 6 L9.6 8 L7.6 12"
+                                  fill="none"
+                                  stroke="#a1a1aa"
+                                  strokeWidth="0.9"
+                                />
+                                <path
                                   d="M7 3 L6 6 L9 8 L7 12"
                                   fill="none"
-                                  stroke="#1c1917"
-                                  strokeWidth="1.2"
+                                  stroke="#18181b"
+                                  strokeWidth="1.1"
+                                />
+                                <path
+                                  d="M11.6 5 L9.6 8 L12.6 10"
+                                  fill="none"
+                                  stroke="#a1a1aa"
+                                  strokeWidth="0.8"
                                 />
                                 <path
                                   d="M11 5 L9 8 L12 10"
                                   fill="none"
-                                  stroke="#44403c"
+                                  stroke="#27272a"
+                                  strokeWidth="1"
+                                />
+                                <path
+                                  d="M4.6 9 L6.6 11 L5.6 14"
+                                  fill="none"
+                                  stroke="#a1a1aa"
+                                  strokeWidth="0.8"
+                                />
+                                <path
+                                  d="M4 9 L6 11 L5 14"
+                                  fill="none"
+                                  stroke="#27272a"
                                   strokeWidth="1"
                                 />
                               </svg>
