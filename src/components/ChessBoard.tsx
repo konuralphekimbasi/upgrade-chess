@@ -2308,11 +2308,11 @@ export const ChessBoard: React.FC<ChessBoardProps> = ({
                         <PixelPieceSvg type="r" color={color} />
                       </div>
 
-                      {/* 2 Spinning Pixel Wheels + Metal Axle Undercarriage */}
+                      {/* 2 Spinning Medieval Wooden Chariot Wheels + Thin Wood/Iron Axle */}
                       {showWheels && (
                         <div
                           data-testid="rook-wheels"
-                          className={`absolute -bottom-1 left-[12%] right-[12%] flex items-center justify-between ${
+                          className={`absolute -bottom-1.5 left-[8%] right-[8%] flex items-center justify-between ${
                             phase === 'rook_wheels'
                               ? 'animate-wheels-deploy'
                               : phase === 'rook_retract'
@@ -2320,17 +2320,17 @@ export const ChessBoard: React.FC<ChessBoardProps> = ({
                                 : ''
                           }`}
                         >
-                          {/* Connecting horizontal steel axle bar */}
-                          <span className="absolute left-2 right-2 top-1/2 -translate-y-1/2 h-[3px] bg-[#94a3b8] border-y border-[#06040d]" />
+                          {/* Slim dark wood & iron connecting axle bar */}
+                          <span className="absolute left-2.5 right-2.5 top-1/2 -translate-y-1/2 h-[2px] bg-[#78350f] border-y border-[#27272a]" />
                           <span
-                            className={`relative z-10 w-3.5 h-3.5 sm:w-4 sm:h-4 ${
+                            className={`relative z-10 w-4 h-4 sm:w-5 sm:h-5 ${
                               isRolling ? 'animate-wheel-spin' : ''
                             }`}
                           >
                             <PixelWheelSvg className="w-full h-full" />
                           </span>
                           <span
-                            className={`relative z-10 w-3.5 h-3.5 sm:w-4 sm:h-4 ${
+                            className={`relative z-10 w-4 h-4 sm:w-5 sm:h-5 ${
                               isRolling ? 'animate-wheel-spin' : ''
                             }`}
                           >

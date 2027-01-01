@@ -530,26 +530,37 @@ export const PixelForkIcon: React.FC<PixelIconProps> = ({ className = 'w-4 h-4' 
   renderPixelIcon(FORK_SPRITE, FORK_PALETTE, 12, 12, className);
 
 /* ============================================================================
- * 6x6 RETRO PIXEL-ART WHEEL & AXLE UNDERCARRIAGE (For Wheeled Castling Rook)
+ * 12x12 MEDIEVAL WOODEN CHARIOT WHEEL (For Wheeled Castling Rook)
+ * Thin iron outer band (#3f3f46), warm oak felloe & 4 wooden spokes
+ * (#78350f / #92400e / #b45309), open transparent gaps, and iron center hub.
  * ============================================================================ */
 const WHEEL_SPRITE = [
-  '.OOOO.',
-  'OOTTOO',
-  'OTHATO',
-  'OTAHTO',
-  'OOTTOO',
-  '.OOOO.',
+  '...OIIIIO...',
+  '..IWWLLWWI..',
+  '.IW..LW..WI.',
+  'OW...LW...WO',
+  'IW...DW...WI',
+  'ILLWDMMDWWLI',
+  'IWWDMHHMDWWI',
+  'IW...WD...WI',
+  'OW...WD...WO',
+  '.IW..WD..WI.',
+  '..IWWDDWWI..',
+  '...OIIIIO...',
 ];
 
 const WHEEL_PALETTE: Record<string, string> = {
-  O: '#06040d', // dark rubber outer rim
-  T: '#334155', // dark grey tire
-  A: '#94a3b8', // steel axle hub
-  H: '#f8fafc', // shiny spoke highlight (makes spin super visible!)
+  O: '#18181b', // dark iron corner contour / rivets
+  I: '#3f3f46', // thin iron/steel outer tire band
+  D: '#78350f', // deep oak wood shadow
+  W: '#92400e', // warm medieval oak wood
+  L: '#b45309', // sunlit oak spoke highlight (makes rotation super clear!)
+  M: '#52525b', // iron axle hub ring
+  H: '#d4d4d8', // steel center axle pin
 };
 
-export const PixelWheelSvg: React.FC<PixelIconProps> = ({ className = 'w-3 h-3' }) =>
-  renderPixelIcon(WHEEL_SPRITE, WHEEL_PALETTE, 6, 6, className);
+export const PixelWheelSvg: React.FC<PixelIconProps> = ({ className = 'w-4 h-4' }) =>
+  renderPixelIcon(WHEEL_SPRITE, WHEEL_PALETTE, 12, 12, className);
 
 /* ============================================================================
  * 16x16 PIXEL-ART GOLD MINE SPRITE (Replaces Pawn when upgraded to Altın Madeni)
