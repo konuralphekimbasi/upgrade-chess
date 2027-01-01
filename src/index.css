@@ -570,6 +570,109 @@
   animation: forkBtnBlink 0.7s steps(2) infinite;
 }
 
+/* ============================================================
+   ILLEGAL MOVE 2.4s BOTTOM-TO-TOP ICE STATUE ANIMATION
+   0.0s–0.6s (0%–25%): Bottom-to-top clip-path freeze climb
+   0.6s–1.8s (25%–75%): Stepped horizontal shiver (-2px / +2px)
+   1.8s–2.4s (75%–100%): Top-to-bottom thaw + ice droplets
+   ============================================================ */
+
+@keyframes pieceFreezeShiver {
+  0%, 24% { transform: translateX(0px); }
+  28% { transform: translateX(-2px); }
+  32% { transform: translateX(2px); }
+  36% { transform: translateX(-2px); }
+  40% { transform: translateX(2px); }
+  44% { transform: translateX(-2px); }
+  48% { transform: translateX(2px); }
+  52% { transform: translateX(-2px); }
+  56% { transform: translateX(2px); }
+  60% { transform: translateX(-2px); }
+  64% { transform: translateX(2px); }
+  68% { transform: translateX(-2px); }
+  72% { transform: translateX(2px); }
+  76%, 100% { transform: translateX(0px); }
+}
+
+@keyframes iceStatueClip {
+  0% {
+    clip-path: inset(100% 0 0 0);
+    opacity: 0.95;
+  }
+  5% {
+    clip-path: inset(80% 0 0 0);
+    opacity: 1;
+  }
+  10% {
+    clip-path: inset(60% 0 0 0);
+    opacity: 1;
+  }
+  15% {
+    clip-path: inset(40% 0 0 0);
+    opacity: 1;
+  }
+  20% {
+    clip-path: inset(20% 0 0 0);
+    opacity: 1;
+  }
+  25% {
+    clip-path: inset(0% 0 0 0);
+    opacity: 1;
+  }
+  75% {
+    clip-path: inset(0% 0 0 0);
+    opacity: 1;
+  }
+  81% {
+    clip-path: inset(25% 0 0 0);
+    opacity: 0.92;
+  }
+  88% {
+    clip-path: inset(55% 0 0 0);
+    opacity: 0.72;
+  }
+  94% {
+    clip-path: inset(82% 0 0 0);
+    opacity: 0.4;
+  }
+  100% {
+    clip-path: inset(100% 0 0 0);
+    opacity: 0;
+  }
+}
+
+@keyframes iceThawDroplet {
+  0% {
+    opacity: 0;
+    transform: translate(0, 0) scale(1);
+  }
+  10% {
+    opacity: 1;
+    transform: translate(calc(var(--dx) * 0.2), calc(var(--dy) * 0.2)) scale(1);
+  }
+  70% {
+    opacity: 0.9;
+    transform: translate(calc(var(--dx) * 0.8), calc(var(--dy) * 0.85)) scale(0.85);
+  }
+  100% {
+    opacity: 0;
+    transform: translate(var(--dx), var(--dy)) scale(0.4);
+  }
+}
+
+.animate-piece-freeze {
+  animation: pieceFreezeShiver 2.4s steps(1) forwards;
+}
+
+.animate-ice-statue {
+  animation: iceStatueClip 2.4s steps(1) forwards;
+}
+
+.animate-ice-droplet {
+  opacity: 0;
+  animation: iceThawDroplet 0.6s steps(4) 1.8s forwards;
+}
+
 /* Retro square scrollbar */
 ::-webkit-scrollbar {
   width: 8px;

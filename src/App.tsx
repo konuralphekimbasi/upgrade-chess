@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useReducer, useRef, useState } from 'react';
 import { Chess, type Square } from 'chess.js';
 import { ArrowUpDown, BookOpen, Palette, RotateCcw } from 'lucide-react';
-import { ChessBoard } from './components/ChessBoard';
+import { ChessBoard, type FrozenSquareEntry } from './components/ChessBoard';
 import { MarketPanel } from './components/MarketPanel';
 import { QuickMarketBar } from './components/QuickMarketBar';
 import { PlayerStatusPanel } from './components/PlayerStatusPanel';
@@ -47,6 +47,7 @@ interface PendingPromotion {
 
 const SNIPER_AIM_MS = 210;
 const SNIPER_TOTAL_MS = 450;
+const FREEZE_DURATION_MS = 2400;
 
 export function App() {
   const [state, dispatch] = useReducer(gameReducer, undefined, () =>
@@ -66,6 +67,7 @@ export function App() {
   const [quickBarDismissedKey, setQuickBarDismissedKey] = useState<string | null>(null);
   const [activeForkTaunt, setActiveForkTaunt] = useState<ForkAlert | null>(null);
   const [usedForkAlertId, setUsedForkAlertId] = useState<string | null>(null);
+  const [frozenSquares, setFrozenSquares] = useState<Record<string, FrozenSquareEntry>>({});
 
   const [visibleToasts, setVisibleToasts] = useState<ToastNotification[]>([]);
   const [activeEffects, setActiveEffects] = useState<BoardEffect[]>([]);
@@ -75,6 +77,8 @@ export function App() {
   const prevTurnRef = useRef(state.turn);
   const sniperTimersRef = useRef<number[]>([]);
   const forkTauntTimerRef = useRef<number | null>(null);
+  const freezeTimersRef = useRef<Record<string, number>>({});
+  const freezeSeqRef = useRef(0);
   const lastMoveWasSniperRef = useRef<{ blocked: boolean; pierced: boolean } | null>(null);
 
   const clearSniperTimers = useCallback(() => {
@@ -84,14 +88,70 @@ export function App() {
     sniperTimersRef.current = [];
   }, []);
 
+  const clearAllFreezeTimers = useCallback(() => {
+    for (const timerId of Object.values(freezeTimersRef.current)) {
+      window.clearTimeout(timerId);
+    }
+    freezeTimersRef.current = {};
+  }, []);
+
+  const clearFreezeForSquares = useCallback((...squares: Square[]) => {
+    let changed = false;
+    for (const sq of squares) {
+      if (freezeTimersRef.current[sq] !== undefined) {
+        window.clearTimeout(freezeTimersRef.current[sq]);
+        delete freezeTimersRef.current[sq];
+        changed = true;
+      }
+    }
+    if (changed) {
+      setFrozenSquares((prev) => {
+        const next = { ...prev };
+        for (const sq of squares) {
+          delete next[sq];
+        }
+        return next;
+      });
+    }
+  }, []);
+
+  const triggerFreeze = useCallback(
+    (square: Square, label = 'ILLEGAL MOVE') => {
+      // Restart timer cleanly if same square is clicked again while still frozen
+      if (freezeTimersRef.current[square] !== undefined) {
+        window.clearTimeout(freezeTimersRef.current[square]);
+      }
+      freezeSeqRef.current += 1;
+      const seq = freezeSeqRef.current;
+
+      setFrozenSquares((prev) => ({
+        ...prev,
+        [square]: { seq, label },
+      }));
+      soundEngine.playFreeze();
+
+      freezeTimersRef.current[square] = window.setTimeout(() => {
+        delete freezeTimersRef.current[square];
+        setFrozenSquares((prev) => {
+          if (prev[square]?.seq !== seq) return prev;
+          const next = { ...prev };
+          delete next[square];
+          return next;
+        });
+      }, FREEZE_DURATION_MS);
+    },
+    [],
+  );
+
   useEffect(() => {
     return () => {
       clearSniperTimers();
+      clearAllFreezeTimers();
       if (forkTauntTimerRef.current !== null) {
         window.clearTimeout(forkTauntTimerRef.current);
       }
     };
-  }, [clearSniperTimers]);
+  }, [clearSniperTimers, clearAllFreezeTimers]);
 
   useEffect(() => {
     soundEngine.setMuted(!soundEnabled);
@@ -301,7 +361,9 @@ export function App() {
   const handleResetGame = useCallback(() => {
     soundEngine.unlock();
     clearSniperTimers();
+    clearAllFreezeTimers();
     setSniperSequence(null);
+    setFrozenSquares({});
     lastMoveWasSniperRef.current = null;
     dispatch({ type: 'RESET_GAME' });
     setSelectedSquare(null);
@@ -318,7 +380,7 @@ export function App() {
       forkTauntTimerRef.current = null;
     }
     setShakeKey(0);
-  }, [clearSniperTimers]);
+  }, [clearSniperTimers, clearAllFreezeTimers]);
 
   const handleRejectedMarketClick = useCallback(() => {
     soundEngine.unlock();
@@ -451,6 +513,7 @@ export function App() {
 
         const matchingMove = legalMoves.find((m) => m.to === square);
         if (matchingMove) {
+          clearFreezeForSquares(selectedSquare, square);
           if (needsPromotion(state, selectedSquare, square)) {
             setPendingPromotion({ from: selectedSquare, to: square });
             return;
@@ -465,16 +528,19 @@ export function App() {
           setSelectedSquare(null);
           return;
         }
-      }
 
-      if (clickedPiece && clickedPiece.color === state.turn) {
-        // Gold Mine pawns are immobile structures: clicking shows no legal moves
-        if (hasModifier(state.pieceModifiers, square, 'gold_mine')) {
+        // Player tried moving selectedSquare to an illegal empty/enemy square -> Turn selected piece into ice statue!
+        if (!clickedPiece || clickedPiece.color !== state.turn) {
+          triggerFreeze(selectedSquare, 'ILLEGAL MOVE');
           if (!state.doubleStep) {
             setSelectedSquare(null);
           }
           return;
         }
+      }
+
+      // Clicking a friendly piece simply selects it (never freezes on initial selection!)
+      if (clickedPiece && clickedPiece.color === state.turn) {
         if (state.doubleStep && state.doubleStep.activeSquare !== square) {
           return;
         }
@@ -491,6 +557,8 @@ export function App() {
       legalMoves,
       pushLocalToast,
       triggerBishopSniperAttack,
+      triggerFreeze,
+      clearFreezeForSquares,
     ],
   );
 
@@ -679,6 +747,7 @@ export function App() {
               activeEffects={activeEffects}
               sniperSequence={sniperSequence}
               activeForkTaunt={activeForkTaunt}
+              frozenSquares={frozenSquares}
               isAnimating={isAnimating}
               shakeKey={shakeKey}
               flipped={flipped}

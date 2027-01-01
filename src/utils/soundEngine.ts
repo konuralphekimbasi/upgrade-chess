@@ -527,6 +527,42 @@ export function playForkTaunt(): void {
   });
 }
 
+/** High-frequency crystalline 8-bit ice freeze chime + frost shimmer. */
+export function playFreeze(): void {
+  if (muted) return;
+  const ctx = getAudioContext();
+  if (!ctx) return;
+
+  // Frost sparkle high-pass white noise burst
+  playNoiseBurst(ctx, {
+    duration: 0.14,
+    volume: 0.08,
+    filterType: 'highpass',
+    filterFreq: 4200,
+    filterEndFreq: 1800,
+  });
+
+  // Crystalline high-pitched triangle + sine ice arpeggio
+  const iceNotes = [1760, 2217.46, 2637.02, 3135.96]; // A6 -> C#7 -> E7 -> G7
+  iceNotes.forEach((freq, i) => {
+    playOsc(ctx, {
+      type: 'triangle',
+      startFreq: freq,
+      endFreq: freq * 0.96,
+      duration: 0.08,
+      delay: i * 0.032,
+      volume: 0.06,
+    });
+    playOsc(ctx, {
+      type: 'sine',
+      startFreq: freq * 1.5,
+      duration: 0.065,
+      delay: i * 0.032 + 0.01,
+      volume: 0.035,
+    });
+  });
+}
+
 export const soundEngine = {
   unlock: unlockAudio,
   setMuted: setSoundMuted,
@@ -540,6 +576,7 @@ export const soundEngine = {
   playMineComplete,
   playMineRaid,
   playForkTaunt,
+  playFreeze,
   playShieldBreak,
   playBuy,
   playArmorPierce,

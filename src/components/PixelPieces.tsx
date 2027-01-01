@@ -174,20 +174,30 @@ function buildRunLengthRects(
   return rects;
 }
 
+const ICE_PIECE_PALETTE: Record<string, string> = {
+  O: '#082f49', // deep glacial outline
+  H: '#ffffff', // crisp white frost highlight
+  M: '#bae6fd', // bright ice blue body
+  S: '#0284c7', // deep ice shadow
+  A: '#38bdf8', // vivid cyan crystal accent
+};
+
 interface PixelPieceSvgProps {
   type: PieceSymbol;
   color: Color;
+  ice?: boolean;
   className?: string;
 }
 
 export const PixelPieceSvg: React.FC<PixelPieceSvgProps> = ({
   type,
   color,
+  ice = false,
   className = 'w-full h-full',
 }) => {
   const rects = useMemo(
-    () => buildRunLengthRects(PIECE_SPRITES[type], PALETTES[color]),
-    [type, color],
+    () => buildRunLengthRects(PIECE_SPRITES[type], ice ? ICE_PIECE_PALETTE : PALETTES[color]),
+    [type, color, ice],
   );
 
   return (
@@ -526,13 +536,29 @@ const GOLD_MINE_PALETTES: Record<Color, Record<string, string>> = {
   },
 };
 
-export const PixelGoldMineSvg: React.FC<{ color: Color; className?: string }> = ({
-  color,
-  className = 'w-full h-full',
-}) => {
+const ICE_GOLD_MINE_PALETTE: Record<string, string> = {
+  O: '#082f49',
+  G: '#bae6fd',
+  H: '#ffffff',
+  S: '#ffffff',
+  I: '#e0f2fe',
+  W: '#38bdf8',
+  B: '#38bdf8',
+  T: '#0284c7',
+};
+
+export const PixelGoldMineSvg: React.FC<{
+  color: Color;
+  ice?: boolean;
+  className?: string;
+}> = ({ color, ice = false, className = 'w-full h-full' }) => {
   const rects = useMemo(
-    () => buildRunLengthRects(GOLD_MINE_SPRITE, GOLD_MINE_PALETTES[color]),
-    [color],
+    () =>
+      buildRunLengthRects(
+        GOLD_MINE_SPRITE,
+        ice ? ICE_GOLD_MINE_PALETTE : GOLD_MINE_PALETTES[color],
+      ),
+    [color, ice],
   );
 
   return (

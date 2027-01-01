@@ -22,6 +22,11 @@ import {
   type UpgradeType,
 } from '../types/game';
 
+export interface FrozenSquareEntry {
+  seq: number;
+  label: string;
+}
+
 interface ChessBoardProps {
   state: GameState;
   selectedSquare: Square | null;
@@ -31,6 +36,7 @@ interface ChessBoardProps {
   activeEffects: BoardEffect[];
   sniperSequence: SniperAnimationState | null;
   activeForkTaunt: ForkAlert | null;
+  frozenSquares: Record<string, FrozenSquareEntry>;
   isAnimating: boolean;
   shakeKey: number;
   flipped: boolean;
@@ -77,6 +83,15 @@ const PARTICLE_VECTORS: ReadonlyArray<{ px: string; py: string }> = [
   { px: '-30px', py: '0px' },
 ];
 
+const ICE_DROPLET_VECTORS: ReadonlyArray<{ dx: string; dy: string }> = [
+  { dx: '-18px', dy: '14px' },
+  { dx: '-10px', dy: '22px' },
+  { dx: '0px', dy: '24px' },
+  { dx: '12px', dy: '20px' },
+  { dx: '20px', dy: '12px' },
+  { dx: '-14px', dy: '-10px' },
+];
+
 /** Returns exact square center in 800x800 SVG overlay space. */
 function getSquareCenter(square: Square, flipped: boolean): { x: number; y: number } {
   const fileIdx = FILES.indexOf(square[0] as (typeof FILES)[number]);
@@ -95,6 +110,7 @@ export const ChessBoard: React.FC<ChessBoardProps> = ({
   activeEffects,
   sniperSequence,
   activeForkTaunt,
+  frozenSquares,
   isAnimating,
   shakeKey,
   flipped,
@@ -279,6 +295,7 @@ export const ChessBoard: React.FC<ChessBoardProps> = ({
                 const goldMineMax = goldMine?.maxCoins ?? GOLD_MINE_MAX_COINS;
                 const isForkTauntKnight = activeForkTaunt?.knightSquare === sq;
                 const isForkTauntTarget = forkTargetSet.has(sq);
+                const frozenEntry = piece ? frozenSquares[sq] : undefined;
 
                 return (
                   <button
@@ -288,6 +305,7 @@ export const ChessBoard: React.FC<ChessBoardProps> = ({
                     data-square={sq}
                     data-gold-mine={isGoldMinePiece ? 'true' : undefined}
                     data-gold-mine-stored={isGoldMinePiece ? String(goldMineStored) : undefined}
+                    data-frozen={frozenEntry ? String(frozenEntry.seq) : undefined}
                     title={
                       isGoldMinePiece
                         ? `${sq.toUpperCase()}: Altın Madeni (${goldMineStored}/${goldMineMax} Coin • Ele geçirilirse +${1 + goldMineStored} Coin ganimet)`
@@ -363,14 +381,17 @@ export const ChessBoard: React.FC<ChessBoardProps> = ({
                       <span className="absolute inset-1 border-4 border-[#ef4444] bg-[#ef4444]/15 pointer-events-none z-20" />
                     )}
 
-                    {/* 16x16 Pixel Art Piece OR Transformed Gold Mine Sprite */}
+                    {/* 16x16 Pixel Art Piece OR Transformed Gold Mine Sprite (+ Bottom-to-Top Ice Statue Overlay) */}
                     {piece && (
                       <div
+                        key={frozenEntry ? `piece-frozen-${frozenEntry.seq}` : 'piece-normal'}
                         className={[
                           'relative z-10 w-[82%] h-[82%] opacity-100 mix-blend-normal [isolation:isolate]',
-                          (isSelected || isForkTauntKnight) && !isGoldMinePiece
-                            ? 'animate-pixel-bounce'
-                            : '',
+                          frozenEntry
+                            ? 'animate-piece-freeze'
+                            : (isSelected || isForkTauntKnight) && !isGoldMinePiece
+                              ? 'animate-pixel-bounce'
+                              : '',
                           isRecoiling ? 'animate-pixel-recoil' : '',
                           sniperFireBurst && !sniperSequence?.willBeBlocked
                             ? 'animate-sniper-hit'
@@ -385,7 +406,64 @@ export const ChessBoard: React.FC<ChessBoardProps> = ({
                         ) : (
                           <PixelPieceSvg type={piece.type} color={piece.color} />
                         )}
+
+                        {/* Exact Piece Silhouette Ice Sculpture climbing bottom-to-top via clip-path */}
+                        {frozenEntry && (
+                          <span
+                            data-testid={`frozen-overlay-${sq}`}
+                            aria-hidden="true"
+                            className="absolute inset-0 z-20 pointer-events-none animate-ice-statue"
+                          >
+                            {isGoldMinePiece ? (
+                              <PixelGoldMineSvg color={piece.color} ice />
+                            ) : (
+                              <PixelPieceSvg type={piece.type} color={piece.color} ice />
+                            )}
+                          </span>
+                        )}
                       </div>
+                    )}
+
+                    {/* Thaw Droplets & Floating ILLEGAL MOVE Badge (Square background stays completely untouched) */}
+                    {piece && frozenEntry && (
+                      <span
+                        key={`ice-fx-${frozenEntry.seq}`}
+                        aria-hidden="true"
+                        className="absolute inset-0 z-30 pointer-events-none overflow-visible"
+                      >
+                        {/* Thaw / melt icy water pixel droplets (1.8s–2.4s) */}
+                        <span className="absolute inset-0 flex items-center justify-center">
+                          {ICE_DROPLET_VECTORS.map((vec, i) => (
+                            <span
+                              key={i}
+                              style={
+                                {
+                                  '--dx': vec.dx,
+                                  '--dy': vec.dy,
+                                } as React.CSSProperties
+                              }
+                              className={`absolute w-1.5 h-1.5 border border-[#0369a1] animate-ice-droplet ${
+                                i % 2 === 0 ? 'bg-[#bae6fd]' : 'bg-[#ffffff]'
+                              }`}
+                            />
+                          ))}
+                        </span>
+
+                        {/* Floating ILLEGAL MOVE retro pixel text */}
+                        <span
+                          data-testid={`illegal-move-label-${sq}`}
+                          className={[
+                            'absolute -top-2 z-40 whitespace-nowrap px-1.5 py-0.5 bg-[#082f49] border-2 border-[#bae6fd] text-[#f0f9ff] font-pixel-title text-[7px] sm:text-[8px] pixel-shadow-sm animate-pixel-float',
+                            fIdx === 0
+                              ? 'left-10 sm:left-14'
+                              : fIdx === 7
+                                ? '-left-2 sm:-left-4'
+                                : 'left-1/2',
+                          ].join(' ')}
+                        >
+                          {frozenEntry.label}
+                        </span>
+                      </span>
                     )}
 
                     {/* Knight FORK!!! Dual Silver Pixel Forks Overlay (separate layer, never touches piece colors) */}
