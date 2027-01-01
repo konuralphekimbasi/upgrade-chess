@@ -7,7 +7,6 @@ import {
   PixelSwordIcon,
 } from './PixelPieces';
 import {
-  COLOR_NAMES_TR,
   UPGRADE_CATALOG,
   type Color,
   type UpgradeDefinition,
@@ -48,7 +47,6 @@ const PILL_ACCENT: Record<UpgradeDefinition['accent'], string> = {
  * minimum height in its passive state so the board never jumps vertically.
  */
 export const QuickMarketBar: React.FC<QuickMarketBarProps> = ({
-  turn,
   coins,
   affordableUpgrades,
   targetingUpgrade,
@@ -72,10 +70,7 @@ export const QuickMarketBar: React.FC<QuickMarketBarProps> = ({
         <div className="flex items-center gap-2 text-xs text-[#dcfce7]">
           {ICONS[targetingUpgrade]}
           <span className="font-pixel-title text-[8px] sm:text-[9px] text-[#4ade80]">
-            {def.name.toUpperCase()} SEÇİLDİ
-          </span>
-          <span className="text-[#f5f0e1] text-[11px]">
-            — Tahtada parlayan taşını seç
+            {def.name.toUpperCase()}
           </span>
         </div>
 
@@ -105,7 +100,7 @@ export const QuickMarketBar: React.FC<QuickMarketBarProps> = ({
               <PixelCoinIcon className="w-3.5 h-3.5" />
             </span>
             <span className="font-pixel-title text-[8px] text-[#fef08a] whitespace-nowrap">
-              QUICK ({coins}):
+              QUICK MARKET
             </span>
           </div>
 
@@ -138,28 +133,19 @@ export const QuickMarketBar: React.FC<QuickMarketBarProps> = ({
     );
   }
 
-  // State 3: Compact passive placeholder (keeps constant height so the board never jumps!)
+  // State 3: Minimal passive bar (title + coin count only, constant height so board never jumps)
   return (
     <div
       data-testid="quick-market-bar"
       data-qm-state="passive"
-      className="w-full max-w-[min(540px,calc(100vh-308px))] min-h-[44px] rounded-sm bg-[#1c1816] border-[3px] border-[#3b3530] px-2.5 py-1 flex flex-wrap items-center justify-between gap-2 text-xs text-[#a8a29e]"
+      className="w-full max-w-[min(540px,calc(100vh-308px))] min-h-[44px] rounded-sm bg-[#1c1816] border-[3px] border-[#3b3530] px-2.5 py-1 flex items-center justify-between gap-2"
     >
       <div className="flex items-center gap-2">
-        <PixelCoinIcon className="w-3.5 h-3.5 opacity-75" />
+        <PixelCoinIcon className="w-3.5 h-3.5 opacity-80" />
         <span className="font-pixel-title text-[8px] text-[#eab308]">QUICK MARKET</span>
-        <span className="text-[11px]">
-          {gameOver
-            ? 'Maç sona erdi.'
-            : doubleStepActive
-              ? 'Çift Adım 2/2 devam ediyor — hamleni tamamla.'
-              : dismissedForTurn && affordableUpgrades.length > 0
-                ? `${COLOR_NAMES_TR[turn]} için bu tur gizlendi.`
-                : `${COLOR_NAMES_TR[turn]} (${coins} Coin) — 2+ Coin olunca hızlı butonlar açılır.`}
-        </span>
       </div>
 
-      {!gameOver && !doubleStepActive && dismissedForTurn && affordableUpgrades.length > 0 && (
+      {!gameOver && !doubleStepActive && dismissedForTurn && affordableUpgrades.length > 0 ? (
         <button
           type="button"
           onClick={onReopen}
@@ -167,6 +153,10 @@ export const QuickMarketBar: React.FC<QuickMarketBarProps> = ({
         >
           AÇ ({affordableUpgrades.length})
         </button>
+      ) : (
+        <span className="font-pixel-title text-[8px] text-[#a8a29e]">
+          {coins} COIN
+        </span>
       )}
     </div>
   );

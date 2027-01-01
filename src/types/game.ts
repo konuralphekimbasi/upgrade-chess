@@ -6,7 +6,7 @@ export type UpgradeType = 'shield' | 'double_step' | 'armor_piercing' | 'gold_mi
 
 export type PlayerType = 'human' | 'ai';
 
-export type BoardTheme = 'emerald' | 'slate';
+export type BoardTheme = 'vintage' | 'emerald' | 'slate';
 
 export const GOLD_MINE_MAX_COINS = 4;
 

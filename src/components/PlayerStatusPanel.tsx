@@ -27,6 +27,8 @@ interface PlayerStatusPanelProps {
   state: GameState;
   coinGainByColor: Partial<Record<Color, CoinGainBadge>>;
   inlineAlert: ToastNotification | null;
+  coinDropSeq: number;
+  onInsertCoin: () => void;
   onSkipDoubleStep: () => void;
 }
 
@@ -77,6 +79,8 @@ export const PlayerStatusPanel: React.FC<PlayerStatusPanelProps> = ({
   state,
   coinGainByColor,
   inlineAlert,
+  coinDropSeq,
+  onInsertCoin,
   onSkipDoubleStep,
 }) => {
   const whiteMines = countGoldMines(state, 'w');
@@ -101,7 +105,7 @@ export const PlayerStatusPanel: React.FC<PlayerStatusPanelProps> = ({
           />
           <div>
             <div className="font-pixel-title text-[7px] text-[#eab308] tracking-wider">
-              TUR #{state.turnNumber} • 2P COIN-OP
+              TUR #{state.turnNumber}
             </div>
             <div className="font-pixel-title text-[9px] sm:text-[10px] text-[#f5f0e1] mt-0.5 flex items-center gap-2">
               <span>SIRA: {COLOR_NAMES_TR[state.turn].toUpperCase()}</span>
@@ -114,16 +118,32 @@ export const PlayerStatusPanel: React.FC<PlayerStatusPanelProps> = ({
           </div>
         </div>
 
-        {/* Classic Illuminated Red INSERT COIN Slot Badge */}
-        <div
-          data-testid="insert-coin-badge"
-          className="arcade-coin-slot px-2 py-1 flex items-center gap-1.5 shrink-0"
+        {/* Interactive Illuminated Red INSERT COIN Slot with Clipped Coin-Drop Animation */}
+        <button
+          type="button"
+          data-testid="insert-coin-btn"
+          onClick={onInsertCoin}
+          title="Jeton at / Marketi vurgula"
+          className="arcade-coin-slot px-2.5 py-1 flex items-center gap-1.5 shrink-0 cursor-pointer relative overflow-hidden"
         >
-          <span className="w-1 h-3.5 bg-[#0c0a09] border border-[#fecaca]/60 inline-block" />
+          {/* Clipped Coin-Slit Compartment (golden coin glides straight into the vertical slit!) */}
+          <span className="relative w-3.5 h-4 flex items-center justify-center overflow-hidden shrink-0">
+            <span className="w-1 h-3.5 bg-[#0c0a09] border border-[#fecaca]/60 inline-block" />
+            {coinDropSeq > 0 && (
+              <span
+                key={coinDropSeq}
+                data-testid="coin-slot-drop"
+                aria-hidden="true"
+                className="absolute inset-0 flex items-center justify-center pointer-events-none animate-coin-drop-slot"
+              >
+                <PixelCoinIcon className="w-3.5 h-3.5" />
+              </span>
+            )}
+          </span>
           <span className="font-pixel-title text-[7px] text-[#fef9c3] tracking-tight">
             INSERT COIN
           </span>
-        </div>
+        </button>
       </div>
 
       {/* Double Step Active Callout */}
@@ -217,17 +237,13 @@ export const PlayerStatusPanel: React.FC<PlayerStatusPanelProps> = ({
                 )}
               </div>
 
-              {/* Captured pieces pixel mini-tray */}
-              <div className="mt-1.5 pt-1.5 border-t-2 border-[#332e2a] min-h-[20px] flex flex-wrap items-center gap-0.5">
-                {sortedCaptured.length === 0 ? (
-                  <span className="text-[10px] text-[#a8a29e]">Alınan taş yok</span>
-                ) : (
-                  sortedCaptured.map((piece, idx) => (
-                    <span key={`${piece}-${idx}`} className="w-3.5 h-3.5 inline-block">
-                      <PixelPieceSvg type={piece} color={capturedColor} />
-                    </span>
-                  ))
-                )}
+              {/* Captured pieces pixel mini-tray (clean empty space until pieces are captured) */}
+              <div className="mt-1.5 pt-1.5 border-t-2 border-[#332e2a] min-h-[18px] flex flex-wrap items-center gap-0.5">
+                {sortedCaptured.map((piece, idx) => (
+                  <span key={`${piece}-${idx}`} className="w-3.5 h-3.5 inline-block">
+                    <PixelPieceSvg type={piece} color={capturedColor} />
+                  </span>
+                ))}
               </div>
             </div>
           );

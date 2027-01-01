@@ -183,8 +183,110 @@
   background: linear-gradient(180deg, #ef4444 0%, #b91c1c 100%);
   border: 2px solid #1c1917;
   box-shadow:
-    inset 0 1px 0 rgba(255, 255, 255, 0.45),
+    inset 0 2px 0 rgba(255, 255, 255, 0.42),
+    inset 0 -2px 0 rgba(69, 10, 10, 0.65),
+    0 3px 0 #1c1917,
     0 0 8px rgba(239, 68, 68, 0.45);
+  transition: transform 55ms steps(2), box-shadow 55ms steps(2), filter 75ms ease;
+}
+
+.arcade-coin-slot:hover {
+  filter: brightness(1.08);
+  transform: translateY(-1px);
+}
+
+.arcade-coin-slot:active {
+  transform: translateY(2px);
+  box-shadow:
+    inset 0 2px 0 rgba(0, 0, 0, 0.25),
+    0 1px 0 #1c1917;
+}
+
+/* Golden pixel coin gliding into the vertical INSERT COIN slit (clipped by overflow-hidden) */
+@keyframes coinDropIntoSlot {
+  0% {
+    opacity: 1;
+    transform: translate(-18px, -1px) scale(1.1);
+  }
+  45% {
+    opacity: 1;
+    transform: translate(-4px, 0px) scale(1);
+  }
+  75% {
+    opacity: 1;
+    transform: translate(1px, 0px) scaleX(0.45);
+  }
+  100% {
+    opacity: 0;
+    transform: translate(5px, 0px) scaleX(0.1);
+  }
+}
+
+.animate-coin-drop-slot {
+  animation: coinDropIntoSlot 0.46s steps(6) forwards;
+}
+
+/* Gold highlight flash when INSERT COIN focuses the Upgrade Shop */
+@keyframes marketFocusPulse {
+  0% {
+    box-shadow: 0 0 0 0px rgba(250, 204, 21, 0.9), 4px 4px 0px #06040d;
+  }
+  30% {
+    box-shadow: 0 0 0 4px rgba(250, 204, 21, 0.95), 0 0 22px rgba(234, 179, 8, 0.65), 4px 4px 0px #06040d;
+  }
+  65% {
+    box-shadow: 0 0 0 2px rgba(250, 204, 21, 0.6), 4px 4px 0px #06040d;
+  }
+  100% {
+    box-shadow: 4px 4px 0px #06040d;
+  }
+}
+
+.animate-market-focus {
+  animation: marketFocusPulse 0.72s steps(5) forwards;
+}
+
+/* ============================================================
+   16-BIT VINTAGE PIXEL-TEXTURED CHESSBOARD TILES
+   Applied ONLY to isolated background <span/> tiles (pieces stay pure)
+   ============================================================ */
+
+.pixel-tile-vintage-light {
+  background-color: #e8dcc4;
+  background-image:
+    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='8' height='8' shape-rendering='crispEdges'%3E%3Crect x='0' y='0' width='1' height='1' fill='%238c6a43' fill-opacity='0.14'/%3E%3Crect x='4' y='4' width='1' height='1' fill='%238c6a43' fill-opacity='0.11'/%3E%3Crect x='7' y='0' width='1' height='1' fill='%23fffaf0' fill-opacity='0.28'/%3E%3C/svg%3E");
+  background-size: 16px 16px;
+  image-rendering: pixelated;
+  box-shadow:
+    inset 2px 2px 0 rgba(255, 250, 238, 0.58),
+    inset -2px -2px 0 rgba(118, 86, 54, 0.34),
+    inset 0 0 0 1px rgba(82, 54, 34, 0.16);
+}
+
+.pixel-tile-vintage-dark {
+  background-color: #733d2d;
+  background-image:
+    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='8' height='8' shape-rendering='crispEdges'%3E%3Crect x='0' y='0' width='1' height='1' fill='%2329100a' fill-opacity='0.24'/%3E%3Crect x='4' y='4' width='1' height='1' fill='%2329100a' fill-opacity='0.18'/%3E%3Crect x='2' y='6' width='1' height='1' fill='%23d49a74' fill-opacity='0.12'/%3E%3C/svg%3E");
+  background-size: 16px 16px;
+  image-rendering: pixelated;
+  box-shadow:
+    inset 2px 2px 0 rgba(218, 152, 112, 0.28),
+    inset -2px -2px 0 rgba(38, 15, 10, 0.52),
+    inset 0 0 0 1px rgba(24, 10, 6, 0.24);
+}
+
+.pixel-tile-bevel-light {
+  image-rendering: pixelated;
+  box-shadow:
+    inset 2px 2px 0 rgba(255, 255, 255, 0.32),
+    inset -2px -2px 0 rgba(0, 0, 0, 0.18);
+}
+
+.pixel-tile-bevel-dark {
+  image-rendering: pixelated;
+  box-shadow:
+    inset 2px 2px 0 rgba(255, 255, 255, 0.14),
+    inset -2px -2px 0 rgba(0, 0, 0, 0.32);
 }
 
 /* Subtle retro CRT scanlines (legacy helper preserved) */

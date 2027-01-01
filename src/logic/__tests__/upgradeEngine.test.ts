@@ -374,8 +374,8 @@ describe('Tactical Upgrade Chess Engine', () => {
   });
 
   describe('Secret Buff Logs (Bluffing)', () => {
-    it('does not leak square, piece name, or upgrade type in event log for Shield or Armor Piercing', () => {
-      let state = createInitialGameState({ startingScores: { w: 10, b: 0 } });
+    it('does not leak square, piece name, or upgrade type in event log for Shield, Armor Piercing, or Double Step', () => {
+      let state = createInitialGameState({ startingScores: { w: 15, b: 0 } });
       state = purchaseUpgrade(state, 'd1', 'shield');
       expect(state.logs[0].message).toBe('Beyaz gizli bir güçlendirme satın aldı.');
       expect(state.logs[0].message).not.toContain('D1');
@@ -385,6 +385,12 @@ describe('Tactical Upgrade Chess Engine', () => {
       state = purchaseUpgrade(state, 'd1', 'armor_piercing');
       expect(state.logs[0].message).toBe('Beyaz gizli bir güçlendirme satın aldı.');
       expect(state.logs[0].message).not.toContain('Zırh Delici');
+      expect(state.toasts[0].secretForColor).toBe('w');
+
+      state = purchaseUpgrade(state, 'a1', 'double_step');
+      expect(state.logs[0].message).toBe('Beyaz gizli bir güçlendirme satın aldı.');
+      expect(state.logs[0].message).not.toContain('A1');
+      expect(state.logs[0].message).not.toContain('Çift Adım');
       expect(state.toasts[0].secretForColor).toBe('w');
     });
   });

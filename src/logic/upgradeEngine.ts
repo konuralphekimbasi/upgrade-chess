@@ -517,7 +517,10 @@ export function purchaseUpgrade(
   nextModifiers[square] = [...(nextModifiers[square] ?? []), newUpgrade];
 
   const pieceName = PIECE_NAMES_TR[piece.type];
-  const isSecretUpgrade = upgradeType === 'shield' || upgradeType === 'armor_piercing';
+  const isSecretUpgrade =
+    upgradeType === 'shield' ||
+    upgradeType === 'armor_piercing' ||
+    upgradeType === 'double_step';
 
   const logEntry: GameEventLog = {
     id: nextId('log'),

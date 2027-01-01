@@ -71,8 +71,10 @@ export function App() {
   const [castlingSequence, setCastlingSequence] = useState<CastlingAnimationState | null>(null);
   const [promotionSequence, setPromotionSequence] = useState<PromotionAnimationState | null>(null);
   const [flipped, setFlipped] = useState(false);
-  const [theme, setTheme] = useState<BoardTheme>('emerald');
+  const [theme, setTheme] = useState<BoardTheme>('vintage');
   const [soundEnabled, setSoundEnabled] = useState(true);
+  const [coinDropSeq, setCoinDropSeq] = useState(0);
+  const [marketFocusSeq, setMarketFocusSeq] = useState(0);
   const [showRules, setShowRules] = useState(false);
   const [gameOverDismissed, setGameOverDismissed] = useState(false);
   const [gameOverModalReady, setGameOverModalReady] = useState(false);
@@ -89,8 +91,9 @@ export function App() {
   const [inlineAlert, setInlineAlert] = useState<ToastNotification | null>(null);
   const [activeEffects, setActiveEffects] = useState<BoardEffect[]>([]);
 
-  const isAnimating =
-    sniperSequence !== null || castlingSequence !== null || promotionSequence !== null;
+    const isAnimating =
+      sniperSequence !== null || castlingSequence !== null || promotionSequence !== null;
+    const marketWrapperRef = useRef<HTMLDivElement | null>(null);
   const lastLogIdRef = useRef<string | null>(state.logs[0]?.id ?? null);
   const lastCheckAlertIdRef = useRef<string | null>(null);
   const prevTurnRef = useRef(state.turn);
@@ -448,7 +451,9 @@ export function App() {
       soundEngine.playArmorPierce();
       window.setTimeout(() => soundEngine.playCoin(), 110);
     } else if (kinds.has('upgrade_applied')) {
-      soundEngine.playBuy();
+      setCoinDropSeq((n) => n + 1);
+      soundEngine.playCoinInsert();
+      window.setTimeout(() => soundEngine.playBuy(), 110);
     } else if (kinds.has('double_step_trigger')) {
       soundEngine.playDoubleStep();
     } else if (kinds.has('points_gain')) {
@@ -578,6 +583,8 @@ export function App() {
     setPromotionSequence(null);
     setFrozenSquares({});
     setCoinGainByColor({});
+    setCoinDropSeq(0);
+    setMarketFocusSeq(0);
     setInlineAlert(null);
     lastMoveWasSniperRef.current = null;
     lastMoveWasCastlingRef.current = false;
@@ -940,6 +947,15 @@ export function App() {
     setSelectedSquare(null);
   }, [isAnimating]);
 
+  const handleInsertCoin = useCallback(() => {
+    soundEngine.unlock();
+    soundEngine.playCoinInsert();
+    setCoinDropSeq((n) => n + 1);
+    setMarketFocusSeq((n) => n + 1);
+    setQuickBarDismissedKey(null);
+    marketWrapperRef.current?.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+  }, []);
+
   const handleToggleSound = useCallback(() => {
     soundEngine.unlock();
     setSoundEnabled((prev) => {
@@ -980,13 +996,10 @@ export function App() {
             </div>
 
             {/* Center Glowing Vintage Marquee Title */}
-            <div className="text-center min-w-0 flex-1">
-              <h1 className="font-pixel-title text-[11px] sm:text-sm md:text-base text-[#fef9c3] tracking-wider leading-tight arcade-marquee-title truncate">
+            <div className="text-center min-w-0 flex-1 py-0.5">
+              <h1 className="font-pixel-title text-xs sm:text-sm md:text-base text-[#fef9c3] tracking-wider leading-tight arcade-marquee-title truncate">
                 TACTICAL UPGRADE CHESS
               </h1>
-              <p className="font-pixel-title text-[7px] sm:text-[8px] text-[#fde68a] tracking-widest mt-0.5 truncate">
-                1988 COIN-OP • GİZLİ BLÖF • FİL SNIPER • EN PASSANT +2
-              </p>
             </div>
 
             {/* Right Vintage Marquee Badge & Lamp */}
@@ -1092,31 +1105,31 @@ export function App() {
                     onReopen={() => setQuickBarDismissedKey(null)}
                   />
 
-                  {/* Compact Vintage Cream-Trimmed Buff Instruction Strip */}
+                  {/* Compact Vintage Buff Legend (clean minimal labels) */}
                   <div className="w-full max-w-[min(540px,calc(100vh-308px))] rounded-sm bg-[#211d1a] border-2 border-[#44403c] px-2.5 py-1 flex flex-wrap items-center justify-center sm:justify-between gap-2 text-[11px] text-[#f5f0e1]">
-                    <span className="inline-flex items-center gap-1">
+                    <span className="inline-flex items-center gap-1.5">
                       <span className="w-4 h-4 bg-[#1e3a5f] border border-[#38bdf8] inline-flex items-center justify-center p-0.5">
                         <PixelShieldIcon className="w-full h-full" />
                       </span>
-                      Kalkan (Gizli)
+                      Kalkan
                     </span>
-                    <span className="inline-flex items-center gap-1">
+                    <span className="inline-flex items-center gap-1.5">
                       <span className="w-4 h-4 bg-[#422006] border border-[#eab308] inline-flex items-center justify-center p-0.5">
                         <PixelBoltIcon className="w-full h-full" />
                       </span>
-                      Çift Adım (2x)
+                      Çift Adım
                     </span>
-                    <span className="inline-flex items-center gap-1">
+                    <span className="inline-flex items-center gap-1.5">
                       <span className="w-4 h-4 bg-[#450a0a] border border-[#f87171] inline-flex items-center justify-center p-0.5">
                         <PixelSwordIcon className="w-full h-full" />
                       </span>
-                      Zırh Delici (Gizli)
+                      Zırh Delici
                     </span>
-                    <span className="inline-flex items-center gap-1">
+                    <span className="inline-flex items-center gap-1.5">
                       <span className="w-4 h-4 bg-[#052e16] border border-[#4ade80] inline-flex items-center justify-center p-0.5">
                         <PixelCoinIcon className="w-full h-full" />
                       </span>
-                      Maden (4T → +4c)
+                      Maden
                     </span>
                   </div>
                 </div>
@@ -1127,17 +1140,22 @@ export function App() {
                     state={state}
                     coinGainByColor={coinGainByColor}
                     inlineAlert={safeInlineAlert}
+                    coinDropSeq={coinDropSeq}
+                    onInsertCoin={handleInsertCoin}
                     onSkipDoubleStep={handleSkipDoubleStep}
                   />
 
-                  <MarketPanel
-                    state={state}
-                    selectedSquare={selectedSquare}
-                    targetingUpgrade={targetingUpgrade}
-                    onSelectUpgrade={handleSelectUpgrade}
-                    onCancelTargeting={() => setTargetingUpgrade(null)}
-                    onRejectedClick={handleRejectedMarketClick}
-                  />
+                  <div ref={marketWrapperRef} className="shrink-0">
+                    <MarketPanel
+                      state={state}
+                      selectedSquare={selectedSquare}
+                      targetingUpgrade={targetingUpgrade}
+                      focusPulseSeq={marketFocusSeq}
+                      onSelectUpgrade={handleSelectUpgrade}
+                      onCancelTargeting={() => setTargetingUpgrade(null)}
+                      onRejectedClick={handleRejectedMarketClick}
+                    />
+                  </div>
 
                   <EventLogPanel logs={state.logs} />
                 </aside>
@@ -1159,12 +1177,9 @@ export function App() {
             >
               <span className="w-4 h-4 rounded-full bg-gradient-to-b from-[#f87171] via-[#dc2626] to-[#7f1d1d] border border-[#1c1917] shadow-[inset_0_2px_2px_rgba(255,255,255,0.5),0_2px_3px_#000]" />
             </div>
-            <div className="px-2 py-0.5 bg-[#f5f0e1] border-2 border-[#1c1917] pixel-shadow-sm">
+            <div className="px-2 py-1 bg-[#f5f0e1] border-2 border-[#1c1917] pixel-shadow-sm">
               <div className="font-pixel-title text-[7px] text-[#991b1b] tracking-wider">
                 CONTROL DECK
-              </div>
-              <div className="font-pixel-title text-[6px] text-[#292524] mt-0.5">
-                2P PASS &amp; PLAY
               </div>
             </div>
           </div>
@@ -1184,13 +1199,13 @@ export function App() {
 
             <button
               type="button"
-              onClick={() => setTheme((t) => (t === 'emerald' ? 'slate' : 'emerald'))}
+              onClick={() => setTheme((t) => (t === 'vintage' ? 'emerald' : 'vintage'))}
               title="Tahta temasını değiştir"
               className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-[#44403c] hover:bg-[#57534e] border-2 border-[#1c1917] text-[#f5f0e1] text-xs font-bold arcade-btn cursor-pointer"
             >
               <Palette className="w-3.5 h-3.5 text-[#facc15]" />
               <span className="hidden sm:inline">
-                {theme === 'emerald' ? 'Zümrüt Tahta' : 'Arduvaz Tahta'}
+                {theme === 'vintage' ? 'Vintage Tahta' : 'Zümrüt Tahta'}
               </span>
             </button>
 

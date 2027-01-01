@@ -8,7 +8,6 @@ import {
   PixelSwordIcon,
 } from './PixelPieces';
 import {
-  COLOR_NAMES_TR,
   UPGRADE_LIST,
   type GameState,
   type UpgradeDefinition,
@@ -20,6 +19,7 @@ interface MarketPanelProps {
   state: GameState;
   selectedSquare: Square | null;
   targetingUpgrade: UpgradeType | null;
+  focusPulseSeq?: number;
   onSelectUpgrade: (upgradeType: UpgradeType) => void;
   onCancelTargeting: () => void;
   onRejectedClick: () => void;
@@ -71,6 +71,7 @@ export const MarketPanel: React.FC<MarketPanelProps> = ({
   state,
   selectedSquare,
   targetingUpgrade,
+  focusPulseSeq = 0,
   onSelectUpgrade,
   onCancelTargeting,
   onRejectedClick,
@@ -98,34 +99,27 @@ export const MarketPanel: React.FC<MarketPanelProps> = ({
 
   return (
     <section
+      key={focusPulseSeq > 0 ? `market-focus-${focusPulseSeq}` : 'market-static'}
       data-testid="market-panel"
       data-has-affordable={hasAffordableUpgrade ? 'true' : 'false'}
       className={`shrink-0 rounded-sm bg-[#211d1a] border-[3px] p-2 pixel-shadow transition-colors ${
         hasAffordableUpgrade ? 'border-[#eab308]' : 'border-[#57534e]'
-      }`}
+      } ${focusPulseSeq > 0 ? 'animate-market-focus' : ''}`}
     >
       <div className="flex items-center justify-between gap-2 mb-1.5 pb-1.5 border-b-2 border-[#3b3530]">
         <div className="flex items-center gap-2">
           <div className="p-1 bg-[#450a0a] border-2 border-[#eab308]">
             <PixelCoinIcon className="w-4 h-4" />
           </div>
-          <div>
-            <div className="flex items-center gap-2">
-              <h2 className="font-pixel-title text-[10px] text-[#f5f0e1] tracking-wide">
-                UPGRADE SHOP
-              </h2>
-              {hasAffordableUpgrade && (
-                <span className="px-1.5 py-0.5 bg-[#422006] border border-[#eab308] text-[#facc15] font-pixel-title text-[7px] animate-pixel-target">
-                  {affordableCount} HAZIR!
-                </span>
-              )}
-            </div>
-            <p className="text-[11px] text-[#d6cfc2]">
-              Aktif:{' '}
-              <span className="text-[#facc15] font-bold">
-                {COLOR_NAMES_TR[state.turn]}
+          <div className="flex items-center gap-2">
+            <h2 className="font-pixel-title text-[10px] text-[#f5f0e1] tracking-wide">
+              UPGRADE SHOP
+            </h2>
+            {hasAffordableUpgrade && (
+              <span className="px-1.5 py-0.5 bg-[#422006] border border-[#eab308] text-[#facc15] font-pixel-title text-[7px] animate-pixel-target">
+                {affordableCount} HAZIR!
               </span>
-            </p>
+            )}
           </div>
         </div>
 

@@ -1067,6 +1067,56 @@ export function playFreeze(): void {
   });
 }
 
+/**
+ * Metallic, bright 8-bit arcade coin-drop ("tık-çınnn / bling!") when clicking
+ * INSERT COIN or spending coins on an Upgrade.
+ */
+export function playCoinInsert(): void {
+  runSfx('playCoinInsert', (ctx) => {
+    // 1) Crisp metallic slot entry click ("tık!")
+    playNoiseBurst(ctx, {
+      duration: 0.032,
+      delay: 0,
+      volume: 0.24,
+      filterType: 'highpass',
+      filterFreq: 3400,
+    });
+    playOsc(ctx, {
+      type: 'square',
+      startFreq: 1975.53, // B6 metallic ping
+      endFreq: 1318.51,
+      duration: 0.045,
+      delay: 0,
+      volume: 0.24,
+      rampMode: 'step',
+    });
+
+    // 2) Classic gleaming arcade coin-op double chime ("çınnn-bling!")
+    playOsc(ctx, {
+      type: 'square',
+      startFreq: 987.77, // B5
+      duration: 0.075,
+      delay: 0.055,
+      volume: 0.3,
+    });
+    playOsc(ctx, {
+      type: 'square',
+      startFreq: 1318.51, // E6
+      duration: 0.26,
+      delay: 0.125,
+      volume: 0.32,
+    });
+    // High metallic harmonic shimmer tail
+    playOsc(ctx, {
+      type: 'sine',
+      startFreq: 2637.02, // E7 shimmer
+      duration: 0.28,
+      delay: 0.13,
+      volume: 0.2,
+    });
+  });
+}
+
 export const soundEngine = {
   unlock: unlockAudio,
   setMuted: setSoundMuted,
@@ -1077,6 +1127,7 @@ export const soundEngine = {
   playSniperLock,
   playBishopSniper,
   playCoin,
+  playCoinInsert,
   playEnPassant,
   playMineComplete,
   playMineRaid,

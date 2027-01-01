@@ -60,15 +60,21 @@ const THEME_CLASSES: Record<
   BoardTheme,
   { light: string; dark: string; lightText: string; darkText: string }
 > = {
+  vintage: {
+    light: 'pixel-tile-vintage-light',
+    dark: 'pixel-tile-vintage-dark',
+    lightText: 'text-[#5c2f22]',
+    darkText: 'text-[#f2e6cf]',
+  },
   emerald: {
-    light: 'bg-[#d4ead0]',
-    dark: 'bg-[#2a664c]',
+    light: 'bg-[#d4ead0] pixel-tile-bevel-light',
+    dark: 'bg-[#2a664c] pixel-tile-bevel-dark',
     lightText: 'text-[#21523d]',
     darkText: 'text-[#d4ead0]',
   },
   slate: {
-    light: 'bg-[#c4cbe0]',
-    dark: 'bg-[#393d63]',
+    light: 'bg-[#c4cbe0] pixel-tile-bevel-light',
+    dark: 'bg-[#393d63] pixel-tile-bevel-dark',
     lightText: 'text-[#272a47]',
     darkText: 'text-[#d8def2]',
   },
@@ -328,14 +334,19 @@ export const ChessBoard: React.FC<ChessBoardProps> = ({
                 const hasArmorPiercing = modifiers.some((m) => m.type === 'armor_piercing');
                 const goldMine = modifiers.find((m) => m.type === 'gold_mine');
 
-                // SECRET BLUFF RULE: Shield & Armor Piercing are ONLY visible to the piece's owner during their own turn!
+                // SECRET BLUFF RULE: Shield, Armor Piercing & Double Step are ONLY visible to the piece's owner during their own turn!
                 const isOwnerActiveTurn = Boolean(piece && piece.color === state.turn);
                 const visibleShield = hasShield && isOwnerActiveTurn;
+                const visibleDoubleStep = hasDoubleStep && isOwnerActiveTurn;
                 const visibleArmorPiercing = hasArmorPiercing && isOwnerActiveTurn;
 
                 // Tooltip also strictly filters secret buffs so opponent hovering leaks zero info
                 const visibleModifiersForTooltip = modifiers.filter((m) => {
-                  if (m.type === 'shield' || m.type === 'armor_piercing') {
+                  if (
+                    m.type === 'shield' ||
+                    m.type === 'armor_piercing' ||
+                    m.type === 'double_step'
+                  ) {
                     return isOwnerActiveTurn;
                   }
                   return true;
@@ -371,7 +382,11 @@ export const ChessBoard: React.FC<ChessBoardProps> = ({
                 const mineRaidFx = sqEffects.find((fx) => fx.kind === 'gold_mine_raid');
                 const upgradeFx = sqEffects.find((fx) => {
                   if (fx.kind !== 'upgrade_applied') return false;
-                  if (fx.upgradeType === 'shield' || fx.upgradeType === 'armor_piercing') {
+                  if (
+                    fx.upgradeType === 'shield' ||
+                    fx.upgradeType === 'armor_piercing' ||
+                    fx.upgradeType === 'double_step'
+                  ) {
                     return isOwnerActiveTurn;
                   }
                   return true;
@@ -380,7 +395,9 @@ export const ChessBoard: React.FC<ChessBoardProps> = ({
                   if (!fx.label || fx.kind === 'en_passant') return false;
                   if (
                     fx.kind === 'upgrade_applied' &&
-                    (fx.upgradeType === 'shield' || fx.upgradeType === 'armor_piercing')
+                    (fx.upgradeType === 'shield' ||
+                      fx.upgradeType === 'armor_piercing' ||
+                      fx.upgradeType === 'double_step')
                   ) {
                     return isOwnerActiveTurn;
                   }
@@ -681,9 +698,10 @@ export const ChessBoard: React.FC<ChessBoardProps> = ({
                       </span>
                     )}
 
-                    {piece && hasDoubleStep && (
+                    {piece && visibleDoubleStep && (
                       <span
-                        title="Çift Adım Hazır"
+                        data-testid={`buff-double-step-${sq}`}
+                        title="Çift Adım"
                         className={`absolute top-0.5 left-0.5 z-20 flex items-center justify-center w-4 h-4 sm:w-5 sm:h-5 bg-[#291b07] border-2 border-[#facc15] p-0.5 ${
                           isDoubleStepActive ? 'animate-pixel-bounce' : ''
                         }`}
