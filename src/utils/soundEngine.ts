@@ -3,9 +3,15 @@
  * Handles browser autoplay policy via unlockAudio() on first user gesture.
  */
 
+interface ActiveFreezeSession {
+  bus: GainNode;
+  sources: AudioScheduledSourceNode[];
+}
+
 let audioCtx: AudioContext | null = null;
 let noiseBuffer: AudioBuffer | null = null;
 let muted = false;
+let activeFreezeSession: ActiveFreezeSession | null = null;
 
 function getAudioContext(): AudioContext | null {
   if (typeof window === 'undefined') return null;
@@ -53,8 +59,43 @@ export function unlockAudio(): void {
   }
 }
 
+export function stopFreeze(): void {
+  const session = activeFreezeSession;
+  if (!session) return;
+  activeFreezeSession = null;
+
+  const ctx = audioCtx;
+  if (ctx) {
+    try {
+      const now = ctx.currentTime;
+      session.bus.gain.cancelScheduledValues(now);
+      session.bus.gain.setValueAtTime(Math.max(0.0001, session.bus.gain.value), now);
+      session.bus.gain.exponentialRampToValueAtTime(0.0001, now + 0.012);
+    } catch {
+      // Ignore Web Audio state errors on closed contexts
+    }
+  }
+
+  for (const src of session.sources) {
+    try {
+      src.stop();
+      src.disconnect();
+    } catch {
+      // Already stopped
+    }
+  }
+  try {
+    session.bus.disconnect();
+  } catch {
+    // Ignore disconnect errors
+  }
+}
+
 export function setSoundMuted(nextMuted: boolean): void {
   muted = nextMuted;
+  if (nextMuted) {
+    stopFreeze();
+  }
 }
 
 export function isSoundMuted(): boolean {
@@ -527,40 +568,130 @@ export function playForkTaunt(): void {
   });
 }
 
-/** High-frequency crystalline 8-bit ice freeze chime + frost shimmer. */
+/**
+ * 3-Stage 2.4s Synchronized Retro Ice Freeze + Teeth Chattering + Thaw SFX:
+ *  1) 0.0s–0.6s: Rising crystalline 8-bit ice arpeggio + frost white-noise sweep
+ *  2) 0.6s–1.8s: Rhythmic retro cartoon/atari teeth chattering (~78–88ms bursts, 1450–2180Hz)
+ *  3) 1.8s–2.4s: Two slowing final clicks + soft descending 8-bit thaw sweep
+ * Cancels any active previous freeze session cleanly to prevent overlap or buzz.
+ */
 export function playFreeze(): void {
+  stopFreeze();
   if (muted) return;
   const ctx = getAudioContext();
   if (!ctx) return;
 
-  // Frost sparkle high-pass white noise burst
-  playNoiseBurst(ctx, {
-    duration: 0.14,
-    volume: 0.08,
-    filterType: 'highpass',
-    filterFreq: 4200,
-    filterEndFreq: 1800,
+  const baseTime = ctx.currentTime;
+  const bus = ctx.createGain();
+  bus.gain.setValueAtTime(1, baseTime);
+  bus.connect(ctx.destination);
+
+  const sources: AudioScheduledSourceNode[] = [];
+  const session: ActiveFreezeSession = { bus, sources };
+  activeFreezeSession = session;
+
+  const scheduleOsc = (
+    type: OscillatorType,
+    startFreq: number,
+    endFreq: number | undefined,
+    delay: number,
+    duration: number,
+    volume: number,
+  ) => {
+    const start = baseTime + delay;
+    const osc = ctx.createOscillator();
+    const gain = ctx.createGain();
+    osc.type = type;
+    osc.frequency.setValueAtTime(startFreq, start);
+    if (endFreq !== undefined) {
+      osc.frequency.exponentialRampToValueAtTime(Math.max(40, endFreq), start + duration);
+    }
+
+    gain.gain.setValueAtTime(0.0001, start);
+    gain.gain.linearRampToValueAtTime(volume, start + Math.min(0.004, duration * 0.2));
+    gain.gain.exponentialRampToValueAtTime(0.0001, start + duration);
+
+    osc.connect(gain);
+    gain.connect(bus);
+    osc.start(start);
+    osc.stop(start + duration + 0.015);
+    sources.push(osc);
+  };
+
+  const scheduleNoise = (
+    delay: number,
+    duration: number,
+    volume: number,
+    filterType: BiquadFilterType,
+    startFreq: number,
+    endFreq?: number,
+  ) => {
+    const start = baseTime + delay;
+    const src = ctx.createBufferSource();
+    src.buffer = getNoiseBuffer(ctx);
+
+    const filter = ctx.createBiquadFilter();
+    filter.type = filterType;
+    filter.frequency.setValueAtTime(startFreq, start);
+    if (endFreq !== undefined) {
+      filter.frequency.exponentialRampToValueAtTime(Math.max(80, endFreq), start + duration);
+    }
+
+    const gain = ctx.createGain();
+    gain.gain.setValueAtTime(0.0001, start);
+    gain.gain.linearRampToValueAtTime(volume, start + Math.min(0.005, duration * 0.25));
+    gain.gain.exponentialRampToValueAtTime(0.0001, start + duration);
+
+    src.connect(filter);
+    filter.connect(gain);
+    gain.connect(bus);
+    src.start(start);
+    src.stop(start + duration + 0.015);
+    sources.push(src);
+  };
+
+  // -------------------------------------------------------------------------
+  // STAGE 1 (0.0s – 0.6s): Bottom-to-Top Crystalline Freeze
+  // -------------------------------------------------------------------------
+  scheduleNoise(0.0, 0.56, 0.065, 'highpass', 5400, 2200);
+  const freezeArp = [1318.51, 1760.0, 2217.46, 2637.02]; // E6 -> A6 -> C#7 -> E7
+  freezeArp.forEach((freq, i) => {
+    const delay = i * 0.125;
+    scheduleOsc('triangle', freq, freq * 1.04, delay, 0.12, 0.06);
+    scheduleOsc('sine', freq * 1.5, freq * 1.48, delay + 0.015, 0.095, 0.032);
   });
 
-  // Crystalline high-pitched triangle + sine ice arpeggio
-  const iceNotes = [1760, 2217.46, 2637.02, 3135.96]; // A6 -> C#7 -> E7 -> G7
-  iceNotes.forEach((freq, i) => {
-    playOsc(ctx, {
-      type: 'triangle',
-      startFreq: freq,
-      endFreq: freq * 0.96,
-      duration: 0.08,
-      delay: i * 0.032,
-      volume: 0.06,
-    });
-    playOsc(ctx, {
-      type: 'sine',
-      startFreq: freq * 1.5,
-      duration: 0.065,
-      delay: i * 0.032 + 0.01,
-      volume: 0.035,
-    });
-  });
+  // -------------------------------------------------------------------------
+  // STAGE 2 (0.6s – 1.8s): Retro Cartoon / Atari Teeth Chattering ("tık-tık-tık")
+  // -------------------------------------------------------------------------
+  let t = 0.6;
+  let clickIdx = 0;
+  while (t < 1.76) {
+    // Organic frequency jitter (1450–2180 Hz) so chatter feels alive, never robotic
+    const jitterFreq = 1480 + Math.random() * 680;
+    const clickDur = 0.017 + Math.random() * 0.007; // 17–24ms sharp teeth tap
+    const accent = clickIdx % 2 === 0 ? 1.0 : 0.78;
+
+    // Primary crisp percussive teeth click (square + triangle pair)
+    scheduleOsc('square', jitterFreq, jitterFreq * 0.62, t, clickDur, 0.055 * accent);
+    scheduleOsc('triangle', jitterFreq * 1.18, jitterFreq * 0.75, t, clickDur, 0.045 * accent);
+    // Tiny crisp transient click snap
+    scheduleNoise(t, 0.012, 0.038 * accent, 'bandpass', Math.min(3400, jitterFreq * 1.35));
+
+    // Next teeth tap in 75–88ms
+    t += 0.075 + Math.random() * 0.013;
+    clickIdx += 1;
+  }
+
+  // -------------------------------------------------------------------------
+  // STAGE 3 (1.8s – 2.4s): Slowing Final Clicks + Soft 8-Bit Thaw Melt
+  // -------------------------------------------------------------------------
+  scheduleOsc('square', 1360, 920, 1.84, 0.022, 0.038);
+  scheduleOsc('triangle', 1180, 780, 1.97, 0.024, 0.028);
+
+  // Soft descending thaw sweep as the ice melts away
+  scheduleOsc('triangle', 1174.66, 440, 1.94, 0.42, 0.05);
+  scheduleOsc('sine', 1567.98, 587.33, 1.98, 0.36, 0.03);
 }
 
 export const soundEngine = {
@@ -577,6 +708,7 @@ export const soundEngine = {
   playMineRaid,
   playForkTaunt,
   playFreeze,
+  stopFreeze,
   playShieldBreak,
   playBuy,
   playArmorPierce,

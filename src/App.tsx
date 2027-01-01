@@ -93,6 +93,7 @@ export function App() {
       window.clearTimeout(timerId);
     }
     freezeTimersRef.current = {};
+    soundEngine.stopFreeze();
   }, []);
 
   const clearFreezeForSquares = useCallback((...squares: Square[]) => {
@@ -109,6 +110,9 @@ export function App() {
         const next = { ...prev };
         for (const sq of squares) {
           delete next[sq];
+        }
+        if (Object.keys(next).length === 0) {
+          soundEngine.stopFreeze();
         }
         return next;
       });
