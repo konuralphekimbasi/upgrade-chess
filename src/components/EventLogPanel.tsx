@@ -3,6 +3,7 @@ import {
   PixelBoltIcon,
   PixelCoinIcon,
   PixelCrownIcon,
+  PixelDecoyMineIcon,
   PixelFreezeIcon,
   PixelMineIcon,
   PixelRadarIcon,
@@ -49,12 +50,17 @@ const KIND_META: Record<
     bg: 'bg-[#362208] text-[#fef9c3]',
     icon: <PixelCoinIcon className="w-3.5 h-3.5" />,
   },
+  decoyGoldMine: {
+    border: 'border-l-[#facc15]',
+    bg: 'bg-[#362208] text-[#fef08a]',
+    icon: <PixelDecoyMineIcon className="w-3.5 h-3.5" />,
+  },
   double_step: {
     border: 'border-l-[#f59e0b]',
     bg: 'bg-[#362008] text-[#fef08a]',
     icon: <PixelBoltIcon className="w-3.5 h-3.5" />,
   },
-  mine: {
+  landmine: {
     border: 'border-l-[#f97316]',
     bg: 'bg-[#431407] text-[#ffedd5]',
     icon: <PixelMineIcon className="w-3.5 h-3.5" />,

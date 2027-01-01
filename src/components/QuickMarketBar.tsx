@@ -3,6 +3,7 @@ import { X } from 'lucide-react';
 import {
   PixelBoltIcon,
   PixelCoinIcon,
+  PixelDecoyMineIcon,
   PixelFreezeIcon,
   PixelMineIcon,
   PixelRadarIcon,
@@ -35,7 +36,8 @@ const ICONS: Record<UpgradeType, React.ReactNode> = {
   double_step: <PixelBoltIcon className="w-3.5 h-3.5" />,
   armor_piercing: <PixelSwordIcon className="w-3.5 h-3.5" />,
   gold_mine: <PixelCoinIcon className="w-3.5 h-3.5" />,
-  mine: <PixelMineIcon className="w-3.5 h-3.5" />,
+  decoyGoldMine: <PixelDecoyMineIcon className="w-3.5 h-3.5" />,
+  landmine: <PixelMineIcon className="w-3.5 h-3.5" />,
   freeze: <PixelFreezeIcon className="w-3.5 h-3.5" />,
   radar: <PixelRadarIcon className="w-3.5 h-3.5" />,
 };
@@ -45,6 +47,7 @@ const PILL_ACCENT: Record<UpgradeDefinition['accent'], string> = {
   amber: 'bg-[#eab308] hover:bg-[#facc15] border-[#1c1917] text-[#1c1917]',
   rose: 'bg-[#dc2626] hover:bg-[#ef4444] border-[#1c1917] text-[#fefce8]',
   emerald: 'bg-[#16a34a] hover:bg-[#22c55e] border-[#1c1917] text-[#fefce8]',
+  yellow: 'bg-[#ca8a04] hover:bg-[#eab308] border-[#1c1917] text-[#fefce8]',
   orange: 'bg-[#ea580c] hover:bg-[#f97316] border-[#1c1917] text-[#fefce8]',
   cyan: 'bg-[#0891b2] hover:bg-[#06b6d4] border-[#1c1917] text-[#fefce8]',
   lime: 'bg-[#4d7c0f] hover:bg-[#65a30d] border-[#1c1917] text-[#fefce8]',

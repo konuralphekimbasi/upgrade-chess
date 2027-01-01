@@ -13,6 +13,7 @@ import {
   CAPTURE_POINTS,
   COLOR_NAMES_TR,
   type Color,
+  type GameMode,
   type GameState,
   type ToastNotification,
   type ToastVariant,
@@ -25,6 +26,7 @@ export interface CoinGainBadge {
 
 interface PlayerStatusPanelProps {
   state: GameState;
+  gameMode: GameMode;
   coinGainByColor: Partial<Record<Color, CoinGainBadge>>;
   inlineAlert: ToastNotification | null;
   coinDropSeq: number;
@@ -79,6 +81,7 @@ function countGoldMines(state: GameState, color: Color): number {
 
 export const PlayerStatusPanel: React.FC<PlayerStatusPanelProps> = ({
   state,
+  gameMode,
   coinGainByColor,
   inlineAlert,
   coinDropSeq,
@@ -87,6 +90,7 @@ export const PlayerStatusPanel: React.FC<PlayerStatusPanelProps> = ({
   onSkipDoubleStep,
   onConcedeCheckmateDanger,
 }) => {
+  const isBotMode = gameMode !== '2p';
   const whiteMines = countGoldMines(state, 'w');
   const blackMines = countGoldMines(state, 'b');
 
@@ -290,6 +294,14 @@ export const PlayerStatusPanel: React.FC<PlayerStatusPanelProps> = ({
                   <span className="font-pixel-title text-[8px] text-[#f5f0e1]">
                     {color === 'w' ? 'P1' : 'P2'} {COLOR_NAMES_TR[color].toUpperCase()}
                   </span>
+                  {color === 'b' && isBotMode && (
+                    <span
+                      data-testid="p2-cpu-badge"
+                      className="px-1 py-0.5 bg-[#991b1b] border border-[#facc15] text-[#fef08a] font-pixel-title text-[6px] leading-none"
+                    >
+                      CPU
+                    </span>
+                  )}
                 </div>
                 {state.gameOver?.winner === color ? (
                   <PixelCrownIcon className="w-4 h-3" />

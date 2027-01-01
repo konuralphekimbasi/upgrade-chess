@@ -2344,6 +2344,52 @@
   animation: iceThawBurst 0.45s steps(4) forwards;
 }
 
+@keyframes decoySmokePuff {
+  0% {
+    opacity: 0;
+    transform: scale(0.45);
+  }
+  20% {
+    opacity: 0.96;
+    transform: scale(1.08);
+  }
+  65% {
+    opacity: 0.78;
+    transform: translateY(-6px) scale(1.18);
+  }
+  100% {
+    opacity: 0;
+    transform: translateY(-14px) scale(1.3);
+  }
+}
+
+@keyframes decoyFloatText {
+  0% {
+    opacity: 0;
+    transform: translate(-50%, 6px) scale(0.8);
+  }
+  18% {
+    opacity: 1;
+    transform: translate(-50%, -2px) scale(1.06);
+  }
+  75% {
+    opacity: 1;
+    transform: translate(-50%, -18px) scale(1);
+  }
+  100% {
+    opacity: 0;
+    transform: translate(-50%, -28px) scale(0.95);
+  }
+}
+
+.animate-decoy-smoke {
+  animation: decoySmokePuff 0.75s steps(5) forwards;
+}
+
+.animate-decoy-text {
+  animation: decoyFloatText 1.05s steps(8) forwards;
+}
+
 /* Retro square scrollbar (vintage warm charcoal) */
 ::-webkit-scrollbar {
   width: 8px;

@@ -4,6 +4,7 @@ import {
   PixelBoltIcon,
   PixelCoinIcon,
   PixelCrownIcon,
+  PixelDecoyMineIcon,
   PixelFreezeIcon,
   PixelMineIcon,
   PixelPieceSvg,
@@ -272,7 +273,8 @@ export const RulesModal: React.FC<RulesModalProps> = ({ onClose }) => {
                   {u.type === 'double_step' && <PixelBoltIcon className="w-5 h-5" />}
                   {u.type === 'armor_piercing' && <PixelSwordIcon className="w-5 h-5" />}
                   {u.type === 'gold_mine' && <PixelCoinIcon className="w-5 h-5" />}
-                  {u.type === 'mine' && <PixelMineIcon className="w-5 h-5" />}
+                  {u.type === 'decoyGoldMine' && <PixelDecoyMineIcon className="w-5 h-5" />}
+                  {u.type === 'landmine' && <PixelMineIcon className="w-5 h-5" />}
                   {u.type === 'freeze' && <PixelFreezeIcon className="w-5 h-5" />}
                   {u.type === 'radar' && <PixelRadarIcon className="w-5 h-5" />}
                 </div>

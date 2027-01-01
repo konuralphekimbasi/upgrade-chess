@@ -649,6 +649,34 @@ export const PixelRadarIcon: React.FC<PixelIconProps> = ({ className = 'w-4 h-4'
   renderPixelIcon(RADAR_SPRITE, RADAR_PALETTE, 12, 12, className);
 
 /* ============================================================================
+ * 12x12 PIXEL-ART DECOY GOLD MINE ICON (Sahte Maden — 1 Coin, Gold Coin + "?")
+ * ============================================================================ */
+const DECOY_MINE_SPRITE = [
+  '...OOOOOO...',
+  '..OYYYYYYO..',
+  '.OYYQQQQYYO.',
+  'OYYQYYYYQYYO',
+  'OYYYYYYQYYYO',
+  'OYYYYYQYYYYO',
+  'OYYYYYQYYYYO',
+  'OYYYYYYYYYYO',
+  'OYYYYYQYYYYO',
+  '.OYYYYYYYYO.',
+  '..OSSSSSSO..',
+  '...OOOOOO...',
+];
+
+const DECOY_MINE_PALETTE: Record<string, string> = {
+  O: '#18181b',
+  Y: '#facc15',
+  S: '#ca8a04',
+  Q: '#1c1917',
+};
+
+export const PixelDecoyMineIcon: React.FC<PixelIconProps> = ({ className = 'w-4 h-4' }) =>
+  renderPixelIcon(DECOY_MINE_SPRITE, DECOY_MINE_PALETTE, 12, 12, className);
+
+/* ============================================================================
  * 16x16 PIXEL-ART GOLD MINE SPRITE (Replaces Pawn when upgraded to Altın Madeni)
  * Features glowing gold ingots, a crossed pixel pickaxe, and team-colored cart/base
  * ============================================================================ */

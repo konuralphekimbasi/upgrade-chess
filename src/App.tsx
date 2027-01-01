@@ -29,6 +29,7 @@ import {
 import { soundEngine } from './utils/soundEngine';
 import {
   COLOR_NAMES_TR,
+  GAME_MODE_OPTIONS,
   UPGRADE_LIST,
   type BoardEffect,
   type BoardTheme,
@@ -36,6 +37,7 @@ import {
   type CheckAlert,
   type Color,
   type ForkAlert,
+  type GameMode,
   type HeroicMoveAlert,
   type PieceMoveAnimationState,
   type PieceSymbol,
@@ -131,6 +133,7 @@ export function App() {
   const [state, dispatch] = useReducer(gameReducer, undefined, () =>
     createInitialGameState(),
   );
+  const [gameMode, setGameMode] = useState<GameMode>('2p');
 
   const [selectedSquare, setSelectedSquare] = useState<Square | null>(null);
   const [targetingUpgrade, setTargetingUpgrade] = useState<UpgradeType | null>(null);
@@ -563,6 +566,8 @@ export function App() {
       }
       if (kinds.has('gold_mine_raid')) {
         soundEngine.playMineRaid();
+      } else if (kinds.has('decoy_triggered')) {
+        soundEngine.playDecoyFail();
       } else {
         soundEngine.playCoin();
       }
@@ -606,6 +611,8 @@ export function App() {
       }
     } else if (kinds.has('mine_explosion')) {
       soundEngine.playMineExplosion();
+    } else if (kinds.has('decoy_triggered')) {
+      soundEngine.playDecoyFail();
     } else if (kinds.has('double_step_trigger')) {
       soundEngine.playDoubleStep();
     } else if (kinds.has('points_gain')) {
@@ -623,7 +630,7 @@ export function App() {
       soundEngine.playMove();
     }
 
-    // If a move triggered a landmine alongside a capture/raid/en_passant, layer the mine blast!
+    // If a move triggered a landmine or decoy alongside another effect, layer the SFX!
     if (
       kinds.has('mine_explosion') &&
       (kinds.has('points_gain') ||
@@ -632,6 +639,12 @@ export function App() {
         kinds.has('armor_pierce'))
     ) {
       window.setTimeout(() => soundEngine.playMineExplosion(), 60);
+    }
+    if (
+      kinds.has('decoy_triggered') &&
+      (kinds.has('points_gain') || kinds.has('mine_explosion') || kinds.has('double_step_trigger'))
+    ) {
+      window.setTimeout(() => soundEngine.playDecoyFail(), 70);
     }
 
     // Play Check alarm (+ Bishop laser if checking with a Bishop!) cleanly
@@ -739,77 +752,109 @@ export function App() {
     }, 3200);
   }, []);
 
+  const isBotMode = gameMode !== '2p';
+  const isBotTurn = isBotMode && state.turn === 'b' && !state.gameOver;
+
+  // Hook ready for upcoming Bot AI steps (1/4 – 4/4); intentionally no bot moves in step 0/4.
+  useEffect(() => {
+    if (!isBotTurn) return;
+  }, [isBotTurn, gameMode]);
+
+  const resetForMode = useCallback(
+    (targetMode: GameMode) => {
+      soundEngine.unlock();
+      clearSniperTimers();
+      clearCastlingTimers();
+      clearPromotionTimers();
+      clearPieceMoveTimers();
+      clearRookDustTimers();
+      clearAllFreezeTimers();
+      setSniperSequence(null);
+      setCastlingSequence(null);
+      setPromotionSequence(null);
+      setPieceMoveSequence(null);
+      setRookDustTrails([]);
+      setFrozenSquares({});
+      setCoinGainByColor({});
+      setCoinDropSeq(0);
+      setCoinSlotErrorSeq(0);
+      setMarketFocusSeq(0);
+      setInlineAlert(null);
+      lastMoveWasSniperRef.current = null;
+      lastMoveWasCastlingRef.current = false;
+      lastMoveWasPromotionRef.current = null;
+      lastMoveWasCustomAnimRef.current = false;
+      dispatch({
+        type: 'RESET_GAME',
+        options: {
+          players: {
+            w: 'human',
+            b: targetMode === '2p' ? 'human' : 'ai',
+          },
+        },
+      });
+      setSelectedSquare(null);
+      setTargetingUpgrade(null);
+      setPendingPromotion(null);
+      setActiveEffects([]);
+      setGameOverDismissed(false);
+      setGameOverModalReady(false);
+      setShowCheckmateSequence(false);
+      setQuickBarDismissedKey(null);
+      setActiveForkTaunt(null);
+      setUsedForkAlertId(null);
+      setActiveCheckFx(null);
+      setActiveHeroicFx(null);
+      lastCheckAlertIdRef.current = null;
+      lastHeroicAlertIdRef.current = null;
+      if (forkTauntTimerRef.current !== null) {
+        window.clearTimeout(forkTauntTimerRef.current);
+        forkTauntTimerRef.current = null;
+      }
+      if (checkFxTimerRef.current !== null) {
+        window.clearTimeout(checkFxTimerRef.current);
+        checkFxTimerRef.current = null;
+      }
+      if (heroicFxTimerRef.current !== null) {
+        window.clearTimeout(heroicFxTimerRef.current);
+        heroicFxTimerRef.current = null;
+      }
+      if (checkmateModalTimerRef.current !== null) {
+        window.clearTimeout(checkmateModalTimerRef.current);
+        checkmateModalTimerRef.current = null;
+      }
+      if (inlineAlertTimerRef.current !== null) {
+        window.clearTimeout(inlineAlertTimerRef.current);
+        inlineAlertTimerRef.current = null;
+      }
+      for (const timerId of Object.values(coinGainTimersRef.current)) {
+        if (timerId !== undefined) window.clearTimeout(timerId);
+      }
+      coinGainTimersRef.current = {};
+      setShakeKey(0);
+    },
+    [
+      clearSniperTimers,
+      clearCastlingTimers,
+      clearPromotionTimers,
+      clearPieceMoveTimers,
+      clearRookDustTimers,
+      clearAllFreezeTimers,
+    ],
+  );
+
   const handleResetGame = useCallback(() => {
-    soundEngine.unlock();
-    clearSniperTimers();
-    clearCastlingTimers();
-    clearPromotionTimers();
-    clearPieceMoveTimers();
-    clearRookDustTimers();
-    clearAllFreezeTimers();
-    setSniperSequence(null);
-    setCastlingSequence(null);
-    setPromotionSequence(null);
-    setPieceMoveSequence(null);
-    setRookDustTrails([]);
-    setFrozenSquares({});
-    setCoinGainByColor({});
-    setCoinDropSeq(0);
-    setCoinSlotErrorSeq(0);
-    setMarketFocusSeq(0);
-    setInlineAlert(null);
-    lastMoveWasSniperRef.current = null;
-    lastMoveWasCastlingRef.current = false;
-    lastMoveWasPromotionRef.current = null;
-    lastMoveWasCustomAnimRef.current = false;
-    dispatch({ type: 'RESET_GAME' });
-    setSelectedSquare(null);
-    setTargetingUpgrade(null);
-    setPendingPromotion(null);
-    setActiveEffects([]);
-    setGameOverDismissed(false);
-    setGameOverModalReady(false);
-    setShowCheckmateSequence(false);
-    setQuickBarDismissedKey(null);
-    setActiveForkTaunt(null);
-    setUsedForkAlertId(null);
-    setActiveCheckFx(null);
-    setActiveHeroicFx(null);
-    lastCheckAlertIdRef.current = null;
-    lastHeroicAlertIdRef.current = null;
-    if (forkTauntTimerRef.current !== null) {
-      window.clearTimeout(forkTauntTimerRef.current);
-      forkTauntTimerRef.current = null;
-    }
-    if (checkFxTimerRef.current !== null) {
-      window.clearTimeout(checkFxTimerRef.current);
-      checkFxTimerRef.current = null;
-    }
-    if (heroicFxTimerRef.current !== null) {
-      window.clearTimeout(heroicFxTimerRef.current);
-      heroicFxTimerRef.current = null;
-    }
-    if (checkmateModalTimerRef.current !== null) {
-      window.clearTimeout(checkmateModalTimerRef.current);
-      checkmateModalTimerRef.current = null;
-    }
-    if (inlineAlertTimerRef.current !== null) {
-      window.clearTimeout(inlineAlertTimerRef.current);
-      inlineAlertTimerRef.current = null;
-    }
-    for (const timerId of Object.values(coinGainTimersRef.current)) {
-      if (timerId !== undefined) window.clearTimeout(timerId);
-    }
-    coinGainTimersRef.current = {};
-    setShakeKey(0);
-  }, [
-    clearSniperTimers,
-    clearCastlingTimers,
-    clearPromotionTimers,
-    clearPieceMoveTimers,
-    clearRookDustTimers,
-    clearAllFreezeTimers,
-  ]);
+    resetForMode(gameMode);
+  }, [gameMode, resetForMode]);
+
+  const handleSelectGameMode = useCallback(
+    (nextMode: GameMode) => {
+      if (nextMode === gameMode) return;
+      setGameMode(nextMode);
+      resetForMode(nextMode);
+    },
+    [gameMode, resetForMode],
+  );
 
   const handleRejectedMarketClick = useCallback(() => {
     soundEngine.unlock();
@@ -1293,11 +1338,28 @@ export function App() {
       const clickedPiece = chess.get(square);
 
       if (targetingUpgrade) {
-        // Explicit warning when trying to put Shield on a friendly Gold Mine pawn
+        // Explicit warning when trying to stack a real or decoy Gold Mine on an existing mine
+        if (
+          (targetingUpgrade === 'gold_mine' || targetingUpgrade === 'decoyGoldMine') &&
+          clickedPiece?.color === state.turn &&
+          (hasModifier(state.pieceModifiers, square, 'gold_mine') ||
+            Boolean(state.decoyGoldMines[square]))
+        ) {
+          soundEngine.playReject();
+          pushLocalAlert({
+            title: 'MADEN KURULAMAZ!',
+            subtitle: 'Bu karede zaten bir maden var!',
+            variant: 'warning',
+          });
+          return;
+        }
+
+        // Explicit warning when trying to put Shield on a friendly Gold Mine (or Decoy Gold Mine) pawn
         if (
           targetingUpgrade === 'shield' &&
           clickedPiece?.color === state.turn &&
-          hasModifier(state.pieceModifiers, square, 'gold_mine')
+          (hasModifier(state.pieceModifiers, square, 'gold_mine') ||
+            Boolean(state.decoyGoldMines[square]))
         ) {
           soundEngine.playReject();
           pushLocalAlert({
@@ -1310,7 +1372,7 @@ export function App() {
 
         if (canApplyUpgrade(state, square, targetingUpgrade).ok) {
           const isExternalTarget =
-            targetingUpgrade === 'mine' ||
+            targetingUpgrade === 'landmine' ||
             targetingUpgrade === 'freeze' ||
             targetingUpgrade === 'radar';
           dispatch({ type: 'BUY_UPGRADE', square, upgradeType: targetingUpgrade });
@@ -1523,6 +1585,8 @@ export function App() {
           ============================================================== */}
       <div
         data-testid="arcade-cabinet"
+        data-game-mode={gameMode}
+        data-bot-turn={isBotTurn ? 'true' : 'false'}
         className="arcade-cabinet rounded-2xl w-full max-w-[1220px] flex flex-col overflow-hidden relative z-10"
       >
         {/* 1. ILLUMINATED VINTAGE MARQUEE HEADER (Cream / Red / Gold) */}
@@ -1555,6 +1619,34 @@ export function App() {
             </div>
           </div>
         </header>
+
+        {/* 1B. COMPACT RETRO ARCADE GAME MODE SELECTOR STRIP (2P / VS BOT DIFFICULTIES) */}
+        <div
+          data-testid="game-mode-bar"
+          className="px-3 sm:px-4 py-1 bg-[#1c1917] border-b-[2px] border-[#3b3530] flex flex-wrap items-center justify-center gap-1.5"
+        >
+          {GAME_MODE_OPTIONS.map((opt) => {
+            const isSelectedMode = gameMode === opt.mode;
+            return (
+              <button
+                key={opt.mode}
+                type="button"
+                data-testid={`mode-btn-${opt.mode}`}
+                data-active={isSelectedMode ? 'true' : 'false'}
+                aria-pressed={isSelectedMode}
+                onClick={() => handleSelectGameMode(opt.mode)}
+                className={[
+                  'px-2.5 py-1 rounded-sm border-2 font-pixel-title text-[7px] sm:text-[8px] tracking-wide arcade-btn cursor-pointer transition-colors',
+                  isSelectedMode
+                    ? 'bg-[#eab308] border-[#fef08a] text-[#1c1917] shadow-[0_0_8px_rgba(234,179,8,0.55)]'
+                    : 'bg-[#292524] border-[#57534e] text-[#d6cfc2] hover:border-[#eab308] hover:text-[#fef9c3]',
+                ].join(' ')}
+              >
+                {opt.label}
+              </button>
+            );
+          })}
+        </div>
 
         {/* 2. THICK CHARCOAL CRT MONITOR BEZEL & RECESSED PLAYABLE SCREEN */}
         <div className="px-2.5 sm:px-4 py-1.5 bg-[#b91c1c]">
@@ -1685,6 +1777,7 @@ export function App() {
                 <aside className="lg:col-span-5 flex flex-col gap-2 lg:h-[min(636px,calc(100vh-208px))] lg:overflow-hidden">
                   <PlayerStatusPanel
                     state={state}
+                    gameMode={gameMode}
                     coinGainByColor={coinGainByColor}
                     inlineAlert={safeInlineAlert}
                     coinDropSeq={coinDropSeq}

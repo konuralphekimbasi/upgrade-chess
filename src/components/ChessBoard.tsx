@@ -93,6 +93,7 @@ const TARGET_OVERLAY_BY_ACCENT: Record<string, string> = {
   amber: 'border-[#facc15] bg-[#facc15]/25',
   rose: 'border-[#fb7185] bg-[#fb7185]/25',
   emerald: 'border-[#4ade80] bg-[#4ade80]/25',
+  yellow: 'border-[#facc15] bg-[#facc15]/25',
   orange: 'border-[#f97316] bg-[#f97316]/25',
   cyan: 'border-[#22d3ee] bg-[#22d3ee]/25',
   lime: 'border-[#84cc16] bg-[#84cc16]/25',
@@ -386,7 +387,7 @@ export const ChessBoard: React.FC<ChessBoardProps> = ({
               <span className="text-[#4ade80] uppercase">
                 [{UPGRADE_CATALOG[targetingUpgrade].name}]
               </span>{' '}
-              {targetingUpgrade === 'mine'
+              {targetingUpgrade === 'landmine'
                 ? 'kendi yarı sahandan boş bir kare seç!'
                 : targetingUpgrade === 'freeze' || targetingUpgrade === 'radar'
                   ? 'hedef rakip taşını seç!'
@@ -430,6 +431,15 @@ export const ChessBoard: React.FC<ChessBoardProps> = ({
                 );
                 const visibleRevealedEnemyMine = Boolean(
                   landmineEntry && landmineEntry.owner !== state.turn && isRadarRevealedMine,
+                );
+
+                // Bluff Decoy Gold Mine (pawn transformation): identical to real Gold Mine for opponent; owner sees faint "?" & dashed border; Radar exposes it as fake!
+                const decoyEntry = piece?.type === 'p' ? state.decoyGoldMines[sq] : undefined;
+                const isOwnerDecoy = Boolean(decoyEntry && decoyEntry.owner === state.turn);
+                const isRadarExposedDecoy = Boolean(
+                  decoyEntry &&
+                    decoyEntry.owner !== state.turn &&
+                    state.radarReveals[state.turn].decoys.includes(sq),
                 );
 
                 // Freeze Trap / Mine Stun: persistent 1-turn translucent blue ice crystal block
@@ -476,6 +486,7 @@ export const ChessBoard: React.FC<ChessBoardProps> = ({
                 const mineCompleteFx = sqEffects.find((fx) => fx.kind === 'gold_mine_complete');
                 const mineRaidFx = sqEffects.find((fx) => fx.kind === 'gold_mine_raid');
                 const mineExplosionFx = sqEffects.find((fx) => fx.kind === 'mine_explosion');
+                const decoyTriggeredFx = sqEffects.find((fx) => fx.kind === 'decoy_triggered');
                 const freezeTrapFx = sqEffects.find((fx) => fx.kind === 'freeze_trap');
                 const radarScanFx = sqEffects.find((fx) => fx.kind === 'radar_scan');
                 const iceThawFx = sqEffects.find((fx) => fx.kind === 'ice_thaw');
@@ -488,7 +499,7 @@ export const ChessBoard: React.FC<ChessBoardProps> = ({
                   ) {
                     return isOwnerActiveTurn;
                   }
-                  if (fx.upgradeType === 'mine') {
+                  if (fx.upgradeType === 'landmine') {
                     return visibleOwnerMine;
                   }
                   return true;
@@ -498,6 +509,7 @@ export const ChessBoard: React.FC<ChessBoardProps> = ({
                     !fx.label ||
                     fx.kind === 'en_passant' ||
                     fx.kind === 'mine_explosion' ||
+                    fx.kind === 'decoy_triggered' ||
                     fx.kind === 'freeze_trap' ||
                     fx.kind === 'radar_scan'
                   ) {
@@ -511,7 +523,7 @@ export const ChessBoard: React.FC<ChessBoardProps> = ({
                   ) {
                     return isOwnerActiveTurn;
                   }
-                  if (fx.kind === 'upgrade_applied' && fx.upgradeType === 'mine') {
+                  if (fx.kind === 'upgrade_applied' && fx.upgradeType === 'landmine') {
                     return visibleOwnerMine;
                   }
                   return true;
@@ -523,8 +535,13 @@ export const ChessBoard: React.FC<ChessBoardProps> = ({
 
                 const showRankLabel = fIdx === 0;
                 const showFileLabel = rIdx === 7;
-                const isGoldMinePiece = piece?.type === 'p' && Boolean(goldMine);
-                const goldMineStored = goldMine?.storedCoins ?? 0;
+                const isGoldMinePiece =
+                  piece?.type === 'p' && (Boolean(goldMine) || Boolean(decoyEntry));
+                const goldMineStored = goldMine
+                  ? (goldMine.storedCoins ?? 0)
+                  : decoyEntry
+                    ? decoyEntry.fakeStoredCoins
+                    : 0;
                 const goldMineMax = goldMine?.maxCoins ?? GOLD_MINE_MAX_COINS;
                 const isForkTauntKnight = activeForkTaunt?.knightSquare === sq;
                 const isForkTauntTarget = forkTargetSet.has(sq);
@@ -850,8 +867,8 @@ export const ChessBoard: React.FC<ChessBoardProps> = ({
                       </span>
                     )}
 
-                    {/* Gold Mine 4-Pip Vault Meter + X/4 Counter (Publicly Visible to Both Players!) */}
-                    {piece && goldMine && (
+                    {/* Gold Mine / Decoy Gold Mine 4-Pip Vault Meter + X/4 Counter (Identical for opponent!) */}
+                    {piece && (goldMine || decoyEntry) && (
                       <>
                         <span
                           aria-hidden="true"
@@ -881,6 +898,70 @@ export const ChessBoard: React.FC<ChessBoardProps> = ({
                           </span>
                         </span>
                       </>
+                    )}
+
+                    {/* Owner-only subtle "?" & dashed border on Decoy Gold Mine pawn; Radar-only "SAHTE?" for scanner */}
+                    {decoyEntry && isOwnerDecoy && !isHiddenForMoveAnim && (
+                      <>
+                        <span
+                          aria-hidden="true"
+                          className="absolute inset-0.5 z-20 border-2 border-dashed border-[#facc15]/70 pointer-events-none"
+                        />
+                        <span
+                          data-testid={`decoy-owner-badge-${sq}`}
+                          title="Sahte Maden (Rakip bunu gerçek Altın Madeni sanır)"
+                          className="absolute top-0.5 right-0.5 z-25 w-4 h-4 bg-[#1c1917]/85 border border-[#facc15]/80 text-[#facc15] font-pixel-title text-[8px] leading-none flex items-center justify-center pointer-events-none"
+                        >
+                          ?
+                        </span>
+                      </>
+                    )}
+
+                    {decoyEntry && isRadarExposedDecoy && !isHiddenForMoveAnim && (
+                      <>
+                        <span
+                          aria-hidden="true"
+                          className="absolute inset-0.5 z-25 border-2 border-dashed border-[#84cc16] bg-[#84cc16]/10 pointer-events-none"
+                        />
+                        <span
+                          data-testid={`decoy-revealed-${sq}`}
+                          title="Radar Tespiti: Bu bir Sahte Maden!"
+                          className="absolute top-0.5 right-0.5 z-30 px-1 py-0.5 bg-[#1a2e05] border border-[#84cc16] text-[#bef264] font-pixel-title text-[6px] leading-none pointer-events-none"
+                        >
+                          SAHTE?
+                        </span>
+                      </>
+                    )}
+
+                    {/* Decoy Gold Mine Triggered Smoke Puff & Floating "SAHTE!" Text */}
+                    {decoyTriggeredFx && (
+                      <span
+                        key={decoyTriggeredFx.id}
+                        data-testid={`decoy-triggered-${sq}`}
+                        aria-hidden="true"
+                        className="absolute inset-0 z-35 flex items-center justify-center pointer-events-none overflow-hidden"
+                      >
+                        <svg
+                          viewBox="0 0 16 16"
+                          shapeRendering="crispEdges"
+                          className="absolute inset-0 w-full h-full animate-decoy-smoke"
+                        >
+                          <rect x="4" y="3" width="8" height="5" fill="#e7e5e4" />
+                          <rect x="2" y="6" width="12" height="5" fill="#d6d3d1" />
+                          <rect x="5" y="4" width="6" height="3" fill="#ffffff" />
+                          <rect x="4" y="10" width="8" height="3" fill="#a8a29e" />
+                        </svg>
+                      </span>
+                    )}
+                    {decoyTriggeredFx && (
+                      <span
+                        key={`label-${decoyTriggeredFx.id}`}
+                        data-testid={`decoy-label-${sq}`}
+                        aria-hidden="true"
+                        className="absolute top-1/4 left-1/2 z-40 px-2 py-0.5 bg-[#292524] border-2 border-[#facc15] text-[#fef08a] font-pixel-title text-[8px] sm:text-[9px] whitespace-nowrap pointer-events-none pixel-shadow-sm animate-decoy-text"
+                      >
+                        SAHTE!
+                      </span>
                     )}
 
                     {/* Secret Owner Landmine (faint icon visible ONLY to owner on their turn) */}

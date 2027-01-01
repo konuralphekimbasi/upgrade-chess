@@ -7,11 +7,27 @@ export type UpgradeType =
   | 'double_step'
   | 'armor_piercing'
   | 'gold_mine'
-  | 'mine'
+  | 'decoyGoldMine'
+  | 'landmine'
   | 'freeze'
   | 'radar';
 
 export type PlayerType = 'human' | 'ai';
+
+export type GameMode = '2p' | 'bot-easy' | 'bot-medium' | 'bot-hard' | 'bot-extra-hard';
+
+export interface GameModeOption {
+  mode: GameMode;
+  label: string;
+}
+
+export const GAME_MODE_OPTIONS: ReadonlyArray<GameModeOption> = [
+  { mode: '2p', label: '2P' },
+  { mode: 'bot-easy', label: 'BOT: KOLAY' },
+  { mode: 'bot-medium', label: 'BOT: ORTA' },
+  { mode: 'bot-hard', label: 'BOT: ZOR' },
+  { mode: 'bot-extra-hard', label: 'BOT: EKSTRA ZOR' },
+];
 
 export type BoardTheme = 'vintage' | 'emerald' | 'slate';
 
@@ -43,7 +59,7 @@ export interface UpgradeDefinition {
   eligibleLabel: string;
   shortDesc: string;
   detailedDesc: string;
-  accent: 'sky' | 'amber' | 'rose' | 'emerald' | 'orange' | 'cyan' | 'lime';
+  accent: 'sky' | 'amber' | 'rose' | 'emerald' | 'yellow' | 'orange' | 'cyan' | 'lime';
 }
 
 export interface LandmineEntry {
@@ -53,13 +69,22 @@ export interface LandmineEntry {
   placedOnTurn: number;
 }
 
+export interface DecoyGoldMineEntry {
+  id: string;
+  owner: Color;
+  square: Square;
+  placedOnTurn: number;
+  /** Simulated vault counter (0..3) so it looks like a real Gold Mine to the opponent */
+  fakeStoredCoins: number;
+}
+
 export interface FrozenTrapEntry {
   id: string;
   /** Owner of the frozen piece */
   owner: Color;
   /** Remaining turns for `owner` where this piece cannot move */
   turnsRemaining: number;
-  source: 'freeze' | 'mine';
+  source: 'freeze' | 'landmine';
 }
 
 export interface RadarRevealState {
@@ -67,6 +92,8 @@ export interface RadarRevealState {
   squares: Square[];
   /** Enemy landmine squares revealed to this player */
   mines: Square[];
+  /** Enemy decoyGoldMine squares exposed as fake to this player */
+  decoys: Square[];
 }
 
 export const CAPTURE_POINTS: Record<PieceSymbol, number> = {
@@ -155,8 +182,19 @@ export const UPGRADE_CATALOG: Record<UpgradeType, UpgradeDefinition> = {
       'Piyon sabit bir Altın Madenine dönüşür (hareket edemez, kalkan alamaz). Her turda kasasında +1 Coin biriktirir; 4/4 olunca +4 Coin verir ve normal piyona döner. 4 turdan önce rakip alırsa 1 + biriken tüm Coin ganimet olur!',
     accent: 'emerald',
   },
-  mine: {
-    type: 'mine',
+  decoyGoldMine: {
+    type: 'decoyGoldMine',
+    name: 'Sahte Maden',
+    cost: 1,
+    eligiblePieces: ['p'],
+    eligibleLabel: 'Sadece Piyon',
+    shortDesc: 'Kendi piyonunu sahte Altın Madenine dönüştürür; yağmalanınca +0 Coin verir.',
+    detailedDesc:
+      'Kendi piyonlarından birini blöf amaçlı Sahte Madene dönüştürür (hareket edemez, kalkan alamaz). Rakip için gerçek Altın Madeniyle tamamen aynı görünür; yağmalandığında dumanla kaybolur ve +0 Coin kazandırır. Radar ile sahte olduğu tespit edilebilir.',
+    accent: 'yellow',
+  },
+  landmine: {
+    type: 'landmine',
     name: 'Mayın',
     cost: 2,
     eligiblePieces: [],
@@ -197,7 +235,8 @@ export const UPGRADE_LIST: UpgradeDefinition[] = [
   UPGRADE_CATALOG.double_step,
   UPGRADE_CATALOG.armor_piercing,
   UPGRADE_CATALOG.gold_mine,
-  UPGRADE_CATALOG.mine,
+  UPGRADE_CATALOG.decoyGoldMine,
+  UPGRADE_CATALOG.landmine,
   UPGRADE_CATALOG.freeze,
   UPGRADE_CATALOG.radar,
 ];
@@ -209,8 +248,9 @@ export type GameEventKind =
   | 'shield_break'
   | 'armor_pierce'
   | 'gold_mine'
+  | 'decoyGoldMine'
   | 'double_step'
-  | 'mine'
+  | 'landmine'
   | 'freeze'
   | 'radar'
   | 'check'
@@ -256,6 +296,7 @@ export type BoardEffectKind =
   | 'double_step_trigger'
   | 'en_passant'
   | 'mine_explosion'
+  | 'decoy_triggered'
   | 'freeze_trap'
   | 'radar_scan'
   | 'ice_thaw';
@@ -408,9 +449,11 @@ export interface GameState {
   pieceModifiers: PieceModifiersMap;
   /** Secret landmines placed on empty squares in each player's own half */
   landmines: Record<string, LandmineEntry>;
+  /** Bluff Decoy Gold Mines placed on empty own-half squares (look real to opponent, yield 0 Coin) */
+  decoyGoldMines: Record<string, DecoyGoldMineEntry>;
   /** Pieces temporarily frozen/stunned by Freeze Trap or Landmine explosion (1 turn) */
   frozenByTrap: Record<string, FrozenTrapEntry>;
-  /** Hidden enemy upgrades and adjacent enemy mines revealed via Radar to each player */
+  /** Hidden enemy upgrades, adjacent mines, and exposed decoy mines revealed via Radar */
   radarReveals: Record<Color, RadarRevealState>;
   /** Pieces captured BY each player (e.g. capturedBy.w contains black pieces White took) */
   capturedBy: Record<Color, PieceSymbol[]>;

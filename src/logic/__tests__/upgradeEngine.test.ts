@@ -636,12 +636,12 @@ describe('Tactical Upgrade Chess Engine', () => {
       });
 
       // Cannot place on enemy half (rank 5) or occupied square (e2)
-      expect(canApplyUpgrade(state, 'e5', 'mine').ok).toBe(false);
-      expect(canApplyUpgrade(state, 'e2', 'mine').ok).toBe(false);
+      expect(canApplyUpgrade(state, 'e5', 'landmine').ok).toBe(false);
+      expect(canApplyUpgrade(state, 'e2', 'landmine').ok).toBe(false);
       // Can place on empty White half square d4 (rank 4)
-      expect(canApplyUpgrade(state, 'd4', 'mine').ok).toBe(true);
+      expect(canApplyUpgrade(state, 'd4', 'landmine').ok).toBe(true);
 
-      state = purchaseUpgrade(state, 'd4', 'mine');
+      state = purchaseUpgrade(state, 'd4', 'landmine');
       expect(state.scores.w).toBe(2);
       expect(state.landmines['d4']?.owner).toBe('w');
       // Secret log must not leak square name
@@ -672,7 +672,7 @@ describe('Tactical Upgrade Chess Engine', () => {
         fen: '8/p7/8/4k3/8/8/P7/4K3 w - - 0 1',
         startingScores: { w: 2, b: 0 },
       });
-      kingMineState = purchaseUpgrade(kingMineState, 'e4', 'mine');
+      kingMineState = purchaseUpgrade(kingMineState, 'e4', 'landmine');
       kingMineState = applyMove(kingMineState, 'e1', 'd1');
       kingMineState = applyMove(kingMineState, 'e5', 'e4');
       expect(kingMineState.landmines['e4']).toBeDefined();
@@ -725,7 +725,7 @@ describe('Tactical Upgrade Chess Engine', () => {
 
       // Black secretly buys Shield on Knight (e6) and places hidden landmine on adjacent square d5 (Black half!)
       state = purchaseUpgrade(state, 'e6', 'shield');
-      state = purchaseUpgrade(state, 'd5', 'mine');
+      state = purchaseUpgrade(state, 'd5', 'landmine');
       // Black passes turn via e8 -> d8
       state = applyMove(state, 'e8', 'd8');
 
@@ -746,6 +746,74 @@ describe('Tactical Upgrade Chess Engine', () => {
       state = applyMove(state, 'e6', 'f4');
       expect(state.radarReveals.w.squares).toContain('f4');
       expect(state.radarReveals.w.squares).not.toContain('e6');
+    });
+
+    it('places a bluff decoyGoldMine (1c) ONLY on a friendly pawn, exposes it via Radar, and yields +0 Coin with SAHTE! when raided', () => {
+      let state = createInitialGameState({
+        fen: '4k3/p7/5n2/8/4P3/8/8/4K3 w - - 0 1',
+        startingScores: { w: 6, b: 2 },
+      });
+
+      // Empty squares, enemy pieces, and non-pawns MUST be rejected (identical to real gold_mine!)
+      expect(canApplyUpgrade(state, 'd4', 'decoyGoldMine').ok).toBe(false);
+      expect(canApplyUpgrade(state, 'e1', 'decoyGoldMine').ok).toBe(false);
+      expect(canApplyUpgrade(state, 'a7', 'decoyGoldMine').ok).toBe(false);
+      // Friendly pawn on e4 IS eligible
+      expect(canApplyUpgrade(state, 'e4', 'decoyGoldMine').ok).toBe(true);
+
+      // White transforms e4 pawn into a Decoy Gold Mine (1 Coin)
+      state = purchaseUpgrade(state, 'e4', 'decoyGoldMine');
+      expect(state.scores.w).toBe(5);
+      expect(state.decoyGoldMines['e4']?.owner).toBe('w');
+      expect(state.decoyGoldMines['e4']?.fakeStoredCoins).toBe(0);
+      // Immobile and cannot receive Shield (identical to real gold_mine)
+      expect(getLegalMovesForSquare(state, 'e4').length).toBe(0);
+      expect(canApplyUpgrade(state, 'e4', 'shield').ok).toBe(false);
+      expect(canApplyUpgrade(state, 'e4', 'gold_mine').ok).toBe(false);
+
+      // White plays e1 -> d1 -> Black's turn
+      state = applyMove(state, 'e1', 'd1');
+
+      // Black uses Radar (1 Coin) on White's decoy pawn e4 -> detects it as fake!
+      expect(canApplyUpgrade(state, 'e4', 'radar').ok).toBe(true);
+      state = purchaseUpgrade(state, 'e4', 'radar');
+      expect(state.scores.b).toBe(1);
+      expect(state.radarReveals.b.decoys).toContain('e4');
+      expect(state.radarReveals.w.decoys).not.toContain('e4');
+
+      // Black Knight raids e4 (f6 -> e4) -> +0 Coin (NOT +1 pawn!), decoy removed, "SAHTE!" emitted!
+      state = applyMove(state, 'f6', 'e4');
+      expect(state.scores.b).toBe(1); // Zero Coin gained!
+      expect(state.decoyGoldMines['e4']).toBeUndefined();
+      expect(state.radarReveals.b.decoys).not.toContain('e4');
+      expect(
+        state.effects.some(
+          (e) => e.kind === 'decoy_triggered' && e.square === 'e4' && e.label === 'SAHTE!',
+        ),
+      ).toBe(true);
+    });
+
+    it('strictly forbids placing decoyGoldMine or gold_mine on any pawn that already has a mine (and excludes it from eligible highlights)', () => {
+      let state = createInitialGameState({
+        fen: '4k3/p7/8/8/8/8/PPP5/4K3 w - - 0 1',
+        startingScores: { w: 5, b: 0 },
+      });
+
+      // Place real gold_mine on a2
+      state = purchaseUpgrade(state, 'a2', 'gold_mine');
+      // Place decoyGoldMine on b2
+      state = purchaseUpgrade(state, 'b2', 'decoyGoldMine');
+
+      // Neither gold_mine nor decoyGoldMine may be placed on a2 or b2; only c2 remains eligible!
+      expect(canApplyUpgrade(state, 'a2', 'gold_mine').ok).toBe(false);
+      expect(canApplyUpgrade(state, 'a2', 'decoyGoldMine').ok).toBe(false);
+      expect(canApplyUpgrade(state, 'b2', 'decoyGoldMine').ok).toBe(false);
+      expect(canApplyUpgrade(state, 'b2', 'gold_mine').ok).toBe(false);
+      expect(canApplyUpgrade(state, 'c2', 'gold_mine').ok).toBe(true);
+      expect(canApplyUpgrade(state, 'c2', 'decoyGoldMine').ok).toBe(true);
+
+      expect(getEligibleSquaresForUpgrade(state, 'decoyGoldMine')).toEqual(['c2']);
+      expect(getEligibleSquaresForUpgrade(state, 'gold_mine')).toEqual(['c2']);
     });
   });
 

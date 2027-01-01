@@ -4,6 +4,7 @@ import type { Square } from 'chess.js';
 import {
   PixelBoltIcon,
   PixelCoinIcon,
+  PixelDecoyMineIcon,
   PixelFreezeIcon,
   PixelMineIcon,
   PixelRadarIcon,
@@ -33,7 +34,8 @@ const UPGRADE_ICONS: Record<UpgradeType, React.ReactNode> = {
   double_step: <PixelBoltIcon className="w-4 h-4" />,
   armor_piercing: <PixelSwordIcon className="w-4 h-4" />,
   gold_mine: <PixelCoinIcon className="w-4 h-4" />,
-  mine: <PixelMineIcon className="w-4 h-4" />,
+  decoyGoldMine: <PixelDecoyMineIcon className="w-4 h-4" />,
+  landmine: <PixelMineIcon className="w-4 h-4" />,
   freeze: <PixelFreezeIcon className="w-4 h-4" />,
   radar: <PixelRadarIcon className="w-4 h-4" />,
 };
@@ -70,6 +72,12 @@ const ACCENT_STYLES: Record<
     activeCard: 'border-[#22c55e] bg-[#052e16]',
     hoverCard: 'hover:border-[#22c55e] hover:bg-[#2c2622]',
     priceBadge: 'bg-[#052e16] border-[#22c55e] text-[#fef08a]',
+  },
+  yellow: {
+    iconBox: 'bg-[#422006] border-2 border-[#facc15]',
+    activeCard: 'border-[#facc15] bg-[#422006]',
+    hoverCard: 'hover:border-[#facc15] hover:bg-[#2c2622]',
+    priceBadge: 'bg-[#422006] border-[#facc15] text-[#fef08a]',
   },
   orange: {
     iconBox: 'bg-[#431407] border-2 border-[#f97316]',
@@ -164,7 +172,7 @@ export const MarketPanel: React.FC<MarketPanelProps> = ({
       {targetingUpgrade && (
         <div className="mb-1.5 px-2 py-1 bg-[#292524] border-2 border-[#22c55e] flex items-center justify-between gap-2 text-xs">
           <span className="text-[#f5f0e1] font-bold">
-            {targetingUpgrade === 'mine'
+            {targetingUpgrade === 'landmine'
               ? 'Yarı sahandan boş kare seç!'
               : targetingUpgrade === 'freeze' || targetingUpgrade === 'radar'
                 ? 'Tahtadan rakip taş seç!'

@@ -1887,6 +1887,60 @@ export function playRadarScan(): void {
   });
 }
 
+/**
+ * Short retro 2-note descending "bı-bııııt / sad trombone" 8-bit fail SFX
+ * when an enemy piece raids a bluff Decoy Gold Mine (+0 Coin).
+ */
+export function playDecoyFail(): void {
+  runSfx('playDecoyFail', (ctx) => {
+    // Light comedic puff of smoke as the fake mine vanishes
+    playNoiseBurst(ctx, {
+      duration: 0.14,
+      delay: 0,
+      volume: 0.16,
+      filterType: 'bandpass',
+      filterFreq: 1400,
+      filterEndFreq: 520,
+    });
+    // Note 1: short "bı-" (D#4 -> slight droop)
+    playOsc(ctx, {
+      type: 'sawtooth',
+      startFreq: 311.13,
+      endFreq: 295,
+      duration: 0.13,
+      delay: 0,
+      volume: 0.28,
+      rampMode: 'linear',
+    });
+    playOsc(ctx, {
+      type: 'square',
+      startFreq: 311.13,
+      duration: 0.12,
+      delay: 0,
+      volume: 0.16,
+    });
+    // Note 2: descending "bııııt!" sad trombone slide (C#4 -> G3)
+    playOsc(ctx, {
+      type: 'sawtooth',
+      startFreq: 277.18,
+      endFreq: 196,
+      duration: 0.36,
+      delay: 0.14,
+      volume: 0.3,
+      rampMode: 'linear',
+    });
+    playOsc(ctx, {
+      type: 'triangle',
+      startFreq: 138.59,
+      endFreq: 98,
+      duration: 0.36,
+      delay: 0.14,
+      volume: 0.24,
+      rampMode: 'linear',
+    });
+  });
+}
+
 export const soundEngine = {
   unlock: unlockAudio,
   setMuted: setSoundMuted,
@@ -1914,6 +1968,7 @@ export const soundEngine = {
   playQueenHiss,
   playQueenMedusa,
   playMineExplosion,
+  playDecoyFail,
   playFreezeSound,
   playRadarScan,
   playEnPassant,

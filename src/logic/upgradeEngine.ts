@@ -12,6 +12,7 @@ import {
   type CheckmateDangerState,
   type Color,
   type CreateGameOptions,
+  type DecoyGoldMineEntry,
   type ForkAlert,
   type FrozenTrapEntry,
   type GameEventLog,
@@ -52,11 +53,29 @@ export function hasModifier(
   return (modifiers[square] ?? []).some((u) => u.type === type);
 }
 
+/** Returns true if `square` already holds a real Gold Mine (`gold_mine`) or Decoy Gold Mine (`decoyGoldMine`). */
+export function hasAnyGoldMineOnSquare(state: GameState, square: Square): boolean {
+  return (
+    hasModifier(state.pieceModifiers, square, 'gold_mine') ||
+    Boolean(state.decoyGoldMines[square])
+  );
+}
+
 function cloneLandmines(
   landmines: Record<string, LandmineEntry>,
 ): Record<string, LandmineEntry> {
   const copy: Record<string, LandmineEntry> = {};
   for (const [sq, entry] of Object.entries(landmines)) {
+    if (entry) copy[sq] = { ...entry };
+  }
+  return copy;
+}
+
+function cloneDecoyGoldMines(
+  decoys: Record<string, DecoyGoldMineEntry>,
+): Record<string, DecoyGoldMineEntry> {
+  const copy: Record<string, DecoyGoldMineEntry> = {};
+  for (const [sq, entry] of Object.entries(decoys)) {
     if (entry) copy[sq] = { ...entry };
   }
   return copy;
@@ -76,8 +95,16 @@ function cloneRadarReveals(
   reveals: Record<Color, RadarRevealState>,
 ): Record<Color, RadarRevealState> {
   return {
-    w: { squares: [...reveals.w.squares], mines: [...reveals.w.mines] },
-    b: { squares: [...reveals.b.squares], mines: [...reveals.b.mines] },
+    w: {
+      squares: [...reveals.w.squares],
+      mines: [...reveals.w.mines],
+      decoys: [...reveals.w.decoys],
+    },
+    b: {
+      squares: [...reveals.b.squares],
+      mines: [...reveals.b.mines],
+      decoys: [...reveals.b.decoys],
+    },
   };
 }
 
@@ -117,6 +144,7 @@ export function isFrozenMoveBlocked(state: GameState, square: Square): boolean {
   const hasUnfrozenAlternative = allLegal.some(
     (m) =>
       !hasModifier(state.pieceModifiers, m.from, 'gold_mine') &&
+      !state.decoyGoldMines[m.from] &&
       !state.frozenByTrap[m.from],
   );
   return hasUnfrozenAlternative;
@@ -235,7 +263,8 @@ function canSaveWithArmorPiercing(
     (m) =>
       m.to === targetSquare &&
       hasModifier(state.pieceModifiers, m.from, 'armor_piercing') &&
-      !hasModifier(state.pieceModifiers, m.from, 'gold_mine'),
+      !hasModifier(state.pieceModifiers, m.from, 'gold_mine') &&
+      !state.decoyGoldMines[m.from],
   );
   if (alreadyEquippedCanCapture) return true;
 
@@ -246,6 +275,7 @@ function canSaveWithArmorPiercing(
     if (m.to !== targetSquare) return false;
     if (!apDef.eligiblePieces.includes(m.piece)) return false;
     if (hasModifier(state.pieceModifiers, m.from, 'gold_mine')) return false;
+    if (state.decoyGoldMines[m.from]) return false;
     return true;
   });
 }
@@ -550,10 +580,11 @@ export function createInitialGameState(options: CreateGameOptions = {}): GameSta
     shieldPurchasedBy: { w: false, b: false },
     pieceModifiers: options.initialModifiers ? cloneModifiers(options.initialModifiers) : {},
     landmines: {},
+    decoyGoldMines: {},
     frozenByTrap: {},
     radarReveals: {
-      w: { squares: [], mines: [] },
-      b: { squares: [], mines: [] },
+      w: { squares: [], mines: [], decoys: [] },
+      b: { squares: [], mines: [], decoys: [] },
     },
     capturedBy: { w: [], b: [] },
     lastMove: null,
@@ -616,8 +647,8 @@ export function canApplyUpgrade(
   const chess = new Chess(state.fen);
   const piece = chess.get(square);
 
-  // 1) LANDMINE (`mine`): Empty square in active player's own half
-  if (upgradeType === 'mine') {
+  // 1) LANDMINE (`landmine`, 2 Coin): Empty square in active player's own half
+  if (upgradeType === 'landmine') {
     if (piece) {
       return { ok: false, reason: 'Mayın sadece boş bir kareye kurulabilir.' };
     }
@@ -626,6 +657,26 @@ export function canApplyUpgrade(
     }
     if (state.landmines[square]) {
       return { ok: false, reason: 'Bu karede zaten bir mayın var.' };
+    }
+    return { ok: true };
+  }
+
+  // 1B) DECOY GOLD MINE (`decoyGoldMine`, 1 Coin): Friendly pawn with NO existing mine (`gold_mine` or `decoyGoldMine`)
+  if (upgradeType === 'decoyGoldMine') {
+    if (!piece) {
+      return { ok: false, reason: 'Sahte Maden sadece kendi piyonunun üzerine kurulabilir.' };
+    }
+    if (piece.color !== state.turn) {
+      return { ok: false, reason: 'Sadece kendi piyonunu Sahte Madene dönüştürebilirsin.' };
+    }
+    if (piece.type !== 'p') {
+      return { ok: false, reason: 'Sahte Maden sadece Piyon için kullanılabilir.' };
+    }
+    if (hasAnyGoldMineOnSquare(state, square) || Boolean(state.landmines[square])) {
+      return { ok: false, reason: 'Bu karede zaten bir maden var!' };
+    }
+    if (hasModifier(state.pieceModifiers, square, 'shield')) {
+      return { ok: false, reason: 'Kalkanlı piyona maden kurulamaz!' };
     }
     return { ok: true };
   }
@@ -644,7 +695,7 @@ export function canApplyUpgrade(
     return { ok: true };
   }
 
-  // 3) SPY / RADAR (`radar`): Any enemy piece on the board
+  // 3) SPY / RADAR (`radar`): Any enemy piece on the board (includes enemy real & decoy Gold Mine pawns)
   if (upgradeType === 'radar') {
     if (!piece || piece.color === state.turn) {
       return { ok: false, reason: 'Taramak için bir rakip taşı seçmelisin.' };
@@ -668,17 +719,21 @@ export function canApplyUpgrade(
   if (hasModifier(state.pieceModifiers, square, upgradeType)) {
     return { ok: false, reason: `Bu taşta zaten ${def.name} var.` };
   }
-  // Gold Mine restrictions: cannot receive Shield or Double Step; shielded pawn cannot become Gold Mine
-  if (upgradeType === 'shield' && hasModifier(state.pieceModifiers, square, 'gold_mine')) {
+  // Gold Mine & Decoy Gold Mine restrictions: immobile structure, cannot overlap or receive Shield/Double Step/Armor Piercing
+  const isAnyGoldMine = hasAnyGoldMineOnSquare(state, square);
+  if (upgradeType === 'shield' && isAnyGoldMine) {
     return { ok: false, reason: 'Altın madenine kalkan eklenemez!' };
   }
   if (upgradeType === 'gold_mine' && hasModifier(state.pieceModifiers, square, 'shield')) {
     return { ok: false, reason: 'Kalkanlı piyona altın madeni kurulamaz!' };
   }
-  if (upgradeType === 'double_step' && hasModifier(state.pieceModifiers, square, 'gold_mine')) {
+  if (upgradeType === 'gold_mine' && (isAnyGoldMine || Boolean(state.landmines[square]))) {
+    return { ok: false, reason: 'Bu karede zaten bir maden var!' };
+  }
+  if (upgradeType === 'double_step' && isAnyGoldMine) {
     return { ok: false, reason: 'Altın madeni hareket edemez!' };
   }
-  if (upgradeType === 'armor_piercing' && hasModifier(state.pieceModifiers, square, 'gold_mine')) {
+  if (upgradeType === 'armor_piercing' && isAnyGoldMine) {
     return { ok: false, reason: 'Altın madeni saldıramaz!' };
   }
 
@@ -696,13 +751,13 @@ export function getEligibleSquaresForUpgrade(
 
   const eligible: Square[] = [];
 
-  if (upgradeType === 'mine') {
+  if (upgradeType === 'landmine') {
     const startRank = state.turn === 'w' ? 1 : 5;
     const endRank = state.turn === 'w' ? 4 : 8;
     for (let r = startRank; r <= endRank; r++) {
       for (let f = 0; f < 8; f++) {
         const sq = `${FILE_CHARS[f]}${r}` as Square;
-        if (canApplyUpgrade(state, sq, 'mine').ok) {
+        if (canApplyUpgrade(state, sq, 'landmine').ok) {
           eligible.push(sq);
         }
       }
@@ -747,11 +802,11 @@ export function purchaseUpgrade(
   const actor = state.turn;
   const enemy: Color = actor === 'w' ? 'b' : 'w';
 
-  // 1) LANDMINE (`mine`, 2 Coin): Secret mine on empty own-half square
-  if (upgradeType === 'mine') {
+  // 1) LANDMINE (`landmine`, 2 Coin): Secret mine on empty own-half square
+  if (upgradeType === 'landmine') {
     const nextLandmines = cloneLandmines(state.landmines);
     nextLandmines[square] = {
-      id: nextId('mine'),
+      id: nextId('landmine'),
       owner: actor,
       square,
       placedOnTurn: state.turnNumber,
@@ -761,7 +816,7 @@ export function purchaseUpgrade(
       id: nextId('log'),
       turnNumber: state.turnNumber,
       actor,
-      kind: 'mine',
+      kind: 'landmine',
       message: `${COLOR_NAMES_TR[actor]} gizli bir mayın kurdu.`,
       timestamp: Date.now(),
     };
@@ -778,7 +833,7 @@ export function purchaseUpgrade(
       id: nextId('fx'),
       kind: 'upgrade_applied',
       square,
-      upgradeType: 'mine',
+      upgradeType: 'landmine',
       label: def.name,
       createdAt: Date.now(),
     };
@@ -787,6 +842,61 @@ export function purchaseUpgrade(
       ...state,
       scores: { ...state.scores, [actor]: state.scores[actor] - def.cost },
       landmines: nextLandmines,
+      heroicMoveAlert: null,
+      logs: [logEntry, ...state.logs].slice(0, 120),
+      toasts: [toast],
+      effects: [effect],
+      stats: {
+        ...state.stats,
+        pointsSpent: { ...state.stats.pointsSpent, [actor]: state.stats.pointsSpent[actor] + def.cost },
+        upgradesBought: { ...state.stats.upgradesBought, [actor]: state.stats.upgradesBought[actor] + 1 },
+      },
+    };
+  }
+
+  // 1B) DECOY GOLD MINE (`decoyGoldMine`, 1 Coin): Transforms a friendly pawn identically to real gold_mine!
+  if (upgradeType === 'decoyGoldMine') {
+    const nextDecoys = cloneDecoyGoldMines(state.decoyGoldMines);
+    nextDecoys[square] = {
+      id: nextId('decoy'),
+      owner: actor,
+      square,
+      placedOnTurn: state.turnNumber,
+      fakeStoredCoins: 0,
+    };
+
+    // Identical log format to real gold_mine so opponent gets zero clue from the Combat Log!
+    const logEntry: GameEventLog = {
+      id: nextId('log'),
+      turnNumber: state.turnNumber,
+      actor,
+      kind: 'gold_mine',
+      message: `${COLOR_NAMES_TR[actor]} ${square.toUpperCase()} piyonunu Altın Madenine dönüştürdü (-${def.cost} Coin).`,
+      pointsDelta: -def.cost,
+      timestamp: Date.now(),
+    };
+
+    const toast: ToastNotification = {
+      id: nextId('toast'),
+      title: 'SAHTE MADEN KURULDU!',
+      subtitle: `${square.toUpperCase()} piyonu blöf madenine dönüştürüldü (-${def.cost} Coin).`,
+      variant: 'gold',
+      secretForColor: actor,
+    };
+
+    const effect: BoardEffect = {
+      id: nextId('fx'),
+      kind: 'upgrade_applied',
+      square,
+      upgradeType: 'decoyGoldMine',
+      label: 'Altın Madeni',
+      createdAt: Date.now(),
+    };
+
+    return {
+      ...state,
+      scores: { ...state.scores, [actor]: state.scores[actor] - def.cost },
+      decoyGoldMines: nextDecoys,
       heroicMoveAlert: null,
       logs: [logEntry, ...state.logs].slice(0, 120),
       toasts: [toast],
@@ -862,19 +972,29 @@ export function purchaseUpgrade(
     };
   }
 
-  // 3) SPY / RADAR (`radar`, 1 Coin): Reveal secret buffs on target + adjacent enemy landmines
+  // 3) SPY / RADAR (`radar`, 1 Coin): Reveal secret buffs, decoyGoldMine, & adjacent enemy landmines
   if (upgradeType === 'radar') {
-    const targetPiece = chess.get(square)!;
-    const pieceName = PIECE_NAMES_TR[targetPiece.type];
+    const targetPiece = chess.get(square);
+    const targetDecoy = state.decoyGoldMines[square];
+    const targetLabel = targetPiece
+      ? PIECE_NAMES_TR[targetPiece.type]
+      : targetDecoy
+        ? 'Maden'
+        : 'Kare';
     const nextReveals = cloneRadarReveals(state.radarReveals);
 
-    if (!nextReveals[actor].squares.includes(square)) {
+    if (targetPiece && !nextReveals[actor].squares.includes(square)) {
       nextReveals[actor].squares.push(square);
     }
 
     const secretMods = (state.pieceModifiers[square] ?? []).filter(
       (u) => u.type === 'shield' || u.type === 'double_step' || u.type === 'armor_piercing',
     );
+
+    const isExposedDecoy = Boolean(targetDecoy && targetDecoy.owner === enemy);
+    if (isExposedDecoy && !nextReveals[actor].decoys.includes(square)) {
+      nextReveals[actor].decoys.push(square);
+    }
 
     const scanArea: Square[] = [square, ...getAdjacentSquares(square)];
     const foundMines: Square[] = [];
@@ -889,6 +1009,9 @@ export function purchaseUpgrade(
     }
 
     const findings: string[] = [];
+    if (isExposedDecoy) {
+      findings.push('SAHTE MADEN!');
+    }
     if (secretMods.length > 0) {
       findings.push(secretMods.map((m) => UPGRADE_CATALOG[m.type].name).join(', '));
     }
@@ -901,7 +1024,7 @@ export function purchaseUpgrade(
       turnNumber: state.turnNumber,
       actor,
       kind: 'radar',
-      message: `${COLOR_NAMES_TR[actor]} ${square.toUpperCase()} (${pieceName}) için Radar taraması yaptı (-${def.cost} Coin).`,
+      message: `${COLOR_NAMES_TR[actor]} ${square.toUpperCase()} (${targetLabel}) için Radar taraması yaptı (-${def.cost} Coin).`,
       pointsDelta: -def.cost,
       timestamp: Date.now(),
     };
@@ -911,8 +1034,8 @@ export function purchaseUpgrade(
       title: findings.length > 0 ? 'RADAR TESPİTİ!' : 'RADAR: TEMİZ',
       subtitle:
         findings.length > 0
-          ? `${square.toUpperCase()} çevresinde bulundu: ${findings.join(' + ')}`
-          : `${square.toUpperCase()} taşında gizli özellik veya komşu mayın yok.`,
+          ? `${square.toUpperCase()} taramasında bulundu: ${findings.join(' + ')}`
+          : `${square.toUpperCase()} karesinde gizli özellik, sahte maden veya komşu mayın yok.`,
       variant: findings.length > 0 ? 'gold' : 'info',
       secretForColor: actor,
     };
@@ -1043,8 +1166,8 @@ export function purchaseUpgrade(
 
 export function getLegalMovesForSquare(state: GameState, square: Square): Move[] {
   if (state.gameOver) return [];
-  // Gold Mine pawns are immobile structures: cannot move or capture
-  if (hasModifier(state.pieceModifiers, square, 'gold_mine')) {
+  // Gold Mine & Decoy Gold Mine pawns are immobile structures: cannot move or capture
+  if (hasModifier(state.pieceModifiers, square, 'gold_mine') || state.decoyGoldMines[square]) {
     return [];
   }
   // Frozen / mine-stunned pieces cannot move for 1 turn (unless no other legal move exists)
@@ -1131,8 +1254,8 @@ export function applyMove(
 ): GameState {
   if (state.gameOver) return state;
 
-  // Gold Mine pawns cannot move or capture
-  if (hasModifier(state.pieceModifiers, from, 'gold_mine')) {
+  // Gold Mine & Decoy Gold Mine pawns cannot move or capture
+  if (hasModifier(state.pieceModifiers, from, 'gold_mine') || state.decoyGoldMines[from]) {
     return state;
   }
 
@@ -1425,10 +1548,14 @@ export function applyMove(
     };
   }
 
-  // Capture Gold Mine vault info & checkmate-danger status BEFORE executing the move
+  // Capture Gold Mine / Decoy Gold Mine info & checkmate-danger status BEFORE executing the move
   const raidedGoldMine =
     isCapture && capturedSquare
       ? (state.pieceModifiers[capturedSquare] ?? []).find((u) => u.type === 'gold_mine')
+      : undefined;
+  const raidedDecoyGoldMine =
+    isCapture && capturedSquare && state.decoyGoldMines[capturedSquare]?.owner !== mover
+      ? state.decoyGoldMines[capturedSquare]
       : undefined;
 
   const moverWasInCheckBeforeMove = chess.inCheck();
@@ -1457,6 +1584,7 @@ export function applyMove(
     capturedSquare,
   );
   const nextLandmines = cloneLandmines(state.landmines);
+  const nextDecoyGoldMines = cloneDecoyGoldMines(state.decoyGoldMines);
   let nextFrozenByTrap = cloneFrozenByTrap(state.frozenByTrap);
   const nextRadarReveals = relocateRadarRevealsAfterMove(
     state.radarReveals,
@@ -1491,140 +1619,172 @@ export function applyMove(
 
   const executedEnPassant = executed.flags.includes('e');
   if (executed.captured) {
-    // En Passant special rule (+2) + Gold Mine Raid bounty (+storedCoins)
-    const baseCapturePoints = executedEnPassant ? 2 : CAPTURE_POINTS[executed.captured];
-    const raidedVaultCoins = raidedGoldMine ? (raidedGoldMine.storedCoins ?? 0) : 0;
-    capturePoints = baseCapturePoints + raidedVaultCoins;
+    if (raidedDecoyGoldMine && capturedSquare) {
+      // Raiding a Decoy Gold Mine pawn yields +0 Coin and triggers "SAHTE!" bluff feedback!
+      delete nextDecoyGoldMines[capturedSquare];
+      nextRadarReveals.w.decoys = nextRadarReveals.w.decoys.filter((sq) => sq !== capturedSquare);
+      nextRadarReveals.b.decoys = nextRadarReveals.b.decoys.filter((sq) => sq !== capturedSquare);
+      nextCapturedBy[mover].push(executed.captured);
+      capturePoints = 0;
 
-    nextScores[mover] += capturePoints;
-    nextCapturedBy[mover].push(executed.captured);
-
-    const totalMovePoints = capturePoints + promoBonus;
-    const promoNote =
-      promoBonus > 0 && executed.promotion
-        ? ` + ${PIECE_NAMES_TR[executed.promotion]} terfisi (+${promoBonus})`
-        : '';
-
-    const targetName = PIECE_NAMES_TR[executed.captured];
-    if (raidedGoldMine) {
       newEffects.push({
         id: nextId('fx'),
-        kind: 'gold_mine_raid',
+        kind: 'decoy_triggered',
         square: to,
-        label: `RAIDED! +${totalMovePoints}`,
-        coinsAmount: totalMovePoints,
+        label: 'SAHTE!',
         createdAt: Date.now(),
       });
       newLogs.push({
         id: nextId('log'),
         turnNumber: state.turnNumber,
         actor: mover,
-        kind: 'capture',
+        kind: 'decoyGoldMine',
         san: executed.san,
-        pointsDelta: totalMovePoints,
-        message: `RAIDED! ${COLOR_NAMES_TR[mover]} (${executed.san}) Altın Madenini yağmaladı${promoNote} (+${totalMovePoints} Coin)!`,
+        message: `SAHTE! ${COLOR_NAMES_TR[mover]} (${executed.san}) ${capturedSquare.toUpperCase()} sahte madenine kandı (+0 Coin)!`,
         timestamp: Date.now(),
       });
       newToasts.push({
         id: nextId('toast'),
-        title: `RAIDED! +${totalMovePoints} COIN`,
-        subtitle:
-          raidedVaultCoins > 0
-            ? `${COLOR_NAMES_TR[mover]} maden kasasını soydu (${baseCapturePoints} piyon + ${raidedVaultCoins} biriken Coin)!`
-            : `${COLOR_NAMES_TR[mover]} Altın Madenini yağmaladı (+${totalMovePoints} Coin)!`,
-        variant: 'pierce',
-      });
-    } else if (executedEnPassant) {
-      newEffects.push({
-        id: nextId('fx'),
-        kind: 'en_passant',
-        square: to,
-        label: 'EN PASSANT!!!',
-        coinsAmount: capturePoints,
-        createdAt: Date.now(),
-      });
-      newEffects.push({
-        id: nextId('fx'),
-        kind: 'points_gain',
-        square: to,
-        label: `+${capturePoints}`,
-        coinsAmount: capturePoints,
-        createdAt: Date.now(),
-      });
-      newLogs.push({
-        id: nextId('log'),
-        turnNumber: state.turnNumber,
-        actor: mover,
-        kind: 'capture',
-        san: executed.san,
-        pointsDelta: capturePoints,
-        message: `EN PASSANT!!! ${COLOR_NAMES_TR[mover]} (${executed.san}) geçerken alma ile +${capturePoints} Coin kazandı!`,
-        timestamp: Date.now(),
-      });
-      newToasts.push({
-        id: nextId('toast'),
-        title: `EN PASSANT!!! +${capturePoints} COIN`,
-        subtitle: `${COLOR_NAMES_TR[mover]} özel geçerken alma hamlesi yaptı!`,
-        variant: 'gold',
-      });
-    } else if (armorPierced) {
-      newEffects.push({
-        id: nextId('fx'),
-        kind: 'armor_pierce',
-        square: to,
-        label: `PIERCE! +${totalMovePoints}`,
-        coinsAmount: totalMovePoints,
-        capturedPiece: executed.captured,
-        capturedColor: opponent,
-        createdAt: Date.now(),
-      });
-      newLogs.push({
-        id: nextId('log'),
-        turnNumber: state.turnNumber,
-        actor: mover,
-        kind: 'armor_pierce',
-        san: executed.san,
-        pointsDelta: totalMovePoints,
-        message: heroicMoveAlert
-          ? `HEROIC MOVE! ${COLOR_NAMES_TR[mover]} (${executed.san}) Zırh Delici ile kalkanlı ${targetName} taşını kırarak şah matı önledi${promoNote} (+${totalMovePoints} Coin)!`
-          : `Zırh Delici! ${COLOR_NAMES_TR[mover]} (${executed.san}) kalkanı parçalayıp ${targetName} aldı${promoNote} (+${totalMovePoints} Coin)!`,
-        timestamp: Date.now(),
-      });
-      newToasts.push({
-        id: nextId('toast'),
-        title: heroicMoveAlert
-          ? `HEROIC MOVE! +${totalMovePoints} COIN`
-          : `ZIRH DELİCİ! +${totalMovePoints} COIN`,
-        subtitle: heroicMoveAlert
-          ? `Şah mat önlendi! Kalkanlı ${targetName} kılıçla devrildi!`
-          : `Kalkan parçalandı ve ${targetName} doğrudan ele geçirildi!`,
-        variant: heroicMoveAlert ? 'gold' : 'pierce',
+        title: 'SAHTE! (+0 COIN)',
+        subtitle: `${capturedSquare.toUpperCase()} madeni boş çıktı — blöfe yakalandın!`,
+        variant: 'warning',
       });
     } else {
-      newEffects.push({
-        id: nextId('fx'),
-        kind: 'points_gain',
-        square: to,
-        label: `+${totalMovePoints}`,
-        coinsAmount: totalMovePoints,
-        createdAt: Date.now(),
-      });
-      newLogs.push({
-        id: nextId('log'),
-        turnNumber: state.turnNumber,
-        actor: mover,
-        kind: 'capture',
-        san: executed.san,
-        pointsDelta: totalMovePoints,
-        message: `${COLOR_NAMES_TR[mover]} ${executed.san} ile ${targetName} ele geçirdi${promoNote} (+${totalMovePoints} Coin).`,
-        timestamp: Date.now(),
-      });
-      newToasts.push({
-        id: nextId('toast'),
-        title: `+${totalMovePoints} COIN KAZANILDI!`,
-        subtitle: `${COLOR_NAMES_TR[mover]} ${targetName} ele geçirdi${promoNote} (${executed.san}).`,
-        variant: 'success',
-      });
+      // En Passant special rule (+2) + Gold Mine Raid bounty (+storedCoins)
+      const baseCapturePoints = executedEnPassant ? 2 : CAPTURE_POINTS[executed.captured];
+      const raidedVaultCoins = raidedGoldMine ? (raidedGoldMine.storedCoins ?? 0) : 0;
+      capturePoints = baseCapturePoints + raidedVaultCoins;
+
+      nextScores[mover] += capturePoints;
+      nextCapturedBy[mover].push(executed.captured);
+
+      const totalMovePoints = capturePoints + promoBonus;
+      const promoNote =
+        promoBonus > 0 && executed.promotion
+          ? ` + ${PIECE_NAMES_TR[executed.promotion]} terfisi (+${promoBonus})`
+          : '';
+
+      const targetName = PIECE_NAMES_TR[executed.captured];
+      if (raidedGoldMine) {
+        newEffects.push({
+          id: nextId('fx'),
+          kind: 'gold_mine_raid',
+          square: to,
+          label: `RAIDED! +${totalMovePoints}`,
+          coinsAmount: totalMovePoints,
+          createdAt: Date.now(),
+        });
+        newLogs.push({
+          id: nextId('log'),
+          turnNumber: state.turnNumber,
+          actor: mover,
+          kind: 'capture',
+          san: executed.san,
+          pointsDelta: totalMovePoints,
+          message: `RAIDED! ${COLOR_NAMES_TR[mover]} (${executed.san}) Altın Madenini yağmaladı${promoNote} (+${totalMovePoints} Coin)!`,
+          timestamp: Date.now(),
+        });
+        newToasts.push({
+          id: nextId('toast'),
+          title: `RAIDED! +${totalMovePoints} COIN`,
+          subtitle:
+            raidedVaultCoins > 0
+              ? `${COLOR_NAMES_TR[mover]} maden kasasını soydu (${baseCapturePoints} piyon + ${raidedVaultCoins} biriken Coin)!`
+              : `${COLOR_NAMES_TR[mover]} Altın Madenini yağmaladı (+${totalMovePoints} Coin)!`,
+          variant: 'pierce',
+        });
+      } else if (executedEnPassant) {
+        newEffects.push({
+          id: nextId('fx'),
+          kind: 'en_passant',
+          square: to,
+          label: 'EN PASSANT!!!',
+          coinsAmount: capturePoints,
+          createdAt: Date.now(),
+        });
+        newEffects.push({
+          id: nextId('fx'),
+          kind: 'points_gain',
+          square: to,
+          label: `+${capturePoints}`,
+          coinsAmount: capturePoints,
+          createdAt: Date.now(),
+        });
+        newLogs.push({
+          id: nextId('log'),
+          turnNumber: state.turnNumber,
+          actor: mover,
+          kind: 'capture',
+          san: executed.san,
+          pointsDelta: capturePoints,
+          message: `EN PASSANT!!! ${COLOR_NAMES_TR[mover]} (${executed.san}) geçerken alma ile +${capturePoints} Coin kazandı!`,
+          timestamp: Date.now(),
+        });
+        newToasts.push({
+          id: nextId('toast'),
+          title: `EN PASSANT!!! +${capturePoints} COIN`,
+          subtitle: `${COLOR_NAMES_TR[mover]} özel geçerken alma hamlesi yaptı!`,
+          variant: 'gold',
+        });
+      } else if (armorPierced) {
+        newEffects.push({
+          id: nextId('fx'),
+          kind: 'armor_pierce',
+          square: to,
+          label: `PIERCE! +${totalMovePoints}`,
+          coinsAmount: totalMovePoints,
+          capturedPiece: executed.captured,
+          capturedColor: opponent,
+          createdAt: Date.now(),
+        });
+        newLogs.push({
+          id: nextId('log'),
+          turnNumber: state.turnNumber,
+          actor: mover,
+          kind: 'armor_pierce',
+          san: executed.san,
+          pointsDelta: totalMovePoints,
+          message: heroicMoveAlert
+            ? `HEROIC MOVE! ${COLOR_NAMES_TR[mover]} (${executed.san}) Zırh Delici ile kalkanlı ${targetName} taşını kırarak şah matı önledi${promoNote} (+${totalMovePoints} Coin)!`
+            : `Zırh Delici! ${COLOR_NAMES_TR[mover]} (${executed.san}) kalkanı parçalayıp ${targetName} aldı${promoNote} (+${totalMovePoints} Coin)!`,
+          timestamp: Date.now(),
+        });
+        newToasts.push({
+          id: nextId('toast'),
+          title: heroicMoveAlert
+            ? `HEROIC MOVE! +${totalMovePoints} COIN`
+            : `ZIRH DELİCİ! +${totalMovePoints} COIN`,
+          subtitle: heroicMoveAlert
+            ? `Şah mat önlendi! Kalkanlı ${targetName} kılıçla devrildi!`
+            : `Kalkan parçalandı ve ${targetName} doğrudan ele geçirildi!`,
+          variant: heroicMoveAlert ? 'gold' : 'pierce',
+        });
+      } else {
+        newEffects.push({
+          id: nextId('fx'),
+          kind: 'points_gain',
+          square: to,
+          label: `+${totalMovePoints}`,
+          coinsAmount: totalMovePoints,
+          createdAt: Date.now(),
+        });
+        newLogs.push({
+          id: nextId('log'),
+          turnNumber: state.turnNumber,
+          actor: mover,
+          kind: 'capture',
+          san: executed.san,
+          pointsDelta: totalMovePoints,
+          message: `${COLOR_NAMES_TR[mover]} ${executed.san} ile ${targetName} ele geçirdi${promoNote} (+${totalMovePoints} Coin).`,
+          timestamp: Date.now(),
+        });
+        newToasts.push({
+          id: nextId('toast'),
+          title: `+${totalMovePoints} COIN KAZANILDI!`,
+          subtitle: `${COLOR_NAMES_TR[mover]} ${targetName} ele geçirdi${promoNote} (${executed.san}).`,
+          variant: 'success',
+        });
+      }
     }
   } else if (promoBonus > 0 && executed.promotion) {
     const promoName = PIECE_NAMES_TR[executed.promotion];
@@ -1692,7 +1852,7 @@ export function applyMove(
       id: nextId('log'),
       turnNumber: state.turnNumber,
       actor: mover,
-      kind: 'mine',
+      kind: 'landmine',
       message: `BOOM! ${COLOR_NAMES_TR[mover]} ${PIECE_NAMES_TR[executed.piece]} (${to.toUpperCase()}) gizli mayına bastı ve 1 tur sersemledi!`,
       timestamp: Date.now(),
     });
@@ -1736,6 +1896,7 @@ export function applyMove(
       scores: nextScores,
       pieceModifiers: nextModifiers,
       landmines: nextLandmines,
+      decoyGoldMines: nextDecoyGoldMines,
       frozenByTrap: nextFrozenByTrap,
       radarReveals: nextRadarReveals,
       capturedBy: nextCapturedBy,
@@ -1862,16 +2023,23 @@ export function applyMove(
       id: nextId('trap'),
       owner: mover,
       turnsRemaining: 1,
-      source: 'mine',
+      source: 'landmine',
     };
   }
 
   // =========================================================================
-  // GOLD MINE PASSIVE INCOME TICK (only when turn passes to next player)
+  // GOLD MINE PASSIVE INCOME TICK + DECOY VISUAL COUNTER TICK (on turn pass)
   // =========================================================================
   let goldEarned = 0;
   let payoutCount = 0;
   if (turnFinished) {
+    // Advance decoyGoldMine visual vault display (0 -> 1 -> 2 -> 3 max, never pays out!)
+    for (const decoy of Object.values(nextDecoyGoldMines)) {
+      if (decoy.owner === finalTurn && decoy.fakeStoredCoins < GOLD_MINE_MAX_COINS - 1) {
+        decoy.fakeStoredCoins += 1;
+      }
+    }
+
     const goldTick = tickGoldMinesForTurn(finalFen, nextModifiers, finalTurn, finalTurnNumber);
     nextModifiers = goldTick.modifiers;
     goldEarned = goldTick.goldEarned;
@@ -1909,6 +2077,7 @@ export function applyMove(
     scores: nextScores,
     pieceModifiers: nextModifiers,
     landmines: nextLandmines,
+    decoyGoldMines: nextDecoyGoldMines,
     frozenByTrap: nextFrozenByTrap,
     radarReveals: nextRadarReveals,
     capturedBy: nextCapturedBy,
