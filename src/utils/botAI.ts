@@ -136,10 +136,34 @@ const STRATEGIC_WHITE_MINE_SQUARES: readonly Square[] = [
   'd4', 'e4', 'c4', 'f4', 'd3', 'e3', 'c3', 'f3', 'b4', 'g4',
 ];
 const SAFE_MINE_PAWN_FILES = new Set<string>(['a', 'b', 'g', 'h', 'c', 'f']);
+const FLANK_PAWN_FILES = new Set<string>(['a', 'b', 'g', 'h']);
+const FILE_CHARS = 'abcdefgh';
+
+const ORTHOGONAL_DIRS: ReadonlyArray<readonly [number, number]> = [
+  [-1, 0],
+  [1, 0],
+  [0, -1],
+  [0, 1],
+];
+const DIAGONAL_DIRS: ReadonlyArray<readonly [number, number]> = [
+  [-1, -1],
+  [-1, 1],
+  [1, -1],
+  [1, 1],
+];
+const ALL_RAY_DIRS: ReadonlyArray<readonly [number, number]> = [
+  ...ORTHOGONAL_DIRS,
+  ...DIAGONAL_DIRS,
+];
+
+function isHomeRankForColor(sq: Square, color: Color): boolean {
+  const r = Number(sq[1]);
+  return color === 'w' ? r === 1 : r === 8;
+}
 
 function isAdvancedForColor(sq: Square, color: Color): boolean {
   const r = Number(sq[1]);
-  return color === 'w' ? r >= 3 : r <= 6;
+  return color === 'w' ? r >= 4 : r <= 5;
 }
 
 function isInvadingBotHalf(sq: Square, botColor: Color): boolean {
@@ -150,6 +174,621 @@ function isInvadingBotHalf(sq: Square, botColor: Color): boolean {
 function isCentralAdvance(sq: Square, enemyColor: Color): boolean {
   const r = Number(sq[1]);
   return enemyColor === 'w' ? r >= 4 : r <= 5;
+}
+
+/** Distance from color's home pawn rank (0 on rank 2 for White / rank 7 for Black). */
+function pawnAdvanceFromHome(sq: Square, color: Color): number {
+  const r = Number(sq[1]);
+  return color === 'w' ? r - 2 : 7 - r;
+}
+
+/** Pure board-geometry squares attacked/defended by the piece currently on `fromSq` (visible FEN only). */
+function getPieceAttackedSquares(chess: Chess, fromSq: Square): Square[] {
+  const piece = chess.get(fromSq);
+  if (!piece) return [];
+
+  const af = FILE_CHARS.indexOf(fromSq[0]);
+  const ar = Number(fromSq[1]);
+  const result: Square[] = [];
+
+  if (piece.type === 'p') {
+    const dir = piece.color === 'w' ? 1 : -1;
+    for (const df of [-1, 1]) {
+      const nf = af + df;
+      const nr = ar + dir;
+      if (nf >= 0 && nf <= 7 && nr >= 1 && nr <= 8) {
+        result.push(`${FILE_CHARS[nf]}${nr}` as Square);
+      }
+    }
+    return result;
+  }
+
+  if (piece.type === 'n') {
+    for (const [df, dr] of KNIGHT_OFFSETS) {
+      const nf = af + df;
+      const nr = ar + dr;
+      if (nf >= 0 && nf <= 7 && nr >= 1 && nr <= 8) {
+        result.push(`${FILE_CHARS[nf]}${nr}` as Square);
+      }
+    }
+    return result;
+  }
+
+  if (piece.type === 'k') {
+    for (const [df, dr] of ALL_RAY_DIRS) {
+      const nf = af + df;
+      const nr = ar + dr;
+      if (nf >= 0 && nf <= 7 && nr >= 1 && nr <= 8) {
+        result.push(`${FILE_CHARS[nf]}${nr}` as Square);
+      }
+    }
+    return result;
+  }
+
+  const dirs =
+    piece.type === 'b'
+      ? DIAGONAL_DIRS
+      : piece.type === 'r'
+        ? ORTHOGONAL_DIRS
+        : ALL_RAY_DIRS;
+
+  for (const [df, dr] of dirs) {
+    let f = af + df;
+    let r = ar + dr;
+    while (f >= 0 && f <= 7 && r >= 1 && r <= 8) {
+      const sq = `${FILE_CHARS[f]}${r}` as Square;
+      result.push(sq);
+      if (chess.get(sq)) break;
+      f += df;
+      r += dr;
+    }
+  }
+
+  return result;
+}
+
+/**
+ * Pure visible-FEN attack map for `byColor` (includes defended friendly squares & pawn diagonal control;
+ * never throws when either King is in check).
+ */
+function buildAttackMap(
+  chess: Chess,
+  byColor: Color,
+): Map<Square, Array<{ square: Square; type: PieceSymbol }>> {
+  const map = new Map<Square, Array<{ square: Square; type: PieceSymbol }>>();
+  for (const row of chess.board()) {
+    for (const cell of row) {
+      if (!cell || cell.color !== byColor) continue;
+      for (const target of getPieceAttackedSquares(chess, cell.square)) {
+        const list = map.get(target);
+        if (list) {
+          list.push({ square: cell.square, type: cell.type });
+        } else {
+          map.set(target, [{ square: cell.square, type: cell.type }]);
+        }
+      }
+    }
+  }
+  return map;
+}
+
+function findKingSquare(chess: Chess, color: Color): Square | null {
+  for (const row of chess.board()) {
+    for (const cell of row) {
+      if (cell && cell.color === color && cell.type === 'k') {
+        return cell.square;
+      }
+    }
+  }
+  return null;
+}
+
+function isInKingZone(sq: Square, kingSq: Square | null): boolean {
+  if (!kingSq) return false;
+  const df = Math.abs(FILE_CHARS.indexOf(sq[0]) - FILE_CHARS.indexOf(kingSq[0]));
+  const dr = Math.abs(Number(sq[1]) - Number(kingSq[1]));
+  return df <= 1 && dr <= 1;
+}
+
+function isKingShieldPawn(sq: Square, kingSq: Square | null, color: Color): boolean {
+  if (!kingSq) return false;
+  const kf = FILE_CHARS.indexOf(kingSq[0]);
+  const kr = Number(kingSq[1]);
+  const pf = FILE_CHARS.indexOf(sq[0]);
+  const pr = Number(sq[1]);
+  const expectedRank = color === 'w' ? kr + 1 : kr - 1;
+  return pr === expectedRank && Math.abs(pf - kf) <= 1;
+}
+
+function isGuardingOwnMineSquare(
+  sq: Square,
+  ownMineSquares: readonly Square[],
+  botColor: Color,
+): boolean {
+  const sf = FILE_CHARS.indexOf(sq[0]);
+  const sr = Number(sq[1]);
+  const forwardDir = botColor === 'w' ? 1 : -1;
+  for (const mineSq of ownMineSquares) {
+    const mf = FILE_CHARS.indexOf(mineSq[0]);
+    const mr = Number(mineSq[1]);
+    const dr = (sr - mr) * forwardDir;
+    const df = Math.abs(sf - mf);
+    if ((dr === 1 && df <= 1) || (dr === 2 && df === 0)) {
+      return true;
+    }
+  }
+  return false;
+}
+
+export interface MarketCandidateScore {
+  upgradeType: UpgradeType;
+  square: Square;
+  cost: number;
+  utility: number;
+  urgent: boolean;
+}
+
+/**
+ * Computes the emergency coin reserve (`0` or `2` Coin) for `botColor`.
+ * In mid/late game or when the bot's King/pieces face active enemy threats,
+ * keeps at least `2 Coin` reserved for an emergency `armor_piercing` (`HEROIC MOVE!`) rescue.
+ */
+export function computeEmergencyReserve(chess: Chess, view: BotVisibleView): number {
+  const botColor = view.botColor;
+  const enemyColor: Color = botColor === 'w' ? 'b' : 'w';
+
+  if (view.inCheck || view.checkmateDanger?.defenderColor === botColor) {
+    return 2;
+  }
+
+  const botKingSq = findKingSquare(chess, botColor);
+  const enemyAttacks = buildAttackMap(chess, enemyColor);
+
+  let kingZonePressure = 0;
+  let activeEnemyInvaders = 0;
+  let highValueThreatened = false;
+
+  for (const row of chess.board()) {
+    for (const cell of row) {
+      if (!cell) continue;
+      if (cell.color === enemyColor && cell.type !== 'p' && cell.type !== 'k') {
+        const attacks = getPieceAttackedSquares(chess, cell.square);
+        if (attacks.some((t) => isInKingZone(t, botKingSq))) {
+          kingZonePressure += cell.type === 'q' || cell.type === 'r' ? 2 : 1;
+        }
+        if (isInvadingBotHalf(cell.square, botColor)) {
+          activeEnemyInvaders += 1;
+        }
+      } else if (cell.color === botColor && (cell.type === 'q' || cell.type === 'r')) {
+        if ((enemyAttacks.get(cell.square)?.length ?? 0) > 0) {
+          highValueThreatened = true;
+        }
+      }
+    }
+  }
+
+  // Heavy direct King-zone danger always triggers the 2c emergency reserve
+  if (kingZonePressure >= 2) {
+    return 2;
+  }
+
+  // Mid/late game with active enemy threats or enemy Shield budget -> keep 2c reserve!
+  if (
+    view.turnNumber >= 4 &&
+    (kingZonePressure >= 1 ||
+      activeEnemyInvaders >= 1 ||
+      highValueThreatened ||
+      view.enemyCoins >= 4)
+  ) {
+    return 2;
+  }
+
+  return 0;
+}
+
+/**
+ * Evaluates all legal market upgrades using pure fair-play visible board state + Radar memory.
+ * Returns ranked candidates with deterministic Utility Scores (0..140+) so the bot only spends
+ * coins when an upgrade brings real tactical/economic value and respects the 2c emergency reserve.
+ */
+export function evaluateMarketCandidates(
+  view: BotVisibleView,
+  chess: Chess,
+  candidates: Move[],
+  memory: BotMemory,
+  tier: 'medium' | 'hard',
+): MarketCandidateScore[] {
+  const botColor = view.botColor;
+  const enemyColor: Color = botColor === 'w' ? 'b' : 'w';
+  const reserve = computeEmergencyReserve(chess, view);
+  const enemyAttackMap = buildAttackMap(chess, enemyColor);
+  const ownAttackMap = buildAttackMap(chess, botColor);
+  const botKingSq = findKingSquare(chess, botColor);
+  const enemyKingSq = findKingSquare(chess, enemyColor);
+
+  const ownRealMineSquares: Square[] = [];
+  const ownPawnFiles = [0, 0, 0, 0, 0, 0, 0, 0];
+  for (const row of chess.board()) {
+    for (const cell of row) {
+      if (!cell || cell.color !== botColor) continue;
+      if (cell.type === 'p') {
+        ownPawnFiles[FILE_CHARS.indexOf(cell.square[0])] += 1;
+        if ((view.ownModifiers[cell.square] ?? []).some((m) => m.type === 'gold_mine')) {
+          ownRealMineSquares.push(cell.square);
+        }
+      }
+    }
+  }
+
+  const scored: MarketCandidateScore[] = [];
+  const pushOption = (opt: MarketCandidateScore) => {
+    if (view.botCoins < opt.cost) return;
+    // Enforce emergency reserve for non-urgent purchases
+    if (!opt.urgent && view.botCoins - opt.cost < reserve) return;
+    scored.push(opt);
+  };
+
+  // -------------------------------------------------------------------------
+  // 1) ARMOR PIERCING (2c): Break Radar-known Shielded targets (or urgent suspected Shield bait)
+  // -------------------------------------------------------------------------
+  if (view.botCoins >= 2 && view.eligibleArmorPiercingSquares.length > 0) {
+    // 1A) Radar-confirmed Shielded enemy pieces that we can legally capture right now!
+    const shieldedCaptures = candidates
+      .filter(
+        (m) =>
+          m.captured &&
+          memory.knownEnemyShields.has(m.to) &&
+          !(view.ownModifiers[m.from] ?? []).some((u) => u.type === 'armor_piercing') &&
+          view.eligibleArmorPiercingSquares.includes(m.from),
+      )
+      .sort(
+        (a, b) =>
+          PIECE_VALUES[b.captured!] - PIECE_VALUES[a.captured!] ||
+          PIECE_VALUES[a.piece] - PIECE_VALUES[b.piece],
+      );
+
+    if (shieldedCaptures.length > 0) {
+      const best = shieldedCaptures[0];
+      const capVal = PIECE_VALUES[best.captured!];
+      pushOption({
+        upgradeType: 'armor_piercing',
+        square: best.from,
+        cost: 2,
+        utility: 82 + Math.round(capVal / 20),
+        urgent: capVal >= 300,
+      });
+    } else if (tier === 'hard' && view.turnNumber >= 4 && view.botCoins >= 4) {
+      // 1B) Suspected Shield bluff on an already-unscannable or pressing undefended Q/R
+      const suspectedBait = candidates
+        .filter(
+          (m) =>
+            m.captured &&
+            (m.captured === 'q' || m.captured === 'r') &&
+            memory.scannedEnemySquares.has(m.to) === false &&
+            (enemyAttackMap.get(m.to)?.length ?? 0) === 0 &&
+            !(view.ownModifiers[m.from] ?? []).some((u) => u.type === 'armor_piercing') &&
+            view.eligibleArmorPiercingSquares.includes(m.from),
+        )
+        .sort((a, b) => PIECE_VALUES[b.captured!] - PIECE_VALUES[a.captured!]);
+      if (suspectedBait.length > 0 && view.eligibleRadarTargets.length === 0) {
+        pushOption({
+          upgradeType: 'armor_piercing',
+          square: suspectedBait[0].from,
+          cost: 2,
+          utility: 60,
+          urgent: false,
+        });
+      }
+    }
+  }
+
+  // -------------------------------------------------------------------------
+  // 2) RADAR (1c, ZOR / EKSTRA ZOR only): Unscanned enemy mines or suspicious undefended Q/R
+  // -------------------------------------------------------------------------
+  if (tier === 'hard' && view.botCoins >= 1 && view.eligibleRadarTargets.length > 0) {
+    const alreadyScanned = (sq: Square) =>
+      memory.scannedEnemySquares.has(sq) || view.radarScannedEnemySquares.includes(sq);
+
+    // 2A) Unscanned enemy public mine -> expose real gold_mine vs fake decoyGoldMine!
+    for (const sq of view.enemyPublicGoldMines) {
+      if (alreadyScanned(sq)) continue;
+      if (!view.eligibleRadarTargets.includes(sq)) continue;
+      const canRaidNow = candidates.some((m) => m.captured && m.to === sq);
+      pushOption({
+        upgradeType: 'radar',
+        square: sq,
+        cost: 1,
+        utility: canRaidNow ? 92 : 76,
+        urgent: canRaidNow,
+      });
+    }
+
+    // 2B) Suspiciously undefended or aggressively positioned enemy Q/R (Shield bluff check!)
+    for (const sq of view.eligibleRadarTargets) {
+      if (alreadyScanned(sq)) continue;
+      if (view.enemyPublicGoldMines.includes(sq)) continue;
+      const p = chess.get(sq);
+      if (!p || (p.type !== 'q' && p.type !== 'r')) continue;
+
+      const enemyDefenders = enemyAttackMap.get(sq)?.length ?? 0;
+      const botCanCapture = candidates.some((m) => m.captured && m.to === sq);
+      const isSuspiciousUndefended = botCanCapture && enemyDefenders === 0;
+      const isAggressiveInvader = isInvadingBotHalf(sq, botColor) && view.turnNumber >= 4;
+
+      if (isSuspiciousUndefended) {
+        pushOption({
+          upgradeType: 'radar',
+          square: sq,
+          cost: 1,
+          utility: p.type === 'q' ? 84 : 74,
+          urgent: p.type === 'q',
+        });
+      } else if (isAggressiveInvader && view.botCoins >= 3) {
+        pushOption({
+          upgradeType: 'radar',
+          square: sq,
+          cost: 1,
+          utility: p.type === 'q' ? 56 : 48,
+          urgent: false,
+        });
+      }
+    }
+  }
+
+  // -------------------------------------------------------------------------
+  // 3) SHIELD (5c, once per match!): Save Q/R under direct attack or empower decisive attack
+  // -------------------------------------------------------------------------
+  if (
+    !view.botShieldUsed &&
+    view.botCoins >= 5 &&
+    view.eligibleShieldSquares.length > 0
+  ) {
+    for (const sq of view.eligibleShieldSquares) {
+      const p = chess.get(sq);
+      if (!p || p.type === 'p' || p.type === 'k') continue;
+
+      const attackers = enemyAttackMap.get(sq) ?? [];
+      const defenders = ownAttackMap.get(sq) ?? [];
+      const isAttacked = attackers.length > 0;
+      const isPassiveOpeningPiece =
+        view.turnNumber <= 3 && isHomeRankForColor(sq, botColor) && !isAttacked;
+      if (isPassiveOpeningPiece) continue;
+
+      let utility = 0;
+      let urgent = false;
+
+      if (isAttacked) {
+        // High priority: protect attacked Queen or Rook (or undefended minor)
+        if (p.type === 'q') {
+          utility = 94;
+          urgent = true;
+        } else if (p.type === 'r') {
+          utility = 80;
+          urgent = true;
+        } else if (defenders.length === 0) {
+          utility = 62;
+        } else {
+          utility = 44;
+        }
+      } else {
+        // Decisive offensive piece: active Queen/Rook in center or enemy half pressuring King/high targets
+        const pieceTargets = getPieceAttackedSquares(chess, sq);
+        const pressuresEnemyKing = pieceTargets.some((t) => isInKingZone(t, enemyKingSq));
+        const threatensEnemyMajor = pieceTargets.some((t) => {
+          const occ = chess.get(t);
+          return Boolean(occ && occ.color === enemyColor && (occ.type === 'q' || occ.type === 'r'));
+        });
+
+        if (p.type === 'q' && (INNER_CENTER.has(sq) || isAdvancedForColor(sq, botColor))) {
+          utility = 64 + (pressuresEnemyKing ? 18 : 0) + (threatensEnemyMajor ? 10 : 0);
+          urgent = pressuresEnemyKing;
+        } else if (
+          p.type === 'r' &&
+          (isAdvancedForColor(sq, botColor) || pressuresEnemyKing)
+        ) {
+          utility = 54 + (pressuresEnemyKing ? 16 : 0) + (threatensEnemyMajor ? 8 : 0);
+        } else {
+          // Passive unattacked piece -> keep Shield for a decisive moment!
+          utility = 20;
+        }
+      }
+
+      if (utility > 0) {
+        pushOption({
+          upgradeType: 'shield',
+          square: sq,
+          cost: 5,
+          utility,
+          urgent,
+        });
+      }
+    }
+  }
+
+  // -------------------------------------------------------------------------
+  // 4) FREEZE (3c): Lock down King-pressuring, threat-generating, or defending enemy R/B/N
+  // -------------------------------------------------------------------------
+  if (view.botCoins >= 3 && view.eligibleFreezeTargets.length > 0) {
+    for (const sq of view.eligibleFreezeTargets) {
+      const p = chess.get(sq);
+      if (!p || p.type === 'p') continue;
+
+      const pieceAttacks = getPieceAttackedSquares(chess, sq);
+      const pressuresBotKing = pieceAttacks.some((t) => isInKingZone(t, botKingSq));
+
+      // Check highest-value bot piece threatened by this enemy piece
+      let threatenedBotPieceVal = 0;
+      for (const t of pieceAttacks) {
+        const occ = chess.get(t);
+        if (occ && occ.color === botColor && PIECE_VALUES[occ.type] > threatenedBotPieceVal) {
+          threatenedBotPieceVal = PIECE_VALUES[occ.type];
+        }
+      }
+
+      // Check if freezing this piece removes the SOLE defender of an enemy piece we can capture right now!
+      let freeCaptureUnlockVal = 0;
+      for (const t of pieceAttacks) {
+        const defendedEnemy = chess.get(t);
+        if (!defendedEnemy || defendedEnemy.color !== enemyColor || defendedEnemy.type === 'k') {
+          continue;
+        }
+        const canBotCaptureIt = candidates.some((m) => m.captured && m.to === t);
+        if (!canBotCaptureIt) continue;
+        const totalDefenders = enemyAttackMap.get(t)?.length ?? 0;
+        if (totalDefenders <= 1 && PIECE_VALUES[defendedEnemy.type] > freeCaptureUnlockVal) {
+          freeCaptureUnlockVal = PIECE_VALUES[defendedEnemy.type];
+        }
+      }
+
+      const isPassiveOpeningPiece =
+        view.turnNumber <= 3 &&
+        isHomeRankForColor(sq, enemyColor) &&
+        !pressuresBotKing &&
+        threatenedBotPieceVal < 500 &&
+        freeCaptureUnlockVal < 300;
+      if (isPassiveOpeningPiece) continue;
+
+      let utility = p.type === 'r' ? 24 : 16;
+      if (pressuresBotKing) utility += 40;
+      if (threatenedBotPieceVal >= 900) utility += 38;
+      else if (threatenedBotPieceVal >= 500) utility += 26;
+      else if (threatenedBotPieceVal >= 300) utility += 16;
+
+      if (freeCaptureUnlockVal >= 300) {
+        utility += 34 + Math.round(freeCaptureUnlockVal / 25);
+      }
+
+      if (isInvadingBotHalf(sq, botColor)) utility += 22;
+      else if (INNER_CENTER.has(sq)) utility += 20;
+      else if (isCentralAdvance(sq, enemyColor)) utility += 12;
+
+      const urgent =
+        pressuresBotKing || threatenedBotPieceVal >= 900 || freeCaptureUnlockVal >= 500;
+
+      pushOption({
+        upgradeType: 'freeze',
+        square: sq,
+        cost: 3,
+        utility,
+        urgent,
+      });
+    }
+  }
+
+  // -------------------------------------------------------------------------
+  // 5) LANDMINE (2c): Enemy entry corridors, guarding own Gold Mine, open files/diagonals
+  // -------------------------------------------------------------------------
+  const maxLandmines = tier === 'hard' ? 3 : 2;
+  if (
+    view.botCoins >= 2 &&
+    view.ownLandmines.length < maxLandmines &&
+    view.eligibleLandmineSquares.length > 0
+  ) {
+    const strategicSet = new Set<Square>(
+      botColor === 'w' ? STRATEGIC_WHITE_MINE_SQUARES : STRATEGIC_BLACK_MINE_SQUARES,
+    );
+
+    for (const sq of view.eligibleLandmineSquares) {
+      const attackers = enemyAttackMap.get(sq) ?? [];
+      const attackedByHeavyOrMinor = attackers.some((a) => a.type !== 'p' && a.type !== 'k');
+      const guardsOwnMine = isGuardingOwnMineSquare(sq, ownRealMineSquares, botColor);
+      const isStrategicEntry = strategicSet.has(sq);
+      const fileIdx = FILE_CHARS.indexOf(sq[0]);
+      const isContestedOpenFile = ownPawnFiles[fileIdx] === 0 && attackedByHeavyOrMinor;
+
+      let utility = 12;
+      if (attackedByHeavyOrMinor) utility += 34;
+      else if (attackers.length > 0) utility += 18;
+      if (guardsOwnMine) utility += 32;
+      if (isStrategicEntry) utility += 16;
+      if (isContestedOpenFile) utility += 10;
+
+      // Prefer forward border of bot's half (rank 4 for White, rank 5 for Black) when contested
+      const borderRank = botColor === 'w' ? 4 : 5;
+      if (Number(sq[1]) === borderRank && (attackers.length > 0 || guardsOwnMine)) {
+        utility += 8;
+      }
+
+      pushOption({
+        upgradeType: 'landmine',
+        square: sq,
+        cost: 2,
+        utility,
+        urgent: false,
+      });
+    }
+  }
+
+  // -------------------------------------------------------------------------
+  // 6) GOLD MINE (1c): Protected passive flank pawn (avoid attacked, center, or King-shield pawns)
+  // -------------------------------------------------------------------------
+  if (
+    view.botCoins >= 1 &&
+    ownRealMineSquares.length < 2 &&
+    view.eligibleGoldMinePawns.length > 0
+  ) {
+    for (const sq of view.eligibleGoldMinePawns) {
+      // NEVER put a real Gold Mine on a pawn the enemy can capture in 1 move!
+      if ((enemyAttackMap.get(sq)?.length ?? 0) > 0) continue;
+
+      const isDefended = (ownAttackMap.get(sq)?.length ?? 0) > 0;
+      const isFlank = FLANK_PAWN_FILES.has(sq[0]);
+      const isCenter = sq[0] === 'd' || sq[0] === 'e';
+      const shieldsKing = isKingShieldPawn(sq, botKingSq, botColor);
+      const advance = pawnAdvanceFromHome(sq, botColor);
+
+      let utility = ownRealMineSquares.length === 0 ? 44 : 34;
+      if (isDefended) utility += 16;
+      if (isFlank) utility += 12;
+      else if (SAFE_MINE_PAWN_FILES.has(sq[0])) utility += 5;
+      if (isCenter) utility -= 16;
+      if (shieldsKing) utility -= 22;
+      if (advance >= 2) utility -= 14; // keep advanced pawns mobile for promotion!
+
+      pushOption({
+        upgradeType: 'gold_mine',
+        square: sq,
+        cost: 1,
+        utility,
+        urgent: false,
+      });
+    }
+  }
+
+  // -------------------------------------------------------------------------
+  // 7) DECOY GOLD MINE (1c): Tempting bait pawn (best AFTER owning a real Gold Mine!)
+  // -------------------------------------------------------------------------
+  const maxDecoys = tier === 'hard' ? 2 : 1;
+  if (
+    view.botCoins >= 1 &&
+    view.ownDecoyGoldMines.length < maxDecoys &&
+    view.eligibleDecoyGoldMinePawns.length > 0
+  ) {
+    for (const sq of view.eligibleDecoyGoldMinePawns) {
+      const attackers = enemyAttackMap.get(sq) ?? [];
+      const attackedByRaider = attackers.some(
+        (a) => a.type === 'r' || a.type === 'b' || a.type === 'n',
+      );
+      const shieldsKing = isKingShieldPawn(sq, botKingSq, botColor);
+      const advance = pawnAdvanceFromHome(sq, botColor);
+
+      let utility = ownRealMineSquares.length >= 1 ? 38 : 22;
+      if (attackedByRaider) utility += 26;
+      else if (attackers.length > 0) utility += 14;
+      if (advance >= 1) utility += 12;
+      if (shieldsKing) utility -= 20;
+
+      pushOption({
+        upgradeType: 'decoyGoldMine',
+        square: sq,
+        cost: 1,
+        utility,
+        urgent: false,
+      });
+    }
+  }
+
+  return scored.sort((a, b) => b.utility - a.utility || a.cost - b.cost);
 }
 
 /* ============================================================================
@@ -648,26 +1287,6 @@ function orderMovesForSearch(moves: Move[]): Move[] {
   });
 }
 
-/**
- * Computes which squares are currently attacked by `attackerColor` on `chess`.
- * Used strictly on public board state to judge safe pawns, threats, & attack lanes.
- */
-function getAttackedSquaresBy(chess: Chess, attackerColor: Color): Set<Square> {
-  const attacked = new Set<Square>();
-  const parts = chess.fen().split(' ');
-  parts[1] = attackerColor;
-  parts[3] = '-';
-  try {
-    const probe = new Chess(parts.join(' '));
-    for (const m of probe.moves({ verbose: true })) {
-      attacked.add(m.to);
-    }
-  } catch {
-    // Ignore if flipped FEN is illegal (e.g. opponent King currently in check)
-  }
-  return attacked;
-}
-
 /** Shared tactical overlay adjustment using ONLY fair-play known Radar memory. */
 function computeRootTacticalAdjust(
   rootMove: Move,
@@ -986,7 +1605,6 @@ export function chooseMediumBotAction(
   const rng = options.rng ?? Math.random;
   const alreadyBought = Boolean(options.alreadyBoughtThisTurn);
   const botColor = view.botColor;
-  const enemyColor: Color = botColor === 'w' ? 'b' : 'w';
 
   if (view.turn !== botColor) return null;
 
@@ -1039,109 +1657,40 @@ export function chooseMediumBotAction(
     return { type: 'CONCEDE_CHECKMATE_DANGER' };
   }
 
-  // 2) TACTICAL MARKET DECISIONS
+  // 2) TACTICAL MARKET DECISIONS (Utility-scored + 2c emergency reserve; no Radar so ORTA can fall for bluffs)
   if (!alreadyBought && !view.doubleStep && !view.inCheck) {
-    const enemyAttacked = getAttackedSquaresBy(chess, enemyColor);
+    const emptyMem = createInitialBotMemory();
+    const marketOptions = evaluateMarketCandidates(view, chess, candidates, emptyMem, 'medium');
 
+    // Allow occasional early-game bluff/decoy roll for ORTA when coins == 1 and safe decoy exists
     if (
-      !view.botShieldUsed &&
-      view.botCoins >= 5 &&
-      view.eligibleShieldSquares.length > 0
+      view.botCoins === 1 &&
+      view.eligibleDecoyGoldMinePawns.length > 0 &&
+      computeEmergencyReserve(chess, view) === 0 &&
+      rng() < 0.2
     ) {
-      const scoredTargets = view.eligibleShieldSquares
-        .map((sq) => {
-          const p = chess.get(sq);
-          if (!p || p.type === 'p') return { sq, priority: -1 };
-          let priority = PIECE_VALUES[p.type];
-          if (enemyAttacked.has(sq)) priority += 260;
-          if (isAdvancedForColor(sq, botColor)) priority += 60;
-          return { sq, priority };
-        })
-        .filter((x) => x.priority > 0)
-        .sort((a, b) => b.priority - a.priority);
-
-      if (scoredTargets.length > 0) {
-        return {
-          type: 'BUY_UPGRADE',
-          upgradeType: 'shield',
-          square: scoredTargets[0].sq,
-        };
-      }
-    }
-
-    if (view.botCoins >= 3 && view.eligibleFreezeTargets.length > 0 && rng() < 0.65) {
-      const freezeCandidates = view.eligibleFreezeTargets
-        .map((sq) => {
-          const p = chess.get(sq);
-          if (!p || (p.type !== 'r' && p.type !== 'b' && p.type !== 'n')) {
-            return { sq, priority: -1 };
-          }
-          let priority = PIECE_VALUES[p.type];
-          if (isCentralAdvance(sq, enemyColor)) priority += 120;
-          if (INNER_CENTER.has(sq)) priority += 70;
-          return { sq, priority };
-        })
-        .filter((x) => x.priority > 0)
-        .sort((a, b) => b.priority - a.priority);
-
-      if (freezeCandidates.length > 0) {
-        return {
-          type: 'BUY_UPGRADE',
-          upgradeType: 'freeze',
-          square: freezeCandidates[0].sq,
-        };
-      }
-    }
-
-    if (
-      view.botCoins >= 2 &&
-      view.ownLandmines.length < 2 &&
-      view.eligibleLandmineSquares.length > 0 &&
-      rng() < 0.45
-    ) {
-      const eligibleSet = new Set(view.eligibleLandmineSquares);
-      const strategicList =
-        botColor === 'w' ? STRATEGIC_WHITE_MINE_SQUARES : STRATEGIC_BLACK_MINE_SQUARES;
-      const preferred = strategicList.filter((sq) => eligibleSet.has(sq));
-      const pool = preferred.length > 0 ? preferred : view.eligibleLandmineSquares;
-      const targetSq = pickRandom(pool.slice(0, Math.min(4, pool.length)), rng);
-      return {
-        type: 'BUY_UPGRADE',
-        upgradeType: 'landmine',
-        square: targetSq,
-      };
-    }
-
-    if (
-      view.botCoins >= 1 &&
-      view.eligibleGoldMinePawns.length > 0 &&
-      rng() < 0.55
-    ) {
-      const safePawns = view.eligibleGoldMinePawns.filter((sq) => !enemyAttacked.has(sq));
-      const bluffRoll = rng();
-
-      if (bluffRoll < 0.25 && view.eligibleDecoyGoldMinePawns.length > 0) {
-        const tempting = view.eligibleDecoyGoldMinePawns.filter(
-          (sq) => isAdvancedForColor(sq, botColor) || enemyAttacked.has(sq),
-        );
-        const decoyPool =
-          tempting.length > 0 ? tempting : view.eligibleDecoyGoldMinePawns;
+      const decoyCandidate = marketOptions.find((o) => o.upgradeType === 'decoyGoldMine');
+      if (decoyCandidate) {
         return {
           type: 'BUY_UPGRADE',
           upgradeType: 'decoyGoldMine',
-          square: pickRandom(decoyPool, rng),
+          square: decoyCandidate.square,
         };
       }
+    }
 
-      if (safePawns.length > 0) {
-        const flankSafe = safePawns.filter((sq) => SAFE_MINE_PAWN_FILES.has(sq[0]));
-        const minePool = flankSafe.length > 0 ? flankSafe : safePawns;
-        return {
-          type: 'BUY_UPGRADE',
-          upgradeType: 'gold_mine',
-          square: pickRandom(minePool, rng),
-        };
-      }
+    // If best option clears ORTA's utility threshold (42), buy it; otherwise SAVE coins!
+    const viable = marketOptions.filter((o) => o.utility >= 42);
+    if (viable.length > 0) {
+      // ORTA picks among top tied/near-tied options (within 6 pts) for slight natural variety
+      const topScore = viable[0].utility;
+      const topBand = viable.filter((o) => topScore - o.utility <= 6);
+      const chosenOpt = pickRandom(topBand.slice(0, Math.min(3, topBand.length)), rng);
+      return {
+        type: 'BUY_UPGRADE',
+        upgradeType: chosenOpt.upgradeType,
+        square: chosenOpt.square,
+      };
     }
   }
 
@@ -1170,7 +1719,6 @@ function chooseHardPreMoveAction(
   rng: () => number,
 ): BotAction | null {
   const botColor = view.botColor;
-  const enemyColor: Color = botColor === 'w' ? 'b' : 'w';
 
   // 1) HEROIC MOVE! CHECKMATE DANGER RESCUE (`armor_piercing`, 2c)
   if (view.checkmateDanger?.defenderColor === botColor) {
@@ -1218,197 +1766,19 @@ function chooseHardPreMoveAction(
     return { type: 'CONCEDE_CHECKMATE_DANGER' };
   }
 
-  // 2) TACTICAL MARKET INTELLIGENCE (Max 1 purchase per turn before moving)
+  // 2) TACTICAL MARKET INTELLIGENCE (Full Utility Scoring + Radar Memory + 2c Emergency Reserve)
+  // Max 1 purchase per turn; if no item clears the utility threshold (48), SAVE coins and move!
   if (!alreadyBought && !view.doubleStep && !view.inCheck) {
-    const enemyAttacked = getAttackedSquaresBy(chess, enemyColor);
-
-    // 2A) ARMOR PIERCING (2c) to immediately destroy a Radar-known Shielded high-value enemy piece!
-    if (view.botCoins >= 2 && memory.knownEnemyShields.size > 0) {
-      const shieldedCaptures = candidates
-        .filter(
-          (m) =>
-            m.captured &&
-            memory.knownEnemyShields.has(m.to) &&
-            PIECE_VALUES[m.captured] >= 300 &&
-            !(view.ownModifiers[m.from] ?? []).some((u) => u.type === 'armor_piercing') &&
-            view.eligibleArmorPiercingSquares.includes(m.from),
-        )
-        .sort(
-          (a, b) =>
-            PIECE_VALUES[b.captured!] - PIECE_VALUES[a.captured!] ||
-            PIECE_VALUES[a.piece] - PIECE_VALUES[b.piece],
-        );
-
-      if (shieldedCaptures.length > 0) {
-        return {
-          type: 'BUY_UPGRADE',
-          upgradeType: 'armor_piercing',
-          square: shieldedCaptures[0].from,
-        };
-      }
-    }
-
-    // 2B) RADAR (1c): Scan unscanned enemy public mines (to detect decoys!) or suspicious enemy Q/R!
-    if (view.botCoins >= 1 && view.eligibleRadarTargets.length > 0) {
-      const unscannedMine = view.enemyPublicGoldMines.find(
-        (sq) =>
-          !memory.scannedEnemySquares.has(sq) &&
-          view.eligibleRadarTargets.includes(sq),
-      );
-      if (unscannedMine) {
-        return {
-          type: 'BUY_UPGRADE',
-          upgradeType: 'radar',
-          square: unscannedMine,
-        };
-      }
-
-      if (view.botCoins >= 2 && rng() < 0.45) {
-        const suspiciousHighValue = view.eligibleRadarTargets
-          .filter((sq) => {
-            if (memory.scannedEnemySquares.has(sq)) return false;
-            const p = chess.get(sq);
-            return Boolean(
-              p && (p.type === 'q' || p.type === 'r') && isAdvancedForColor(sq, enemyColor),
-            );
-          })
-          .sort((a, b) => {
-            const pa = chess.get(a);
-            const pb = chess.get(b);
-            return (pb ? PIECE_VALUES[pb.type] : 0) - (pa ? PIECE_VALUES[pa.type] : 0);
-          });
-
-        if (suspiciousHighValue.length > 0) {
-          return {
-            type: 'BUY_UPGRADE',
-            upgradeType: 'radar',
-            square: suspiciousHighValue[0],
-          };
-        }
-      }
-    }
-
-    // 2C) SHIELD (5c, once/match): Protect the most critical piece (Q > R > threatened B/N)
-    if (
-      !view.botShieldUsed &&
-      view.botCoins >= 5 &&
-      view.eligibleShieldSquares.length > 0
-    ) {
-      const shieldTargets = view.eligibleShieldSquares
-        .map((sq) => {
-          const p = chess.get(sq);
-          if (!p || p.type === 'p') return { sq, priority: -1 };
-          let priority = PIECE_VALUES[p.type];
-          if (enemyAttacked.has(sq)) priority += 320;
-          if (isAdvancedForColor(sq, botColor)) priority += 80;
-          return { sq, priority };
-        })
-        .filter((x) => x.priority > 0)
-        .sort((a, b) => b.priority - a.priority);
-
-      if (shieldTargets.length > 0) {
-        return {
-          type: 'BUY_UPGRADE',
-          upgradeType: 'shield',
-          square: shieldTargets[0].sq,
-        };
-      }
-    }
-
-    // 2D) FREEZE (3c): Lock down the most dangerous attacking enemy piece (Rook / Bishop / Knight)
-    if (view.botCoins >= 3 && view.eligibleFreezeTargets.length > 0 && rng() < 0.72) {
-      const freezeCandidates = view.eligibleFreezeTargets
-        .map((sq) => {
-          const p = chess.get(sq);
-          if (!p || p.type === 'p') return { sq, priority: -1 };
-          let priority = PIECE_VALUES[p.type];
-          if (isInvadingBotHalf(sq, botColor)) priority += 180;
-          else if (isCentralAdvance(sq, enemyColor)) priority += 110;
-          if (INNER_CENTER.has(sq)) priority += 75;
-          return { sq, priority };
-        })
-        .filter((x) => x.priority > 0)
-        .sort((a, b) => b.priority - a.priority);
-
-      if (freezeCandidates.length > 0) {
-        return {
-          type: 'BUY_UPGRADE',
-          upgradeType: 'freeze',
-          square: freezeCandidates[0].sq,
-        };
-      }
-    }
-
-    // 2E) LANDMINE (2c): Lay hidden mines directly on enemy attack lanes in bot's half!
-    if (
-      view.botCoins >= 2 &&
-      view.ownLandmines.length < 3 &&
-      view.eligibleLandmineSquares.length > 0 &&
-      rng() < 0.52
-    ) {
-      const attackLaneSquares = view.eligibleLandmineSquares.filter((sq) =>
-        enemyAttacked.has(sq),
-      );
-      const strategicList =
-        botColor === 'w' ? STRATEGIC_WHITE_MINE_SQUARES : STRATEGIC_BLACK_MINE_SQUARES;
-      const strategicFallback = strategicList.filter((sq) =>
-        view.eligibleLandmineSquares.includes(sq),
-      );
-      const pool =
-        attackLaneSquares.length > 0
-          ? attackLaneSquares.sort((a, b) =>
-              botColor === 'w'
-                ? Number(b[1]) - Number(a[1])
-                : Number(a[1]) - Number(b[1]),
-            )
-          : strategicFallback.length > 0
-            ? strategicFallback
-            : view.eligibleLandmineSquares;
-
+    const marketOptions = evaluateMarketCandidates(view, chess, candidates, memory, 'hard');
+    const bestOpt = marketOptions[0];
+    if (bestOpt && bestOpt.utility >= 48) {
+      const topBand = marketOptions.filter((o) => bestOpt.utility - o.utility <= 2);
+      const chosen = pickRandom(topBand.slice(0, Math.min(2, topBand.length)), rng);
       return {
         type: 'BUY_UPGRADE',
-        upgradeType: 'landmine',
-        square: pickRandom(pool.slice(0, Math.min(3, pool.length)), rng),
+        upgradeType: chosen.upgradeType,
+        square: chosen.square,
       };
-    }
-
-    // 2F) GOLD MINE (1c) on safe pawns + tactical DECOY GOLD MINE (1c) bluffs
-    if (
-      view.botCoins >= 1 &&
-      view.eligibleGoldMinePawns.length > 0 &&
-      rng() < 0.62
-    ) {
-      const ownRealMinesCount = Object.values(view.ownModifiers).filter((mods) =>
-        mods.some((m) => m.type === 'gold_mine'),
-      ).length;
-      const safePawns = view.eligibleGoldMinePawns.filter((sq) => !enemyAttacked.has(sq));
-
-      if (
-        view.eligibleDecoyGoldMinePawns.length > 0 &&
-        (ownRealMinesCount >= 2 || rng() < 0.32) &&
-        view.ownDecoyGoldMines.length < 2
-      ) {
-        const tempting = view.eligibleDecoyGoldMinePawns.filter(
-          (sq) => enemyAttacked.has(sq) || isAdvancedForColor(sq, botColor),
-        );
-        const decoyPool =
-          tempting.length > 0 ? tempting : view.eligibleDecoyGoldMinePawns;
-        return {
-          type: 'BUY_UPGRADE',
-          upgradeType: 'decoyGoldMine',
-          square: pickRandom(decoyPool, rng),
-        };
-      }
-
-      if (safePawns.length > 0 && ownRealMinesCount < 2) {
-        const flankSafe = safePawns.filter((sq) => SAFE_MINE_PAWN_FILES.has(sq[0]));
-        const minePool = flankSafe.length > 0 ? flankSafe : safePawns;
-        return {
-          type: 'BUY_UPGRADE',
-          upgradeType: 'gold_mine',
-          square: pickRandom(minePool, rng),
-        };
-      }
     }
   }
 

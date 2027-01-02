@@ -11,6 +11,8 @@ export interface StockfishCandidate {
   mateIn?: number;
   depth: number;
   multipv: number;
+  /** True when Stockfish emitted a fail-high/fail-low bound instead of an exact score */
+  isBound?: boolean;
 }
 
 export type TopMovesProvider = (
@@ -69,6 +71,7 @@ export function parseStockfishInfoLine(line: string): StockfishCandidate | null 
 
   const depth = depthMatch ? Number(depthMatch[1]) : 1;
   const multipv = multipvMatch ? Number(multipvMatch[1]) : 1;
+  const isBound = /\b(?:upperbound|lowerbound)\b/.test(line);
 
   let scoreCp = 0;
   let mateIn: number | undefined;
@@ -94,6 +97,7 @@ export function parseStockfishInfoLine(line: string): StockfishCandidate | null 
     ...(mateIn !== undefined ? { mateIn } : {}),
     depth,
     multipv,
+    ...(isBound ? { isBound: true } : {}),
   };
 }
 
@@ -212,7 +216,11 @@ class StockfishWorkerEngine {
       const cand = parseStockfishInfoLine(line);
       if (cand && cand.multipv >= 1 && cand.multipv <= DEFAULT_MULTI_PV) {
         const prev = search.candidatesByPv.get(cand.multipv);
-        if (!prev || cand.depth >= prev.depth) {
+        const shouldReplace =
+          !prev ||
+          cand.depth > prev.depth ||
+          (cand.depth === prev.depth && (!cand.isBound || Boolean(prev.isBound)));
+        if (shouldReplace) {
           search.candidatesByPv.set(cand.multipv, cand);
         }
       }

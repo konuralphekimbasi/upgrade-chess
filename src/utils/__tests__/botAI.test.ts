@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { Chess } from 'chess.js';
 import {
   applyMove,
   createInitialGameState,
@@ -11,7 +12,10 @@ import {
   chooseEasyBotAction,
   chooseHardBotAction,
   chooseMediumBotAction,
+  computeEmergencyReserve,
   createInitialBotMemory,
+  evaluateMarketCandidates,
+  evaluatePositionHard,
   getBotThinkDelayMs,
   selectBestStockfishCandidate,
 } from '../botAI';
@@ -226,9 +230,9 @@ describe('BOT: ORTA (2-Ply Minimax + Tactical Market — Step 2/4)', () => {
       square: 'd4',
     });
 
-    // 3) Landmine (2c) on an empty Black-half square when bot has 2 coins
+    // 3) Landmine (2c) on an enemy entry corridor in Black's half when bot has 2 coins
     const mineState = createInitialGameState({
-      fen: '4k3/pppppppp/8/8/8/8/PPPPPPPP/4K3 b - - 0 1',
+      fen: '4k3/pppppppp/8/8/2B5/8/PPPPPPPP/4K3 b - - 0 1',
       startingScores: { w: 0, b: 2 },
     });
     const mineAct = chooseMediumBotAction(buildBotVisibleView(mineState, 'b'), {
@@ -539,5 +543,203 @@ describe('BOT: EKSTRA ZOR (Hybrid Stockfish MultiPV=5 + Fair-Play Reranker — S
       rng: () => 0.5,
     });
     expect(asyncWhiteAction?.type).toBe('MAKE_MOVE');
+  });
+});
+
+describe('Bot Color Symmetry, Emergency Reserve & Utility Market Intelligence', () => {
+  it('evaluates mirror-symmetric White and Black positions with exact equal PST scores and plays active White opening moves', () => {
+    // Mirror pair: White pawn e4 + Knight f3 vs Black pawn e5 + Knight f6
+    const whiteAdvantageFen = 'rnbqkbnr/pppppppp/8/8/4P3/5N2/PPPP1PPP/RNBQKB1R w KQkq - 0 1';
+    const blackAdvantageFen = 'rnbqkb1r/pppp1ppp/5n2/4p3/8/8/PPPPPPPP/RNBQKBNR b KQkq - 0 1';
+
+    const whiteScore = evaluatePositionHard(new Chess(whiteAdvantageFen), 'w');
+    const blackScore = evaluatePositionHard(new Chess(blackAdvantageFen), 'b');
+    expect(whiteScore).toBeGreaterThan(0);
+    expect(whiteScore).toBe(blackScore);
+
+    // White Bot on turn 1 plays an active opening move (e4, d4, Nf3, Nc3, or c4)
+    const startState = createInitialGameState();
+    const mediumOpening = chooseBotAction(startState, 'bot-medium', {
+      botColor: 'w',
+      rng: () => 0.5,
+    });
+    const hardOpening = chooseBotAction(startState, 'bot-hard', {
+      botColor: 'w',
+      rng: () => 0.5,
+    });
+    expect(mediumOpening?.type).toBe('MAKE_MOVE');
+    expect(hardOpening?.type).toBe('MAKE_MOVE');
+    if (hardOpening?.type === 'MAKE_MOVE') {
+      expect(['e4', 'd4', 'f3', 'c3', 'c4']).toContain(hardOpening.to);
+    }
+  });
+
+  it('does NOT waste shield (5c) or freeze (3c) on passive back-rank opening pieces in turns 1-3', () => {
+    // Standard opening board on Turn 1, White Bot given 5c: all pieces passive on back rank -> MUST NOT waste shield or freeze!
+    const earlyWhite = createInitialGameState({
+      fen: 'rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1',
+      startingScores: { w: 5, b: 0 },
+    });
+    const view = buildBotVisibleView(earlyWhite, 'w');
+    const options = evaluateMarketCandidates(
+      view,
+      new Chess(view.fen),
+      view.legalMoves,
+      createInitialBotMemory(),
+      'hard',
+    );
+    expect(options.some((o) => o.upgradeType === 'shield')).toBe(false);
+    expect(options.some((o) => o.upgradeType === 'freeze')).toBe(false);
+  });
+
+  it('places White Bot landmine strictly on White half (rank <= 4) guarding enemy corridors', () => {
+    // Black Bishop on c5 attacks b4, d4, e3 in White's half!
+    const state = createInitialGameState({
+      fen: '4k3/pppppppp/8/2b5/8/8/PPPPPPPP/4K3 w - - 0 1',
+      startingScores: { w: 2, b: 0 },
+    });
+    const action = chooseBotAction(state, 'bot-hard', {
+      botColor: 'w',
+      rng: () => 0.5,
+    });
+    expect(action?.type).toBe('BUY_UPGRADE');
+    if (action?.type === 'BUY_UPGRADE') {
+      expect(action.upgradeType).toBe('landmine');
+      expect(Number(action.square[1])).toBeLessThanOrEqual(4);
+      expect(['b4', 'd4', 'e3']).toContain(action.square);
+    }
+  });
+
+  it('holds a 2-Coin emergency reserve in mid-game under King pressure instead of blindly spending on mines', () => {
+    // Turn 6: White Queen on h5 + Bishop on c4 pressure Black's King zone (f7/g7); Black has exactly 2 Coin!
+    const base = createInitialGameState({
+      fen: '4k3/pppppppp/8/7Q/2B5/8/PPPPPPPP/4K3 b - - 0 6',
+      startingScores: { w: 4, b: 2 },
+    });
+    const state = { ...base, turnNumber: 6 };
+    const view = buildBotVisibleView(state, 'b');
+
+    expect(computeEmergencyReserve(new Chess(view.fen), view)).toBe(2);
+
+    // Must NOT blow its last 2c on gold_mine or landmine -> saves coins and makes a chess move!
+    const action = chooseBotAction(state, 'bot-hard', {
+      botColor: 'b',
+      rng: () => 0.5,
+    });
+    expect(action?.type).toBe('MAKE_MOVE');
+  });
+
+  it('saves coins (no blind spending) when no market upgrade clears the utility threshold', () => {
+    // Calm position with passive back-rank pieces, no pawns, and no threats reaching Black's half -> save all 5c!
+    const state = createInitialGameState({
+      fen: 'r3k3/8/8/8/8/8/8/1N2K3 b - - 0 5',
+      startingScores: { w: 0, b: 5 },
+    });
+    const turn5 = { ...state, turnNumber: 5 };
+    const action = chooseBotAction(turn5, 'bot-hard', {
+      botColor: 'b',
+      rng: () => 0.5,
+    });
+    expect(action?.type).toBe('MAKE_MOVE');
+  });
+
+  it('targets freeze (3c) surgically onto an enemy defender whose freeze unlocks a free capture', () => {
+    // White Rook on d4 defends White Knight on d5 (Black Rook on d8 can capture d5 for free once d4 is frozen!)
+    const state = createInitialGameState({
+      fen: '3rk3/8/8/3N4/3R4/8/8/4K3 b - - 0 5',
+      startingScores: { w: 0, b: 5 },
+    });
+    const turn5 = { ...state, turnNumber: 5 };
+    const action = chooseBotAction(turn5, 'bot-hard', {
+      botColor: 'b',
+      rng: () => 0.5,
+    });
+    expect(action).toEqual({
+      type: 'BUY_UPGRADE',
+      upgradeType: 'freeze',
+      square: 'd4',
+    });
+  });
+
+  it('builds gold_mine on a protected passive flank pawn (avoiding attacked/King-shield pawns) and deploys decoyGoldMine bait after owning a real mine', () => {
+    // Black King on g8 (shielded by f7/g7/h7), Black Rook on a8 defends a7! d7 is center, c5 is attacked by White Bishop on b4.
+    const mineState = createInitialGameState({
+      fen: 'r5k1/p2p1ppp/8/2p5/1B6/8/8/4K3 b - - 0 3',
+      startingScores: { w: 0, b: 1 },
+    });
+    const mineAct = chooseBotAction(mineState, 'bot-hard', {
+      botColor: 'b',
+      rng: () => 0.5,
+    });
+    expect(mineAct).toEqual({
+      type: 'BUY_UPGRADE',
+      upgradeType: 'gold_mine',
+      square: 'a7',
+    });
+
+    // After Black owns real gold_mine on a7, c5 pawn is directly attacked by White Bishop b4 -> prime decoyGoldMine bait!
+    const withRealMine = purchaseUpgrade(mineState, 'a7', 'gold_mine');
+    const decoyState = { ...withRealMine, scores: { w: 0, b: 1 } };
+    const decoyAct = chooseBotAction(decoyState, 'bot-hard', {
+      botColor: 'b',
+      rng: () => 0.5,
+    });
+    expect(decoyAct).toEqual({
+      type: 'BUY_UPGRADE',
+      upgradeType: 'decoyGoldMine',
+      square: 'c5',
+    });
+  });
+
+  it('uses Radar (1c) on a suspiciously undefended enemy Queen and NEVER re-scans an already scanned square', () => {
+    // White Queen on d5 is completely undefended and attackable by Black Rook d8 -> suspicious Shield bluff!
+    const state = createInitialGameState({
+      fen: '3rk3/8/8/3Q4/8/8/8/4K3 b - - 0 5',
+      startingScores: { w: 0, b: 3 },
+    });
+    const turn5 = { ...state, turnNumber: 5 };
+    const memory = createInitialBotMemory();
+
+    // First check: buys Radar on d5!
+    const scanAct = chooseBotAction(turn5, 'bot-hard', {
+      botColor: 'b',
+      memory,
+      rng: () => 0.5,
+    });
+    expect(scanAct).toEqual({
+      type: 'BUY_UPGRADE',
+      upgradeType: 'radar',
+      square: 'd5',
+    });
+
+    // Execute Radar scan -> d5 is recorded in scannedEnemySquares -> MUST NOT re-scan d5!
+    const afterScan = purchaseUpgrade(turn5, 'd5', 'radar');
+    const afterView = buildBotVisibleView(afterScan, 'b');
+    const afterOptions = evaluateMarketCandidates(
+      afterView,
+      new Chess(afterView.fen),
+      afterView.legalMoves,
+      memory,
+      'hard',
+    );
+    expect(afterOptions.some((o) => o.upgradeType === 'radar' && o.square === 'd5')).toBe(false);
+  });
+
+  it('protects an attacked Queen with once-per-match Shield (5c) even under reserve pressure', () => {
+    // Black Queen on d5 is directly attacked by White Rook on d1 -> urgent Shield!
+    const state = createInitialGameState({
+      fen: '4k3/8/8/3q4/8/8/8/3RK3 b - - 0 5',
+      startingScores: { w: 0, b: 5 },
+    });
+    const turn5 = { ...state, turnNumber: 5 };
+    const action = chooseBotAction(turn5, 'bot-hard', {
+      botColor: 'b',
+      rng: () => 0.5,
+    });
+    expect(action).toEqual({
+      type: 'BUY_UPGRADE',
+      upgradeType: 'shield',
+      square: 'd5',
+    });
   });
 });
