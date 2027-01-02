@@ -18,6 +18,7 @@ import {
   evaluatePositionHard,
   getBotThinkDelayMs,
   selectBestStockfishCandidate,
+  selectOpeningBookMove,
 } from '../botAI';
 import { parseStockfishInfoLine, type StockfishCandidate } from '../stockfishEngine';
 
@@ -741,5 +742,169 @@ describe('Bot Color Symmetry, Emergency Reserve & Utility Market Intelligence', 
       upgradeType: 'shield',
       square: 'd5',
     });
+  });
+});
+
+describe('Color-Aware Opening Book (KOLAY, ORTA, ZOR + EKSTRA ZOR Move 1 Variety)', () => {
+  it('BOT: KOLAY uses broad casual turn-1 book for White & Black, varies across matches, and exits book on turn 2', () => {
+    const start = createInitialGameState();
+    const whiteMoves = new Set<string>();
+    for (const r of [0.0, 0.2, 0.4, 0.6, 0.8, 0.99]) {
+      const mem = createInitialBotMemory();
+      const act = chooseBotAction(start, 'bot-easy', {
+        botColor: 'w',
+        memory: mem,
+        rng: () => r,
+      });
+      expect(act?.type).toBe('MAKE_MOVE');
+      if (act?.type === 'MAKE_MOVE') {
+        whiteMoves.add(`${act.from}-${act.to}`);
+      }
+    }
+    expect(whiteMoves.size).toBeGreaterThanOrEqual(4);
+    for (const mv of whiteMoves) {
+      expect(['e2-e4', 'd2-d4', 'f2-f4', 'b2-b3', 'b1-c3', 'e2-e3']).toContain(mv);
+    }
+
+    // Black turn 1 after 1. e4 picks from casual replies {e5, c5, d5, e6, g6}
+    const afterE4 = applyMove(start, 'e2', 'e4');
+    const blackReply = chooseBotAction(afterE4, 'bot-easy', {
+      botColor: 'b',
+      memory: createInitialBotMemory(),
+      rng: () => 0.45,
+    });
+    expect(blackReply?.type).toBe('MAKE_MOVE');
+    if (blackReply?.type === 'MAKE_MOVE') {
+      expect(['e7-e5', 'c7-c5', 'd7-d5', 'e7-e6', 'g7-g6']).toContain(
+        `${blackReply.from}-${blackReply.to}`,
+      );
+    }
+
+    // Turn 2 exits book cleanly for Easy bot
+    const turn2 = { ...afterE4, turnNumber: 2 };
+    expect(
+      selectOpeningBookMove(buildBotVisibleView(turn2, 'b'), 'bot-easy', createInitialBotMemory()),
+    ).toBeNull();
+  });
+
+  it('BOT: ORTA follows multi-move White lines across turns 1-3 and responds color-aware to e4 vs d4 as Black', () => {
+    // White follows Italian line (e4 -> Nf3 -> Bc4) when selected on turn 1 (rng = 0.0 -> index 0)
+    const memW = createInitialBotMemory();
+    let state = createInitialGameState();
+
+    const m1 = chooseBotAction(state, 'bot-medium', { botColor: 'w', memory: memW, rng: () => 0.0 });
+    expect(m1).toEqual({ type: 'MAKE_MOVE', from: 'e2', to: 'e4' });
+    state = applyMove(state, 'e2', 'e4');
+    state = applyMove(state, 'e7', 'e5');
+
+    const m2 = chooseBotAction(state, 'bot-medium', { botColor: 'w', memory: memW, rng: () => 0.5 });
+    expect(m2).toEqual({ type: 'MAKE_MOVE', from: 'g1', to: 'f3' });
+    state = applyMove(state, 'g1', 'f3');
+    state = applyMove(state, 'b8', 'c6');
+
+    const m3 = chooseBotAction(state, 'bot-medium', { botColor: 'w', memory: memW, rng: () => 0.5 });
+    expect(m3).toEqual({ type: 'MAKE_MOVE', from: 'f1', to: 'c4' });
+
+    // Black responds to 1. e4 with e5 / c5 / e6
+    const afterE4 = applyMove(createInitialGameState(), 'e2', 'e4');
+    const bVsE4 = chooseBotAction(afterE4, 'bot-medium', {
+      botColor: 'b',
+      memory: createInitialBotMemory(),
+      rng: () => 0.5,
+    });
+    expect(bVsE4?.type).toBe('MAKE_MOVE');
+    if (bVsE4?.type === 'MAKE_MOVE') {
+      expect(['e7-e5', 'c7-c5', 'e7-e6']).toContain(`${bVsE4.from}-${bVsE4.to}`);
+    }
+
+    // Black responds to 1. d4 with d5 / Nf6 / e6
+    const afterD4 = applyMove(createInitialGameState(), 'd2', 'd4');
+    const bVsD4 = chooseBotAction(afterD4, 'bot-medium', {
+      botColor: 'b',
+      memory: createInitialBotMemory(),
+      rng: () => 0.5,
+    });
+    expect(bVsD4?.type).toBe('MAKE_MOVE');
+    if (bVsD4?.type === 'MAKE_MOVE') {
+      expect(['d7-d5', 'g8-f6', 'e7-e6']).toContain(`${bVsD4.from}-${bVsD4.to}`);
+    }
+  });
+
+  it('BOT: ZOR plays competitive multi-move White & Black repertoires (Ruy Lopez, QG, Sicilian/Caro-Kann/KID) and varies between matches', () => {
+    const start = createInitialGameState();
+    const firstMoves = new Set<string>();
+    for (const r of [0.0, 0.25, 0.5, 0.72, 0.95]) {
+      const mem = createInitialBotMemory();
+      const act = chooseBotAction(start, 'bot-hard', { botColor: 'w', memory: mem, rng: () => r });
+      if (act?.type === 'MAKE_MOVE') firstMoves.add(`${act.from}-${act.to}`);
+    }
+    expect(firstMoves.size).toBeGreaterThanOrEqual(4); // e4, d4, Nf3, c4
+
+    // Black vs 1. d4: King's Indian (Nf6 -> g6) selected on rng = 0.0
+    const memKID = createInitialBotMemory();
+    let d4Game = applyMove(createInitialGameState(), 'd2', 'd4');
+    const b1 = chooseBotAction(d4Game, 'bot-hard', { botColor: 'b', memory: memKID, rng: () => 0.0 });
+    expect(b1).toEqual({ type: 'MAKE_MOVE', from: 'g8', to: 'f6' });
+    d4Game = applyMove(d4Game, 'g8', 'f6');
+    d4Game = applyMove(d4Game, 'c2', 'c4');
+    const b2 = chooseBotAction(d4Game, 'bot-hard', { botColor: 'b', memory: memKID, rng: () => 0.5 });
+    expect(b2).toEqual({ type: 'MAKE_MOVE', from: 'g7', to: 'g6' });
+  });
+
+  it('BOT: EKSTRA ZOR adds turn-1 White variety (e4, d4, c4, Nf3) without touching Black or turn 2+', async () => {
+    const start = createInitialGameState();
+    const openings = new Set<string>();
+    for (const r of [0.05, 0.3, 0.6, 0.9]) {
+      const act = await chooseBotActionAsync(start, 'bot-extra-hard', {
+        botColor: 'w',
+        memory: createInitialBotMemory(),
+        rng: () => r,
+      });
+      if (act?.type === 'MAKE_MOVE') openings.add(`${act.from}-${act.to}`);
+    }
+    expect(Array.from(openings).sort()).toEqual(['c2-c4', 'd2-d4', 'e2-e4', 'g1-f3']);
+  });
+
+  it('skips Opening Book safely when the book piece is frozen or when opponent blunders a free major piece', () => {
+    // 1) Frozen piece safety: White wants g1->f3 on move 2 of Italian, but Black froze White's g1 Knight!
+    const memFrozen = createInitialBotMemory();
+    memFrozen.openingLineId = 'med_w_italian';
+    let frozenGame = createInitialGameState({ startingScores: { w: 0, b: 3 } });
+    frozenGame = applyMove(frozenGame, 'e2', 'e4');
+    frozenGame = purchaseUpgrade(frozenGame, 'g1', 'freeze'); // Black freezes White g1 Knight!
+    frozenGame = applyMove(frozenGame, 'e7', 'e5');
+
+    const bookWhenFrozen = selectOpeningBookMove(
+      buildBotVisibleView(frozenGame, 'w'),
+      'bot-medium',
+      memFrozen,
+    );
+    expect(bookWhenFrozen).toBeNull(); // Safely skipped frozen book piece!
+
+    // 2) Free-piece punishment: Opponent blunders Queen onto f3 where White can capture it on move 2 -> skip book & capture Queen!
+    const memPunish = createInitialBotMemory();
+    memPunish.openingLineId = 'hard_w_italian';
+    let blunderGame = createInitialGameState();
+    blunderGame = applyMove(blunderGame, 'e2', 'e4');
+    blunderGame = applyMove(blunderGame, 'e7', 'e5');
+    blunderGame = applyMove(blunderGame, 'd2', 'd3');
+    blunderGame = applyMove(blunderGame, 'd8', 'h4');
+    // Force turn 2 check with Queen hanging on f3:
+    const hangingQueen = {
+      ...createInitialGameState({
+        fen: 'rnb1kbnr/pppp1ppp/8/4p3/4P3/5q2/PPPP1PPP/RNBQKBNR w KQkq - 0 2',
+      }),
+      turnNumber: 2,
+    };
+    const punishAct = chooseBotAction(hangingQueen, 'bot-hard', {
+      botColor: 'w',
+      memory: memPunish,
+      rng: () => 0.5,
+    });
+    expect(punishAct?.type).toBe('MAKE_MOVE');
+    if (punishAct?.type === 'MAKE_MOVE') {
+      expect(punishAct.to).toBe('f3'); // Captures free Queen instead of blindly playing book move!
+    }
+    expect(blunderGame.turn).toBe('w');
   });
 });

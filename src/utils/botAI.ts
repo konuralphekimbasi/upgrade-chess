@@ -42,6 +42,8 @@ export interface BotMemory {
   knownEnemyShields: Set<Square>;
   /** Enemy landmine squares confirmed via Radar (bot avoids stepping onto them) */
   knownEnemyLandmines: Set<Square>;
+  /** Selected opening book line ID for the current match (reset on New Game / mode change) */
+  openingLineId: string | null;
 }
 
 export function createInitialBotMemory(): BotMemory {
@@ -51,6 +53,7 @@ export function createInitialBotMemory(): BotMemory {
     knownFakeEnemyDecoys: new Set<Square>(),
     knownEnemyShields: new Set<Square>(),
     knownEnemyLandmines: new Set<Square>(),
+    openingLineId: null,
   };
 }
 
@@ -877,6 +880,557 @@ const KNIGHT_OFFSETS: ReadonlyArray<readonly [number, number]> = [
   [1, -2], [1, 2], [2, -1], [2, 1],
 ];
 
+/* ============================================================================
+ * COLOR-AWARE OPENING BOOK (Early Game Moves 1–4 for KOLAY, ORTA, ZOR + Move 1 for EKSTRA ZOR)
+ * Every selected move is strictly validated against view.legalMoves (frozen/stunned/mine rules),
+ * Radar-known landmines, check/mate threats, free-piece punishment, and heavy material blunders.
+ * ============================================================================ */
+interface OpeningStep {
+  from: Square;
+  to: Square;
+}
+
+type OpponentOpeningTag = 'e4' | 'd4' | 'any';
+
+interface OpeningLine {
+  id: string;
+  color: Color;
+  /** For Black responses: restrict line to a specific White first move ('e4', 'd4') or 'any' */
+  vsOpening?: OpponentOpeningTag;
+  moves: readonly OpeningStep[];
+}
+
+const EASY_OPENING_BOOK: readonly OpeningLine[] = [
+  // White (1st move only — broad & slightly irregular casual pool)
+  { id: 'easy_w_e4', color: 'w', moves: [{ from: 'e2', to: 'e4' }] },
+  { id: 'easy_w_d4', color: 'w', moves: [{ from: 'd2', to: 'd4' }] },
+  { id: 'easy_w_f4', color: 'w', moves: [{ from: 'f2', to: 'f4' }] },
+  { id: 'easy_w_b3', color: 'w', moves: [{ from: 'b2', to: 'b3' }] },
+  { id: 'easy_w_nc3', color: 'w', moves: [{ from: 'b1', to: 'c3' }] },
+  { id: 'easy_w_e3', color: 'w', moves: [{ from: 'e2', to: 'e3' }] },
+  // Black (1st move only — simple casual replies)
+  { id: 'easy_b_e5', color: 'b', vsOpening: 'any', moves: [{ from: 'e7', to: 'e5' }] },
+  { id: 'easy_b_c5', color: 'b', vsOpening: 'any', moves: [{ from: 'c7', to: 'c5' }] },
+  { id: 'easy_b_d5', color: 'b', vsOpening: 'any', moves: [{ from: 'd7', to: 'd5' }] },
+  { id: 'easy_b_e6', color: 'b', vsOpening: 'any', moves: [{ from: 'e7', to: 'e6' }] },
+  { id: 'easy_b_g6', color: 'b', vsOpening: 'any', moves: [{ from: 'g7', to: 'g6' }] },
+];
+
+const MEDIUM_OPENING_BOOK: readonly OpeningLine[] = [
+  // White (2–3 move solid fundamentals)
+  {
+    id: 'med_w_italian',
+    color: 'w',
+    moves: [
+      { from: 'e2', to: 'e4' },
+      { from: 'g1', to: 'f3' },
+      { from: 'f1', to: 'c4' },
+    ],
+  },
+  {
+    id: 'med_w_london',
+    color: 'w',
+    moves: [
+      { from: 'd2', to: 'd4' },
+      { from: 'g1', to: 'f3' },
+      { from: 'c1', to: 'f4' },
+    ],
+  },
+  {
+    id: 'med_w_english',
+    color: 'w',
+    moves: [
+      { from: 'c2', to: 'c4' },
+      { from: 'b1', to: 'c3' },
+    ],
+  },
+  // Black vs e4
+  {
+    id: 'med_b_e4_e5',
+    color: 'b',
+    vsOpening: 'e4',
+    moves: [
+      { from: 'e7', to: 'e5' },
+      { from: 'b8', to: 'c6' },
+      { from: 'g8', to: 'f6' },
+    ],
+  },
+  {
+    id: 'med_b_e4_sicilian',
+    color: 'b',
+    vsOpening: 'e4',
+    moves: [
+      { from: 'c7', to: 'c5' },
+      { from: 'b8', to: 'c6' },
+      { from: 'd7', to: 'd6' },
+    ],
+  },
+  {
+    id: 'med_b_e4_french',
+    color: 'b',
+    vsOpening: 'e4',
+    moves: [
+      { from: 'e7', to: 'e6' },
+      { from: 'd7', to: 'd5' },
+      { from: 'g8', to: 'f6' },
+    ],
+  },
+  // Black vs d4
+  {
+    id: 'med_b_d4_d5',
+    color: 'b',
+    vsOpening: 'd4',
+    moves: [
+      { from: 'd7', to: 'd5' },
+      { from: 'e7', to: 'e6' },
+      { from: 'g8', to: 'f6' },
+    ],
+  },
+  {
+    id: 'med_b_d4_nf6',
+    color: 'b',
+    vsOpening: 'd4',
+    moves: [
+      { from: 'g8', to: 'f6' },
+      { from: 'e7', to: 'e6' },
+      { from: 'd7', to: 'd5' },
+    ],
+  },
+  {
+    id: 'med_b_d4_e6',
+    color: 'b',
+    vsOpening: 'd4',
+    moves: [
+      { from: 'e7', to: 'e6' },
+      { from: 'd7', to: 'd5' },
+      { from: 'g8', to: 'f6' },
+    ],
+  },
+  // Black vs other first moves (c4, Nf3, etc.)
+  {
+    id: 'med_b_any_nf6',
+    color: 'b',
+    vsOpening: 'any',
+    moves: [
+      { from: 'g8', to: 'f6' },
+      { from: 'e7', to: 'e6' },
+    ],
+  },
+  {
+    id: 'med_b_any_e5',
+    color: 'b',
+    vsOpening: 'any',
+    moves: [
+      { from: 'e7', to: 'e5' },
+      { from: 'b8', to: 'c6' },
+    ],
+  },
+];
+
+const HARD_OPENING_BOOK: readonly OpeningLine[] = [
+  // White (3–4 move competitive repertoire)
+  {
+    id: 'hard_w_ruy_lopez',
+    color: 'w',
+    moves: [
+      { from: 'e2', to: 'e4' },
+      { from: 'g1', to: 'f3' },
+      { from: 'f1', to: 'b5' },
+      { from: 'b1', to: 'c3' },
+    ],
+  },
+  {
+    id: 'hard_w_italian',
+    color: 'w',
+    moves: [
+      { from: 'e2', to: 'e4' },
+      { from: 'g1', to: 'f3' },
+      { from: 'f1', to: 'c4' },
+      { from: 'b1', to: 'c3' },
+    ],
+  },
+  {
+    id: 'hard_w_qg_nc3',
+    color: 'w',
+    moves: [
+      { from: 'd2', to: 'd4' },
+      { from: 'c2', to: 'c4' },
+      { from: 'b1', to: 'c3' },
+      { from: 'g1', to: 'f3' },
+    ],
+  },
+  {
+    id: 'hard_w_qg_nf3',
+    color: 'w',
+    moves: [
+      { from: 'd2', to: 'd4' },
+      { from: 'c2', to: 'c4' },
+      { from: 'g1', to: 'f3' },
+      { from: 'b1', to: 'c3' },
+    ],
+  },
+  {
+    id: 'hard_w_reti',
+    color: 'w',
+    moves: [
+      { from: 'g1', to: 'f3' },
+      { from: 'd2', to: 'd4' },
+      { from: 'c2', to: 'c4' },
+      { from: 'b1', to: 'c3' },
+    ],
+  },
+  {
+    id: 'hard_w_english',
+    color: 'w',
+    moves: [
+      { from: 'c2', to: 'c4' },
+      { from: 'b1', to: 'c3' },
+      { from: 'g2', to: 'g3' },
+      { from: 'f1', to: 'g2' },
+    ],
+  },
+  // Black vs e4 (Sicilian, Caro-Kann, French, Main e5)
+  {
+    id: 'hard_b_e4_sicilian',
+    color: 'b',
+    vsOpening: 'e4',
+    moves: [
+      { from: 'c7', to: 'c5' },
+      { from: 'b8', to: 'c6' },
+      { from: 'd7', to: 'd6' },
+      { from: 'g8', to: 'f6' },
+    ],
+  },
+  {
+    id: 'hard_b_e4_carokann',
+    color: 'b',
+    vsOpening: 'e4',
+    moves: [
+      { from: 'c7', to: 'c6' },
+      { from: 'd7', to: 'd5' },
+      { from: 'g8', to: 'f6' },
+      { from: 'c8', to: 'f5' },
+    ],
+  },
+  {
+    id: 'hard_b_e4_french',
+    color: 'b',
+    vsOpening: 'e4',
+    moves: [
+      { from: 'e7', to: 'e6' },
+      { from: 'd7', to: 'd5' },
+      { from: 'g8', to: 'f6' },
+      { from: 'f8', to: 'e7' },
+    ],
+  },
+  {
+    id: 'hard_b_e4_main',
+    color: 'b',
+    vsOpening: 'e4',
+    moves: [
+      { from: 'e7', to: 'e5' },
+      { from: 'b8', to: 'c6' },
+      { from: 'g8', to: 'f6' },
+      { from: 'f8', to: 'c5' },
+    ],
+  },
+  // Black vs d4 (King's Indian, Slav, QGD)
+  {
+    id: 'hard_b_d4_kid',
+    color: 'b',
+    vsOpening: 'd4',
+    moves: [
+      { from: 'g8', to: 'f6' },
+      { from: 'g7', to: 'g6' },
+      { from: 'f8', to: 'g7' },
+      { from: 'd7', to: 'd6' },
+    ],
+  },
+  {
+    id: 'hard_b_d4_slav',
+    color: 'b',
+    vsOpening: 'd4',
+    moves: [
+      { from: 'd7', to: 'd5' },
+      { from: 'c7', to: 'c6' },
+      { from: 'g8', to: 'f6' },
+      { from: 'c8', to: 'f5' },
+    ],
+  },
+  {
+    id: 'hard_b_d4_qgd',
+    color: 'b',
+    vsOpening: 'd4',
+    moves: [
+      { from: 'd7', to: 'd5' },
+      { from: 'e7', to: 'e6' },
+      { from: 'g8', to: 'f6' },
+      { from: 'f8', to: 'e7' },
+    ],
+  },
+  // Black vs other first moves
+  {
+    id: 'hard_b_any_kid',
+    color: 'b',
+    vsOpening: 'any',
+    moves: [
+      { from: 'g8', to: 'f6' },
+      { from: 'g7', to: 'g6' },
+      { from: 'f8', to: 'g7' },
+      { from: 'd7', to: 'd6' },
+    ],
+  },
+  {
+    id: 'hard_b_any_e5',
+    color: 'b',
+    vsOpening: 'any',
+    moves: [
+      { from: 'e7', to: 'e5' },
+      { from: 'b8', to: 'c6' },
+      { from: 'g8', to: 'f6' },
+    ],
+  },
+];
+
+const EXTRA_HARD_TURN1_WHITE_BOOK: readonly OpeningLine[] = [
+  { id: 'xh_w_e4', color: 'w', moves: [{ from: 'e2', to: 'e4' }] },
+  { id: 'xh_w_d4', color: 'w', moves: [{ from: 'd2', to: 'd4' }] },
+  { id: 'xh_w_c4', color: 'w', moves: [{ from: 'c2', to: 'c4' }] },
+  { id: 'xh_w_nf3', color: 'w', moves: [{ from: 'g1', to: 'f3' }] },
+];
+
+function countBoardPieces(chess: Chess): number {
+  let count = 0;
+  for (const row of chess.board()) {
+    for (const cell of row) {
+      if (cell) count += 1;
+    }
+  }
+  return count;
+}
+
+function detectWhiteFirstMoveTag(chess: Chess): OpponentOpeningTag {
+  const e4 = chess.get('e4');
+  if (e4 && e4.color === 'w' && e4.type === 'p' && !chess.get('e2')) {
+    return 'e4';
+  }
+  const d4 = chess.get('d4');
+  if (d4 && d4.color === 'w' && d4.type === 'p' && !chess.get('d2')) {
+    return 'd4';
+  }
+  return 'any';
+}
+
+function computeMaterialBalance(chess: Chess, forColor: Color): number {
+  let score = 0;
+  for (const row of chess.board()) {
+    for (const cell of row) {
+      if (!cell) continue;
+      score += (cell.color === forColor ? 1 : -1) * PIECE_VALUES[cell.type];
+    }
+  }
+  return score;
+}
+
+/**
+ * Mandatory tactical safety guard for any Opening Book candidate:
+ *  - Must exist in `view.legalMoves` (automatically excludes frozen, stunned, & mine pawns)
+ *  - Must NOT step onto a Radar-known enemy landmine
+ *  - Must NOT ignore an opponent blunder giving a free minor/major piece (for Medium/Hard)
+ *  - Must NOT allow an immediate checkmate, check threat, or heavy material loss (>= 180cp net)
+ */
+function isOpeningMoveSafe(
+  view: BotVisibleView,
+  move: Move,
+  mode: GameMode,
+  memory: BotMemory,
+): boolean {
+  const botColor = view.botColor;
+
+  if (move.piece !== 'k' && memory.knownEnemyLandmines.has(move.to)) {
+    return false;
+  }
+
+  const beforeBoard = new Chess(view.fen);
+  const materialBefore = computeMaterialBalance(beforeBoard, botColor);
+
+  // For Medium/Hard: if opponent blundered a free minor/major piece (>= 300cp), skip book and punish it!
+  if (mode === 'bot-medium' || mode === 'bot-hard') {
+    const enemyColor: Color = botColor === 'w' ? 'b' : 'w';
+    const enemyDefenders = buildAttackMap(beforeBoard, enemyColor);
+    const hasFreeHighCapture = view.legalMoves.some(
+      (m) =>
+        m.captured &&
+        PIECE_VALUES[m.captured] >= 300 &&
+        (enemyDefenders.get(m.to)?.length ?? 0) === 0,
+    );
+    if (hasFreeHighCapture && !move.captured) {
+      return false;
+    }
+  }
+
+  const afterBoard = new Chess(view.fen);
+  const played = afterBoard.move({
+    from: move.from,
+    to: move.to,
+    promotion: move.promotion ?? 'q',
+  });
+  if (!played) return false;
+
+  const replies = afterBoard.moves({ verbose: true });
+  for (const reply of replies) {
+    // Reject if opening move walks into immediate check or checkmate!
+    if (reply.san.includes('#') || reply.san.includes('+')) {
+      return false;
+    }
+
+    if (reply.captured) {
+      afterBoard.move({
+        from: reply.from,
+        to: reply.to,
+        promotion: reply.promotion ?? 'q',
+      });
+
+      if (afterBoard.isCheckmate()) {
+        afterBoard.undo();
+        return false;
+      }
+
+      // Compute best immediate material after bot's strongest recapture (if any)
+      let bestAfterRecapture = computeMaterialBalance(afterBoard, botColor);
+      const recaptures = afterBoard
+        .moves({ verbose: true })
+        .filter((r) => Boolean(r.captured));
+      for (const recap of recaptures) {
+        afterBoard.move({
+          from: recap.from,
+          to: recap.to,
+          promotion: recap.promotion ?? 'q',
+        });
+        const bal = computeMaterialBalance(afterBoard, botColor);
+        if (bal > bestAfterRecapture) bestAfterRecapture = bal;
+        afterBoard.undo();
+      }
+      afterBoard.undo();
+
+      // Allow sound pawn gambits (<= 120cp, e.g. Queen's Gambit 2. c4), reject heavy piece losses (>= 180cp)
+      const netLoss = materialBefore - bestAfterRecapture;
+      if (netLoss >= 180) {
+        return false;
+      }
+    }
+  }
+
+  return true;
+}
+
+/**
+ * Selects a validated, color-aware Opening Book move for early turns (1–4),
+ * sticking to a randomly picked opening line per match stored in `memory.openingLineId`.
+ * Returns `null` when out of book, when a piece is frozen/blocked, or if the safety check fails.
+ */
+export function selectOpeningBookMove(
+  view: BotVisibleView,
+  mode: GameMode,
+  memory: BotMemory,
+  rng: () => number = Math.random,
+): BotAction | null {
+  if (view.turn !== view.botColor) return null;
+  if (view.inCheck || view.checkmateDanger || view.doubleStep) return null;
+
+  const maxTurn =
+    mode === 'bot-easy'
+      ? 1
+      : mode === 'bot-medium'
+        ? 3
+        : mode === 'bot-hard'
+          ? 4
+          : mode === 'bot-extra-hard'
+            ? 1
+            : 0;
+  if (maxTurn === 0 || view.turnNumber < 1 || view.turnNumber > maxTurn) {
+    return null;
+  }
+
+  // Extra-Hard uses turn-1 variety ONLY for White (starting position); Black & turns 2+ go straight to Stockfish!
+  if (mode === 'bot-extra-hard' && view.botColor !== 'w') {
+    return null;
+  }
+
+  const chess = new Chess(view.fen);
+  const pieceCount = countBoardPieces(chess);
+  // Ensure we're in a real early-game opening (never intercept synthetic/endgame test positions)
+  if (mode === 'bot-extra-hard' ? pieceCount < 32 : pieceCount < 28) {
+    return null;
+  }
+
+  const book =
+    mode === 'bot-easy'
+      ? EASY_OPENING_BOOK
+      : mode === 'bot-medium'
+        ? MEDIUM_OPENING_BOOK
+        : mode === 'bot-hard'
+          ? HARD_OPENING_BOOK
+          : EXTRA_HARD_TURN1_WHITE_BOOK;
+
+  const stepIndex = view.turnNumber - 1;
+  let activeLine: OpeningLine | undefined;
+
+  if (memory.openingLineId) {
+    activeLine = book.find(
+      (line) => line.id === memory.openingLineId && line.color === view.botColor,
+    );
+  }
+
+  if (!activeLine) {
+    // Pick a fresh random opening line on Turn 1 matching botColor & opponent's opening
+    if (stepIndex !== 0) return null;
+
+    let eligibleLines = book.filter((line) => line.color === view.botColor);
+    if (view.botColor === 'b' && (mode === 'bot-medium' || mode === 'bot-hard')) {
+      const oppTag = detectWhiteFirstMoveTag(chess);
+      const specific = eligibleLines.filter((line) => line.vsOpening === oppTag);
+      eligibleLines =
+        specific.length > 0
+          ? specific
+          : eligibleLines.filter((line) => line.vsOpening === 'any');
+    }
+
+    // Filter to lines whose move 1 is currently legal (unfrozen) and tactically safe
+    const validLines = eligibleLines.filter((line) => {
+      const firstStep = line.moves[0];
+      if (!firstStep) return false;
+      const legalMatch = view.legalMoves.find(
+        (m) => m.from === firstStep.from && m.to === firstStep.to,
+      );
+      return Boolean(legalMatch && isOpeningMoveSafe(view, legalMatch, mode, memory));
+    });
+
+    if (validLines.length === 0) return null;
+    activeLine = pickRandom(validLines, rng);
+    memory.openingLineId = activeLine.id;
+  }
+
+  const step = activeLine.moves[stepIndex];
+  if (!step) return null;
+
+  const matchingLegal = view.legalMoves.find(
+    (m) => m.from === step.from && m.to === step.to,
+  );
+  if (!matchingLegal) return null;
+
+  if (!isOpeningMoveSafe(view, matchingLegal, mode, memory)) {
+    return null;
+  }
+
+  return {
+    type: 'MAKE_MOVE',
+    from: matchingLegal.from,
+    to: matchingLegal.to,
+    ...(matchingLegal.promotion ? { promotion: 'q' as PromotionPiece } : {}),
+  };
+}
+
 /**
  * Returns whether `mode` has an active bot implementation.
  * All 4 bot tiers (`bot-easy`, `bot-medium`, `bot-hard`, `bot-extra-hard`) are active.
@@ -1581,6 +2135,11 @@ export function chooseEasyBotAction(
   const candidates = deduplicatePromotionMoves(view.legalMoves);
   if (candidates.length === 0) return null;
 
+  // Early-game Opening Book (Turn 1 casual pool for White & Black)
+  const memory = options.memory ?? createInitialBotMemory();
+  const bookMove = selectOpeningBookMove(view, 'bot-easy', memory, rng);
+  if (bookMove) return bookMove;
+
   const captures = candidates.filter((m) => Boolean(m.captured));
   const shouldPickCapture = captures.length > 0 && rng() < 0.3;
   const chosen = shouldPickCapture
@@ -1693,6 +2252,11 @@ export function chooseMediumBotAction(
       };
     }
   }
+
+  // 3) Early-game Opening Book (Turns 1–3 solid fundamentals with mandatory safety guard)
+  const memory = options.memory ?? createInitialBotMemory();
+  const bookMove = selectOpeningBookMove(view, 'bot-medium', memory, rng);
+  if (bookMove) return bookMove;
 
   const bestMove = findBestMoveMinimax2Ply(view, candidates, rng);
   if (!bestMove) return null;
@@ -1812,6 +2376,10 @@ export function chooseHardBotAction(
     rng,
   );
   if (preMoveAction) return preMoveAction;
+
+  // Early-game Opening Book (Turns 1–4 competitive repertoire with mandatory safety guard)
+  const bookMove = selectOpeningBookMove(view, 'bot-hard', memory, rng);
+  if (bookMove) return bookMove;
 
   const bestMove = findBestMoveMinimax3Ply(view, candidates, memory, rng);
   if (!bestMove) return null;
@@ -1977,6 +2545,10 @@ export async function chooseBotActionAsync(
     rng,
   );
   if (preMoveAction) return preMoveAction;
+
+  // 1B) Turn-1 White variety ONLY (e4 / d4 / c4 / Nf3); Black & moves 2+ go straight to Stockfish MultiPV!
+  const turn1BookMove = selectOpeningBookMove(view, 'bot-extra-hard', memory, rng);
+  if (turn1BookMove) return turn1BookMove;
 
   // 2) Query Stockfish Web Worker (MultiPV=5, Skill Level=17, movetime=600ms, timeout=1500ms)
   try {
