@@ -795,14 +795,15 @@ export function App() {
 
     const chess = new Chess(state.fen);
     const movedPiece = chess.get(state.lastMove.to);
-    if (!movedPiece) return;
+    lastAutoForkMoveKeyRef.current = moveKey;
+    // Strictly Knight-only (`piece.type === 'n'`): Pawn, Bishop, Rook, Queen, King never trigger FORK!!!
+    if (!movedPiece || movedPiece.type !== 'n') return;
 
     const autoFork = detectValuablePieceFork(
       state.fen,
       movedPiece.color,
       state.lastMove.to,
     );
-    lastAutoForkMoveKeyRef.current = moveKey;
     if (!autoFork) return;
 
     autoForkDelayTimerRef.current = window.setTimeout(() => {

@@ -553,8 +553,8 @@ describe('Tactical Upgrade Chess Engine', () => {
       expect(state.forkAlert).toBeNull();
     });
 
-    it('detectValuablePieceFork detects Knight, Pawn, and Queen valuable forks for both sides while ignoring 2-pawn non-valuable attacks', () => {
-      // 1) White Knight Royal Fork (King e8 + Rook a8)
+    it('detectValuablePieceFork triggers strictly for Knights (both White and Black) attacking 2+ valuable pieces and ignores all non-Knight pieces and 2-pawn attacks', () => {
+      // 1) White Knight Royal Fork (King e8 + Rook a8) -> triggers!
       const whiteKnightFork = detectValuablePieceFork(
         'r3k3/2N5/8/8/8/8/8/4K3 b - - 1 1',
         'w',
@@ -565,7 +565,7 @@ describe('Tactical Upgrade Chess Engine', () => {
       expect(whiteKnightFork?.color).toBe('w');
       expect(whiteKnightFork?.targets.sort()).toEqual(['a8', 'e8']);
 
-      // 2) Black Knight Fork (White Queen d1 + White Rook h1 via Knight on f2)
+      // 2) Black Knight Fork (White Queen d1 + White Rook h1 via Knight on f2) -> triggers!
       const blackKnightFork = detectValuablePieceFork(
         '4k3/8/8/8/8/8/5n2/K2Q3R w - - 1 1',
         'b',
@@ -575,39 +575,49 @@ describe('Tactical Upgrade Chess Engine', () => {
       expect(blackKnightFork?.color).toBe('b');
       expect(blackKnightFork?.targets.sort()).toEqual(['d1', 'h1']);
 
-      // 3) Pawn Fork (White Pawn on d5 forks Black Knight c6 + Black Bishop e6)
+      // 3) Non-Knight pieces (Pawn, Bishop, Rook, Queen, King) attacking 2+ valuable pieces -> MUST return null!
       const pawnFork = detectValuablePieceFork(
         '4k3/8/2n1b3/3P4/8/8/8/4K3 b - - 1 1',
         'w',
         'd5',
       );
-      expect(pawnFork).not.toBeNull();
-      expect(pawnFork?.targets.sort()).toEqual(['c6', 'e6']);
+      expect(pawnFork).toBeNull();
 
-      // 4) Queen Royal Fork (White Queen on a4 checks Black King e8 + attacks Black Knight a5)
       const queenRoyalFork = detectValuablePieceFork(
         '4k3/8/8/n7/Q7/8/8/4K3 b - - 1 1',
         'w',
         'a4',
       );
-      expect(queenRoyalFork).not.toBeNull();
-      expect(queenRoyalFork?.targets.sort()).toEqual(['a5', 'e8']);
+      expect(queenRoyalFork).toBeNull();
 
-      // 5) Knight only attacking two Pawns (e5 + g5) is NOT a valuable fork
+      const bishopFork = detectValuablePieceFork(
+        'r3k2r/8/8/3B4/8/8/8/4K3 b - - 1 1',
+        'w',
+        'd5',
+      );
+      expect(bishopFork).toBeNull();
+
+      const rookFork = detectValuablePieceFork(
+        '4k3/8/8/n2R2b1/8/8/8/4K3 b - - 1 1',
+        'w',
+        'd5',
+      );
+      expect(rookFork).toBeNull();
+
+      const kingFork = detectValuablePieceFork(
+        '4k3/8/8/2r1n3/3K4/8/8/8 b - - 1 1',
+        'w',
+        'd4',
+      );
+      expect(kingFork).toBeNull();
+
+      // 4) Knight only attacking two Pawns (e5 + g5) is NOT a valuable fork -> null!
       const twoPawnsOnly = detectValuablePieceFork(
         '4k3/8/8/4p1p1/8/5N2/8/4K3 b - - 1 1',
         'w',
         'f3',
       );
       expect(twoPawnsOnly).toBeNull();
-
-      // 6) Queen staring at two defended minor pieces (no King, both defended by pawns) -> null
-      const defendedMinors = detectValuablePieceFork(
-        '4k3/3p1p2/2n1b3/8/3Q4/8/8/4K3 b - - 1 1',
-        'w',
-        'd4',
-      );
-      expect(defendedMinors).toBeNull();
     });
   });
 
