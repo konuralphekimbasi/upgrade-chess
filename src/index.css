@@ -2405,6 +2405,61 @@
   animation: arcadePressStartBlink 1.15s steps(2) infinite;
 }
 
+/* ============================================================
+   RETRO ARCADE DRAW / STALEMATE POWER-DOWN OVERLAY ANIMATIONS
+   ============================================================ */
+@keyframes drawPowerDim {
+  0% {
+    opacity: 0;
+  }
+  100% {
+    opacity: 1;
+  }
+}
+
+@keyframes drawBannerFade {
+  0% {
+    opacity: 0;
+    transform: translate(-50%, -44%) scale(0.92);
+  }
+  100% {
+    opacity: 1;
+    transform: translate(-50%, -50%) scale(1);
+  }
+}
+
+@keyframes drawEllipsisBlink {
+  0%,
+  55% {
+    opacity: 1;
+  }
+  56%,
+  100% {
+    opacity: 0.15;
+  }
+}
+
+.draw-board-dim {
+  background:
+    repeating-linear-gradient(
+      to bottom,
+      rgba(12, 10, 9, 0.28) 0px,
+      rgba(12, 10, 9, 0.28) 2px,
+      rgba(12, 10, 9, 0.52) 3px,
+      rgba(12, 10, 9, 0.52) 4px
+    );
+  backdrop-filter: grayscale(0.82) brightness(0.64) contrast(1.06);
+  animation: drawPowerDim 0.45s steps(5) forwards;
+}
+
+.animate-draw-panel {
+  animation: drawBannerFade 0.36s steps(4) forwards;
+}
+
+.animate-draw-dots {
+  animation: drawEllipsisBlink 0.95s steps(2) infinite;
+}
+
 /* Retro square scrollbar (vintage warm charcoal) */
 ::-webkit-scrollbar {
   width: 8px;

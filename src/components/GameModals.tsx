@@ -1,5 +1,5 @@
 import React from 'react';
-import { RotateCcw, X } from 'lucide-react';
+import { Home, RotateCcw, X } from 'lucide-react';
 import {
   PixelBoltIcon,
   PixelCoinIcon,
@@ -187,6 +187,7 @@ interface GameOverModalProps {
   turnNumber: number;
   stats: MatchStats;
   onNewGame: () => void;
+  onMenu?: () => void;
   onClose: () => void;
 }
 
@@ -195,15 +196,17 @@ export const GameOverModal: React.FC<GameOverModalProps> = ({
   turnNumber,
   stats,
   onNewGame,
+  onMenu,
   onClose,
 }) => {
   const totalCoinsEarned = stats.pointsEarned.w + stats.pointsEarned.b;
+  const isDraw = gameOver.winner === null;
   const arcadeWinnerTitle =
     gameOver.winner === 'w'
       ? 'WHITE WINS!'
       : gameOver.winner === 'b'
         ? 'BLACK WINS!'
-        : 'DRAW GAME';
+        : 'DRAW';
 
   return (
     <div
@@ -229,12 +232,32 @@ export const GameOverModal: React.FC<GameOverModalProps> = ({
               CHECKMATE!
             </div>
           )}
+          {isDraw && (
+            <div
+              className={`font-pixel-title text-[9px] tracking-[0.2em] mb-1 ${
+                gameOver.reason === 'draw_mutual' ? 'text-[#38bdf8]' : 'text-[#dc2626]'
+              }`}
+            >
+              {gameOver.reason === 'draw_mutual' ? 'FAIR PLAY' : 'GAME OVER'}
+            </div>
+          )}
           <h2 className="font-pixel-title text-base sm:text-lg text-[#fef08a] leading-snug">
             {arcadeWinnerTitle}
           </h2>
-          <p className="text-xs font-bold text-[#4ade80] mt-1">
-            {gameOver.headline}
-          </p>
+          {isDraw && gameOver.drawReason ? (
+            <p
+              data-testid="game-over-draw-reason"
+              className={`font-pixel-title text-[10px] mt-1.5 tracking-wider ${
+                gameOver.reason === 'draw_mutual' ? 'text-[#bae6fd]' : 'text-[#facc15]'
+              }`}
+            >
+              {gameOver.drawReason}
+            </p>
+          ) : (
+            <p className="text-xs font-bold text-[#4ade80] mt-1">
+              {gameOver.headline}
+            </p>
+          )}
           <p className="text-xs text-[#e7e0d2] mt-1">{gameOver.detail}</p>
         </div>
 
@@ -272,20 +295,31 @@ export const GameOverModal: React.FC<GameOverModalProps> = ({
           </div>
         </div>
 
-        <div className="flex items-center gap-2.5">
+        <div className="flex flex-wrap items-center gap-2">
           <button
             type="button"
             data-testid="rematch-btn"
             onClick={onNewGame}
-            className="flex-1 inline-flex items-center justify-center gap-2 px-4 py-3 rounded-full bg-[#16a34a] hover:bg-[#22c55e] border-2 border-[#1c1917] text-[#fefce8] font-pixel-title text-[9px] sm:text-[10px] arcade-btn cursor-pointer"
+            className="flex-1 inline-flex items-center justify-center gap-1.5 px-3 py-3 rounded-full bg-[#16a34a] hover:bg-[#22c55e] border-2 border-[#1c1917] text-[#fefce8] font-pixel-title text-[8px] sm:text-[9px] arcade-btn cursor-pointer"
           >
-            <RotateCcw className="w-4 h-4" />
-            REMATCH / YENİ OYUN
+            <RotateCcw className="w-3.5 h-3.5" />
+            NEW GAME
           </button>
+          {onMenu && (
+            <button
+              type="button"
+              data-testid="game-over-menu-btn"
+              onClick={onMenu}
+              className="inline-flex items-center justify-center gap-1.5 px-3.5 py-3 rounded-full bg-[#7f1d1d] hover:bg-[#991b1b] border-2 border-[#eab308] text-[#fef9c3] font-pixel-title text-[8px] sm:text-[9px] arcade-btn cursor-pointer"
+            >
+              <Home className="w-3.5 h-3.5 text-[#fef08a]" />
+              MENU
+            </button>
+          )}
           <button
             type="button"
             onClick={onClose}
-            className="px-4 py-3 rounded-full bg-[#44403c] hover:bg-[#57534e] border-2 border-[#1c1917] text-[#f5f0e1] font-pixel-title text-[9px] arcade-btn cursor-pointer"
+            className="px-3.5 py-3 rounded-full bg-[#44403c] hover:bg-[#57534e] border-2 border-[#1c1917] text-[#f5f0e1] font-pixel-title text-[8px] sm:text-[9px] arcade-btn cursor-pointer"
           >
             TAHTA
           </button>

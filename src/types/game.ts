@@ -418,6 +418,7 @@ export type GameOverReason =
   | 'draw_threefold'
   | 'draw_insufficient'
   | 'draw_fifty_move'
+  | 'draw_mutual'
   | 'draw';
 
 export interface GameOverState {
@@ -425,6 +426,8 @@ export interface GameOverState {
   winner: Color | null;
   headline: string;
   detail: string;
+  /** Retro arcade draw reason label ending in '...' (e.g. 'PAT...', 'YETERSİZ TAŞ...') */
+  drawReason?: string;
   /** Square of the checkmated King (populated when reason === 'checkmate') */
   checkmatedKingSquare?: Square;
 }
@@ -453,6 +456,8 @@ export interface GameState {
   decoyGoldMines: Record<string, DecoyGoldMineEntry>;
   /** Pieces temporarily frozen/stunned by Freeze Trap or Landmine explosion (1 turn) */
   frozenByTrap: Record<string, FrozenTrapEntry>;
+  /** Tracks 4-field FEN position occurrence counts for accurate 3-fold repetition draws */
+  positionCounts: Record<string, number>;
   /** Hidden enemy upgrades, adjacent mines, and exposed decoy mines revealed via Radar */
   radarReveals: Record<Color, RadarRevealState>;
   /** Pieces captured BY each player (e.g. capturedBy.w contains black pieces White took) */
@@ -477,6 +482,7 @@ export type GameAction =
   | { type: 'BUY_UPGRADE'; square: Square; upgradeType: UpgradeType }
   | { type: 'SKIP_DOUBLE_STEP' }
   | { type: 'CONCEDE_CHECKMATE_DANGER' }
+  | { type: 'ACCEPT_DRAW'; offeredBy: Color }
   | { type: 'RESET_GAME'; options?: CreateGameOptions };
 
 export interface CreateGameOptions {

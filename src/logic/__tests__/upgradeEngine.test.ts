@@ -5,6 +5,7 @@ import {
   canApplyUpgrade,
   createInitialGameState,
   detectValuablePieceFork,
+  getDrawReasonLabel,
   getEligibleSquaresForUpgrade,
   getLegalMovesForSquare,
   hasModifier,
@@ -903,6 +904,64 @@ describe('Tactical Upgrade Chess Engine', () => {
       expect(resetState.gameOver).toBeNull();
       expect(resetState.scores).toEqual({ w: 0, b: 0 });
       expect(resetState.turn).toBe('w');
+    });
+
+    it('detects all draw reasons with exact retro drawReason labels ending in "..." (PAT, YETERSİZ TAŞ, 3 HAMLE TEKRARI, 50 HAMLE, BERABERE)', () => {
+      // 1) Stalemate -> PAT...
+      // Black King trapped on h8; White Queen moves f7->g6 leaving Black no legal moves and not in check!
+      let stalemate = createInitialGameState({
+        fen: '7k/5Q2/5K2/8/8/8/8/8 w - - 0 1',
+      });
+      stalemate = applyMove(stalemate, 'f7', 'g6');
+      expect(stalemate.gameOver?.reason).toBe('stalemate');
+      expect(stalemate.gameOver?.winner).toBeNull();
+      expect(stalemate.gameOver?.drawReason).toBe('PAT...');
+
+      // 2) Insufficient Material -> YETERSİZ TAŞ...
+      // White King captures Black's last Rook leaving K vs K!
+      let insuff = createInitialGameState({
+        fen: '7k/8/8/8/8/8/4r3/4K3 w - - 0 1',
+      });
+      insuff = applyMove(insuff, 'e1', 'e2');
+      expect(insuff.gameOver?.reason).toBe('draw_insufficient');
+      expect(insuff.gameOver?.winner).toBeNull();
+      expect(insuff.gameOver?.drawReason).toBe('YETERSİZ TAŞ...');
+
+      // 3) Threefold Repetition -> 3 HAMLE TEKRARI...
+      let rep = createInitialGameState();
+      // Cycle 1: Nf3 Nf6 Ng1 Ng8 (position count = 2)
+      rep = applyMove(rep, 'g1', 'f3');
+      rep = applyMove(rep, 'g8', 'f6');
+      rep = applyMove(rep, 'f3', 'g1');
+      rep = applyMove(rep, 'f6', 'g8');
+      expect(rep.gameOver).toBeNull();
+      // Cycle 2: Nf3 Nf6 Ng1 Ng8 (position count = 3 -> Threefold Repetition!)
+      rep = applyMove(rep, 'g1', 'f3');
+      rep = applyMove(rep, 'g8', 'f6');
+      rep = applyMove(rep, 'f3', 'g1');
+      rep = applyMove(rep, 'f6', 'g8');
+      expect(rep.gameOver?.reason).toBe('draw_threefold');
+      expect(rep.gameOver?.winner).toBeNull();
+      expect(rep.gameOver?.drawReason).toBe('3 HAMLE TEKRARI...');
+
+      // 4) Fifty-Move Rule -> 50 HAMLE... (halfmove clock = 99 -> 100 after quiet move)
+      let fifty = createInitialGameState({
+        fen: '4k2r/8/8/8/8/8/8/4K2R w - - 99 60',
+      });
+      fifty = applyMove(fifty, 'h1', 'g1');
+      expect(fifty.gameOver?.reason).toBe('draw_fifty_move');
+      expect(fifty.gameOver?.winner).toBeNull();
+      expect(fifty.gameOver?.drawReason).toBe('50 HAMLE...');
+
+      // 5) Fallback generic draw label -> BERABERE...
+      expect(getDrawReasonLabel('draw')).toBe('BERABERE...');
+
+      // 6) Mutual draw via ACCEPT_DRAW reducer action -> ANLAŞMALI BERABERE...
+      const mutualStart = createInitialGameState();
+      const mutualEnd = gameReducer(mutualStart, { type: 'ACCEPT_DRAW', offeredBy: 'w' });
+      expect(mutualEnd.gameOver?.reason).toBe('draw_mutual');
+      expect(mutualEnd.gameOver?.winner).toBeNull();
+      expect(mutualEnd.gameOver?.drawReason).toBe('ANLAŞMALI BERABERE...');
     });
   });
 });

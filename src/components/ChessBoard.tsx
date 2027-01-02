@@ -1,4 +1,4 @@
-import React, { useMemo } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { Chess, type Move, type Square } from 'chess.js';
 import {
   PixelBoltIcon,
@@ -54,6 +54,7 @@ interface ChessBoardProps {
   activeCheckFx: CheckAlert | null;
   activeHeroicFx: HeroicMoveAlert | null;
   showCheckmateSequence: boolean;
+  showDrawSequence: boolean;
   frozenSquares: Record<string, FrozenSquareEntry>;
   isAnimating: boolean;
   shakeKey: number;
@@ -182,6 +183,7 @@ export const ChessBoard: React.FC<ChessBoardProps> = ({
   activeCheckFx,
   activeHeroicFx,
   showCheckmateSequence,
+  showDrawSequence,
   frozenSquares,
   isAnimating,
   shakeKey,
@@ -191,6 +193,35 @@ export const ChessBoard: React.FC<ChessBoardProps> = ({
   onSquareClick,
 }) => {
   const chess = useMemo(() => new Chess(state.fen), [state.fen]);
+
+  // Retro arcade typewriter progression for Draw reason ('PAT...', 'YETERSİZ TAŞ...', etc.)
+  const isDrawGameOver = Boolean(state.gameOver && state.gameOver.winner === null);
+  const isMutualDraw = state.gameOver?.reason === 'draw_mutual';
+  const drawReasonFull = isDrawGameOver
+    ? (state.gameOver?.drawReason ?? 'BERABERE...')
+    : '';
+  const drawReasonHasEllipsis = drawReasonFull.endsWith('...');
+  const drawReasonBase = drawReasonHasEllipsis
+    ? drawReasonFull.slice(0, -3)
+    : drawReasonFull;
+  const [drawTypedLen, setDrawTypedLen] = useState(0);
+
+  useEffect(() => {
+    if (!showDrawSequence || !drawReasonBase) {
+      setDrawTypedLen(0);
+      return;
+    }
+    setDrawTypedLen(0);
+    let idx = 0;
+    const timerId = window.setInterval(() => {
+      idx += 1;
+      setDrawTypedLen(idx);
+      if (idx >= drawReasonBase.length) {
+        window.clearInterval(timerId);
+      }
+    }, 62);
+    return () => window.clearInterval(timerId);
+  }, [showDrawSequence, drawReasonBase]);
 
   const forkTargetSet = useMemo(
     () => new Set(activeForkTaunt?.targets ?? []),
@@ -2923,6 +2954,71 @@ export const ChessBoard: React.FC<ChessBoardProps> = ({
                 </g>
               )}
             </svg>
+          )}
+
+          {/* ==============================================================
+              RETRO ARCADE DRAW / STALEMATE POWER-DOWN + TYPEWRITER OVERLAY
+              (Strictly pointer-events-none so NEW GAME / MENU stay clickable!)
+              ============================================================== */}
+          {isDrawGameOver && (
+            <div
+              data-testid="draw-sequence-overlay"
+              data-draw-reason={drawReasonFull}
+              data-draw-active={showDrawSequence ? 'true' : 'false'}
+              aria-hidden="true"
+              className="absolute inset-0 z-40 pointer-events-none overflow-hidden"
+            >
+              {/* CRT Desaturate / Power-Down Scanline Dimmer */}
+              <div className="absolute inset-0 draw-board-dim" />
+
+              {/* Centered Vintage Arcade DRAW + Typewriter Reason Card */}
+              {showDrawSequence && (
+                <div
+                  data-mutual-draw={isMutualDraw ? 'true' : 'false'}
+                  className={`absolute left-1/2 top-1/2 animate-draw-panel px-5 py-4 bg-[#1c1715]/95 border-4 shadow-[0_0_0_3px_#0c0a09,0_8px_0_#0c0a09] flex flex-col items-center gap-2 min-w-[230px] max-w-[92%] ${
+                    isMutualDraw ? 'border-[#eab308]' : 'border-[#a8a29e]'
+                  }`}
+                >
+                  <span
+                    className={`font-pixel-title text-[8px] tracking-[0.22em] ${
+                      isMutualDraw ? 'text-[#38bdf8]' : 'text-[#dc2626]'
+                    }`}
+                  >
+                    {isMutualDraw ? 'FAIR PLAY' : 'GAME OVER'}
+                  </span>
+                  <span
+                    className={`font-pixel-title text-xl sm:text-2xl tracking-[0.18em] drop-shadow-[0_4px_0_#0c0a09] whitespace-nowrap ${
+                      isMutualDraw ? 'text-[#fef08a]' : 'text-[#d6b96e]'
+                    }`}
+                  >
+                    DRAW
+                  </span>
+                  <div
+                    className={`w-full h-[2px] ${
+                      isMutualDraw ? 'bg-[#eab308]/60' : 'bg-[#44403c]'
+                    }`}
+                  />
+                  <div
+                    data-testid="draw-reason-typewriter"
+                    className={`font-pixel-title text-[10px] sm:text-xs tracking-wider whitespace-nowrap min-h-[18px] flex items-center justify-center ${
+                      isMutualDraw ? 'text-[#bae6fd]' : 'text-[#e7e0d2]'
+                    }`}
+                  >
+                    <span>{drawReasonBase.slice(0, drawTypedLen)}</span>
+                    {drawReasonHasEllipsis && drawTypedLen >= drawReasonBase.length ? (
+                      <span
+                        data-testid="draw-ellipsis"
+                        className="text-[#facc15] animate-draw-dots"
+                      >
+                        ...
+                      </span>
+                    ) : (
+                      <span className="inline-block w-2 h-3 ml-0.5 bg-[#facc15] animate-pulse" />
+                    )}
+                  </div>
+                </div>
+              )}
+            </div>
           )}
         </div>
       </div>

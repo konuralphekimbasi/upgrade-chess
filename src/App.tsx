@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useReducer, useRef, useState } from 'react';
 import { Chess, type Move, type Square } from 'chess.js';
-import { ArrowUpDown, BookOpen, Home, Palette, RotateCcw } from 'lucide-react';
+import { ArrowUpDown, BookOpen, Handshake, Home, Palette, RotateCcw } from 'lucide-react';
 import { ChessBoard, type FrozenSquareEntry } from './components/ChessBoard';
 import { MarketPanel } from './components/MarketPanel';
 import { QuickMarketBar } from './components/QuickMarketBar';
@@ -173,6 +173,12 @@ export function App() {
   const [gameOverDismissed, setGameOverDismissed] = useState(false);
   const [gameOverModalReady, setGameOverModalReady] = useState(false);
   const [showCheckmateSequence, setShowCheckmateSequence] = useState(false);
+  const [showDrawSequence, setShowDrawSequence] = useState(false);
+  const [drawOfferBy, setDrawOfferBy] = useState<Color | null>(null);
+  const [drawOfferDeclinedMeta, setDrawOfferDeclinedMeta] = useState<{
+    color: Color;
+    totalMoves: number;
+  } | null>(null);
   const [shakeKey, setShakeKey] = useState(0);
   const [quickBarDismissedKey, setQuickBarDismissedKey] = useState<string | null>(null);
   const [activeForkTaunt, setActiveForkTaunt] = useState<ForkAlert | null>(null);
@@ -325,6 +331,7 @@ export function App() {
       clearPieceMoveTimers();
       clearRookDustTimers();
       clearAllFreezeTimers();
+      soundEngine.stopDrawLose();
       if (forkTauntTimerRef.current !== null) {
         window.clearTimeout(forkTauntTimerRef.current);
       }
@@ -434,12 +441,14 @@ export function App() {
       setGameOverDismissed(false);
       setGameOverModalReady(false);
       setShowCheckmateSequence(false);
+      setShowDrawSequence(false);
       return;
     }
 
     if (state.gameOver.reason === 'checkmate') {
       // Stage 1–3 (0.0s–1.5s): Play epic explosion + CHECKMATE! slam, then reveal Results Card at 1.5s
       setShowCheckmateSequence(true);
+      setShowDrawSequence(false);
       setGameOverModalReady(false);
       setShakeKey((k) => k + 1);
       checkmateModalTimerRef.current = window.setTimeout(() => {
@@ -448,8 +457,14 @@ export function App() {
         checkmateModalTimerRef.current = null;
       }, 1520);
     } else {
+      // Retro Arcade Draw sequence: dim CRT board + typewriter DRAW reason for ~1.8s, then reveal NEW GAME / MENU modal
       setShowCheckmateSequence(false);
-      setGameOverModalReady(true);
+      setShowDrawSequence(true);
+      setGameOverModalReady(false);
+      checkmateModalTimerRef.current = window.setTimeout(() => {
+        setGameOverModalReady(true);
+        checkmateModalTimerRef.current = null;
+      }, 1800);
     }
   }, [state.gameOver]);
 
@@ -547,8 +562,10 @@ export function App() {
     if (state.gameOver) {
       if (state.gameOver.reason === 'checkmate') {
         soundEngine.playCheckmate();
+      } else if (state.gameOver.reason === 'draw_mutual') {
+        soundEngine.playMutualDraw();
       } else {
-        soundEngine.playGameOver();
+        soundEngine.playDrawLose();
       }
       return;
     }
@@ -773,6 +790,59 @@ export function App() {
     [isAnimating, isBotControllingTurn],
   );
 
+  const isDrawOfferOnCooldown = Boolean(
+    drawOfferDeclinedMeta &&
+      drawOfferDeclinedMeta.color === state.turn &&
+      state.stats.totalMoves < drawOfferDeclinedMeta.totalMoves + 2,
+  );
+
+  // Auto-cancel any pending draw offer if the game ends or a move occurs
+  useEffect(() => {
+    if (state.gameOver) {
+      setDrawOfferBy(null);
+    }
+  }, [state.gameOver, state.stats.totalMoves]);
+
+  const handleOfferDraw = useCallback(() => {
+    soundEngine.unlock();
+    if (
+      view !== 'game' ||
+      gameMode !== '2p' ||
+      state.gameOver ||
+      isAnimating ||
+      drawOfferBy !== null ||
+      isDrawOfferOnCooldown
+    ) {
+      return;
+    }
+    soundEngine.playDrawOffer();
+    setSelectedSquare(null);
+    setTargetingUpgrade(null);
+    setDrawOfferBy(state.turn);
+  }, [view, gameMode, state.gameOver, state.turn, isAnimating, drawOfferBy, isDrawOfferOnCooldown]);
+
+  const handleAcceptDraw = useCallback(() => {
+    soundEngine.unlock();
+    if (!drawOfferBy || state.gameOver) return;
+    const proposer = drawOfferBy;
+    setDrawOfferBy(null);
+    setDrawOfferDeclinedMeta(null);
+    setSelectedSquare(null);
+    setTargetingUpgrade(null);
+    dispatch({ type: 'ACCEPT_DRAW', offeredBy: proposer });
+  }, [drawOfferBy, state.gameOver]);
+
+  const handleDeclineDraw = useCallback(() => {
+    soundEngine.unlock();
+    if (!drawOfferBy) return;
+    soundEngine.playReject();
+    setDrawOfferDeclinedMeta({
+      color: drawOfferBy,
+      totalMoves: state.stats.totalMoves,
+    });
+    setDrawOfferBy(null);
+  }, [drawOfferBy, state.stats.totalMoves]);
+
   // Manual FORK TAUNT! button is shown ONLY in 2P mode; in VS BOT modes FORK!!! triggers automatically
   const showForkTauntButton = Boolean(
     gameMode === '2p' &&
@@ -905,6 +975,7 @@ export function App() {
       clearPieceMoveTimers();
       clearRookDustTimers();
       clearAllFreezeTimers();
+      soundEngine.stopDrawLose();
       setSniperSequence(null);
       setCastlingSequence(null);
       setPromotionSequence(null);
@@ -940,6 +1011,9 @@ export function App() {
       setGameOverDismissed(false);
       setGameOverModalReady(false);
       setShowCheckmateSequence(false);
+      setShowDrawSequence(false);
+      setDrawOfferBy(null);
+      setDrawOfferDeclinedMeta(null);
       setQuickBarDismissedKey(null);
       setActiveForkTaunt(null);
       setUsedForkAlertId(null);
@@ -1509,7 +1583,7 @@ export function App() {
   const handleSquareClick = useCallback(
     (square: Square) => {
       soundEngine.unlock();
-      if (state.gameOver || isAnimating || isBotControllingTurn) return;
+      if (state.gameOver || isAnimating || isBotControllingTurn || drawOfferBy !== null) return;
 
       const chess = new Chess(state.fen);
       const clickedPiece = chess.get(square);
@@ -1620,6 +1694,7 @@ export function App() {
       state,
       isAnimating,
       isBotControllingTurn,
+      drawOfferBy,
       targetingUpgrade,
       selectedSquare,
       legalMoves,
@@ -1959,6 +2034,29 @@ export function App() {
             </div>
 
             <div className="flex items-center gap-1.5">
+              {gameMode === '2p' && !state.gameOver && (
+                <button
+                  type="button"
+                  data-testid="offer-draw-btn"
+                  disabled={drawOfferBy !== null || isAnimating || isDrawOfferOnCooldown}
+                  onClick={handleOfferDraw}
+                  title={
+                    isDrawOfferOnCooldown
+                      ? 'Teklif reddedildi — 1 tam hamle sonra tekrar teklif edebilirsin'
+                      : 'Rakibe beraberlik teklif et'
+                  }
+                  className={[
+                    'inline-flex items-center gap-1.5 px-2.5 py-1 rounded-sm border-2 font-pixel-title text-[7px] sm:text-[8px] arcade-btn',
+                    drawOfferBy !== null || isAnimating || isDrawOfferOnCooldown
+                      ? 'bg-[#292524] border-[#57534e] text-[#78716c] opacity-60 cursor-not-allowed'
+                      : 'bg-[#422006] hover:bg-[#713f12] border-[#eab308] text-[#fef08a] cursor-pointer',
+                  ].join(' ')}
+                >
+                  <Handshake className="w-3 h-3 text-[#facc15]" />
+                  <span>OFFER DRAW</span>
+                </button>
+              )}
+
               <button
                 type="button"
                 data-testid="in-game-menu-btn"
@@ -2022,8 +2120,51 @@ export function App() {
                 />
               ) : (
               <div className="relative z-10 grid grid-cols-1 lg:grid-cols-12 gap-3.5 items-start">
-                {/* Left / Center: Fork Taunt Button + Chessboard + In-Flow Quick Market + Legend */}
-                <div className="lg:col-span-7 flex flex-col items-center gap-1.5">
+                {/* Left / Center: Fork Taunt Button + Chessboard (+ Compact 2P Draw Offer Card) + In-Flow Quick Market + Legend */}
+                <div className="lg:col-span-7 flex flex-col items-center gap-1.5 relative">
+                  {gameMode === '2p' && drawOfferBy && !state.gameOver && (
+                    <div
+                      data-testid="draw-offer-banner"
+                      className="absolute top-2.5 left-1/2 -translate-x-1/2 z-45 w-[92%] max-w-[380px] rounded-md bg-[#211d1a]/95 border-4 border-[#eab308] px-3.5 py-2.5 pixel-shadow-lg animate-pixel-toast"
+                    >
+                      <div className="flex items-center justify-between gap-2 mb-1.5 pb-1 border-b-2 border-[#3b3530]">
+                        <div className="flex items-center gap-1.5">
+                          <Handshake className="w-4 h-4 text-[#facc15] shrink-0" />
+                          <span className="font-pixel-title text-[8px] sm:text-[9px] text-[#fef08a] tracking-wide">
+                            BERABERLİK TEKLİFİ
+                          </span>
+                        </div>
+                        <span className="px-1.5 py-0.5 bg-[#450a0a] border border-[#eab308] font-pixel-title text-[7px] text-[#fef9c3]">
+                          {drawOfferBy === 'w' ? 'BEYAZ (P1)' : 'SİYAH (P2)'}
+                        </span>
+                      </div>
+                      <p className="text-[11px] text-[#e7e0d2] mb-2.5">
+                        <strong>
+                          {drawOfferBy === 'w' ? 'BEYAZ (P1)' : 'SİYAH (P2)'}
+                        </strong>{' '}
+                        beraberlik teklif etti. Kabul ediyor musun?
+                      </p>
+                      <div className="flex items-center gap-2">
+                        <button
+                          type="button"
+                          data-testid="accept-draw-btn"
+                          onClick={handleAcceptDraw}
+                          className="flex-1 py-1.5 px-3 rounded-full bg-[#16a34a] hover:bg-[#22c55e] border-2 border-[#eab308] text-[#fefce8] font-pixel-title text-[8px] arcade-btn cursor-pointer"
+                        >
+                          ACCEPT
+                        </button>
+                        <button
+                          type="button"
+                          data-testid="decline-draw-btn"
+                          onClick={handleDeclineDraw}
+                          className="flex-1 py-1.5 px-3 rounded-full bg-[#991b1b] hover:bg-[#dc2626] border-2 border-[#1c1917] text-[#fef9c3] font-pixel-title text-[8px] arcade-btn cursor-pointer"
+                        >
+                          DECLINE
+                        </button>
+                      </div>
+                    </div>
+                  )}
+
                   {showForkTauntButton && state.forkAlert && (
                     <div className="w-full max-w-[min(540px,calc(100vh-308px))] flex items-center justify-between gap-2 px-2.5 py-1 bg-[#450a0a] border-4 border-[#eab308] pixel-shadow-sm animate-pixel-toast">
                       <div className="flex items-center gap-1.5 text-xs text-[#fef08a] min-w-0">
@@ -2064,6 +2205,7 @@ export function App() {
                     activeCheckFx={activeCheckFx}
                     activeHeroicFx={activeHeroicFx}
                     showCheckmateSequence={showCheckmateSequence}
+                    showDrawSequence={showDrawSequence}
                     frozenSquares={frozenSquares}
                     isAnimating={isAnimating}
                     shakeKey={shakeKey}
@@ -2304,6 +2446,7 @@ export function App() {
           turnNumber={state.turnNumber}
           stats={state.stats}
           onNewGame={handleResetGame}
+          onMenu={handleReturnToMenu}
           onClose={() => setGameOverDismissed(true)}
         />
       )}

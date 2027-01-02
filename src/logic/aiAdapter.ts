@@ -1,4 +1,5 @@
 import {
+  acceptMutualDraw,
   applyMove,
   concedeCheckmateDanger,
   createInitialGameState,
@@ -21,6 +22,8 @@ export function gameReducer(state: GameState, action: GameAction): GameState {
       return skipDoubleStep(state);
     case 'CONCEDE_CHECKMATE_DANGER':
       return concedeCheckmateDanger(state);
+    case 'ACCEPT_DRAW':
+      return acceptMutualDraw(state, action.offeredBy);
     case 'RESET_GAME':
       return createInitialGameState(action.options);
     default:

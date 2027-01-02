@@ -16,6 +16,7 @@ import {
   type ForkAlert,
   type FrozenTrapEntry,
   type GameEventLog,
+  type GameOverReason,
   type GameOverState,
   type GameState,
   type HeroicMoveAlert,
@@ -280,8 +281,39 @@ function canSaveWithArmorPiercing(
   });
 }
 
-function detectGameOver(chess: Chess): GameOverState | null {
-  if (!chess.isGameOver()) return null;
+/** Returns the canonical 4-field FEN repetition key (board + turn + castling + en passant). */
+function getRepetitionKey(fen: string): string {
+  return fen.split(' ').slice(0, 4).join(' ');
+}
+
+/** Maps any draw `GameOverReason` to its exact retro arcade label ending in `...`. */
+export function getDrawReasonLabel(reason: GameOverReason): string {
+  switch (reason) {
+    case 'stalemate':
+      return 'PAT...';
+    case 'draw_insufficient':
+      return 'YETERSİZ TAŞ...';
+    case 'draw_threefold':
+      return '3 HAMLE TEKRARI...';
+    case 'draw_fifty_move':
+      return '50 HAMLE...';
+    case 'draw_mutual':
+      return 'ANLAŞMALI BERABERE...';
+    default:
+      return 'BERABERE...';
+  }
+}
+
+function detectGameOver(
+  chess: Chess,
+  positionCounts?: Record<string, number>,
+): GameOverState | null {
+  const repKey = getRepetitionKey(chess.fen());
+  const isThreefoldByHistory = (positionCounts?.[repKey] ?? 0) >= 3;
+  const halfmoveClock = Number(chess.fen().split(' ')[4] ?? 0);
+  const isFiftyMoveByClock = Number.isFinite(halfmoveClock) && halfmoveClock >= 100;
+
+  if (!chess.isGameOver() && !isThreefoldByHistory && !isFiftyMoveByClock) return null;
 
   if (chess.isCheckmate()) {
     const loser: Color = chess.turn();
@@ -302,29 +334,42 @@ function detectGameOver(chess: Chess): GameOverState | null {
       winner: null,
       headline: 'Beraberlik (Pat)',
       detail: `${COLOR_NAMES_TR[chess.turn()]} için yasal hamle kalmadı.`,
-    };
-  }
-  if (chess.isThreefoldRepetition()) {
-    return {
-      reason: 'draw_threefold',
-      winner: null,
-      headline: 'Beraberlik',
-      detail: 'Üç kez konum tekrarı nedeniyle oyun berabere bitti.',
+      drawReason: getDrawReasonLabel('stalemate'),
     };
   }
   if (chess.isInsufficientMaterial()) {
     return {
       reason: 'draw_insufficient',
       winner: null,
-      headline: 'Beraberlik',
+      headline: 'Beraberlik (Yetersiz Taş)',
       detail: 'Mat için yetersiz taş materyali kaldı.',
+      drawReason: getDrawReasonLabel('draw_insufficient'),
+    };
+  }
+  if (chess.isThreefoldRepetition() || isThreefoldByHistory) {
+    return {
+      reason: 'draw_threefold',
+      winner: null,
+      headline: 'Beraberlik (3 Hamle Tekrarı)',
+      detail: 'Aynı konum 3 kez tekrarlandığı için oyun berabere bitti.',
+      drawReason: getDrawReasonLabel('draw_threefold'),
+    };
+  }
+  if (isFiftyMoveByClock || (typeof chess.isDrawByFiftyMoves === 'function' && chess.isDrawByFiftyMoves())) {
+    return {
+      reason: 'draw_fifty_move',
+      winner: null,
+      headline: 'Beraberlik (50 Hamle)',
+      detail: '50 hamle kuralı nedeniyle oyun berabere sona erdi.',
+      drawReason: getDrawReasonLabel('draw_fifty_move'),
     };
   }
   return {
-    reason: 'draw_fifty_move',
+    reason: 'draw',
     winner: null,
     headline: 'Beraberlik',
-    detail: '50 hamle kuralı veya beraberlik koşulu nedeniyle oyun sona erdi.',
+    detail: 'Oyun berabere sona erdi.',
+    drawReason: getDrawReasonLabel('draw'),
   };
 }
 
@@ -625,6 +670,7 @@ export function createInitialGameState(options: CreateGameOptions = {}): GameSta
     landmines: {},
     decoyGoldMines: {},
     frozenByTrap: {},
+    positionCounts: { [getRepetitionKey(chess.fen())]: 1 },
     radarReveals: {
       w: { squares: [], mines: [], decoys: [] },
       b: { squares: [], mines: [], decoys: [] },
@@ -1907,8 +1953,13 @@ export function applyMove(
     });
   }
 
+  // Track position repetition counts (4-field FEN key) for accurate 3-fold repetition detection
+  const nextPositionCounts: Record<string, number> = { ...(state.positionCounts ?? {}) };
+  const afterRepKey = getRepetitionKey(chess.fen());
+  nextPositionCounts[afterRepKey] = (nextPositionCounts[afterRepKey] ?? 0) + 1;
+
   // Check if game ended right after this move
-  const gameOver = detectGameOver(chess);
+  const gameOver = detectGameOver(chess, nextPositionCounts);
   if (gameOver) {
     // Clean up double_step if we were finishing step 2
     if (state.doubleStep && nextModifiers[to]) {
@@ -1941,6 +1992,7 @@ export function applyMove(
       landmines: nextLandmines,
       decoyGoldMines: nextDecoyGoldMines,
       frozenByTrap: nextFrozenByTrap,
+      positionCounts: nextPositionCounts,
       radarReveals: nextRadarReveals,
       capturedBy: nextCapturedBy,
       lastMove: { from, to },
@@ -2122,6 +2174,7 @@ export function applyMove(
     landmines: nextLandmines,
     decoyGoldMines: nextDecoyGoldMines,
     frozenByTrap: nextFrozenByTrap,
+    positionCounts: nextPositionCounts,
     radarReveals: nextRadarReveals,
     capturedBy: nextCapturedBy,
     lastMove: { from, to },
@@ -2261,5 +2314,50 @@ export function skipDoubleStep(state: GameState): GameState {
           : {}),
       },
     },
+  };
+}
+
+/**
+ * Ends the game immediately in a mutual draw (`ANLAŞMALI BERABERE...`) when
+ * the opponent accepts a 2P draw offer. Never mutates board/scores.
+ */
+export function acceptMutualDraw(state: GameState, offeredBy: Color): GameState {
+  if (state.gameOver) return state;
+
+  const gameOver: GameOverState = {
+    reason: 'draw_mutual',
+    winner: null,
+    headline: 'Beraberlik (Anlaşmalı)',
+    detail: `${COLOR_NAMES_TR[offeredBy]} oyuncusunun beraberlik teklifi kabul edildi.`,
+    drawReason: getDrawReasonLabel('draw_mutual'),
+  };
+
+  const drawLog: GameEventLog = {
+    id: nextId('log'),
+    turnNumber: state.turnNumber,
+    actor: offeredBy,
+    kind: 'game_over',
+    message: `${gameOver.headline} — ${gameOver.detail}`,
+    timestamp: Date.now(),
+  };
+
+  const drawToast: ToastNotification = {
+    id: nextId('toast'),
+    title: gameOver.headline,
+    subtitle: gameOver.detail,
+    variant: 'info',
+  };
+
+  return {
+    ...state,
+    doubleStep: null,
+    checkmateDanger: null,
+    forkAlert: null,
+    checkAlert: null,
+    heroicMoveAlert: null,
+    gameOver,
+    logs: [drawLog, ...state.logs].slice(0, 120),
+    toasts: [drawToast],
+    effects: [],
   };
 }

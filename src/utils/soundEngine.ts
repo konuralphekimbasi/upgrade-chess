@@ -15,6 +15,7 @@ let noiseBuffer: AudioBuffer | null = null;
 let isMuted = false;
 let unlockListenersAttached = false;
 let activeFreezeSession: ActiveFreezeSession | null = null;
+let activeDrawLoseSession: ActiveFreezeSession | null = null;
 
 function ensureAudioContext(): AudioContext | null {
   if (typeof window === 'undefined') return null;
@@ -1941,6 +1942,232 @@ export function playDecoyFail(): void {
   });
 }
 
+export function stopDrawLose(): void {
+  const session = activeDrawLoseSession;
+  if (!session) return;
+  activeDrawLoseSession = null;
+
+  const ctx = audioCtx;
+  if (ctx) {
+    try {
+      const now = ctx.currentTime;
+      session.bus.gain.cancelScheduledValues(now);
+      session.bus.gain.setValueAtTime(0.0001, now);
+    } catch {
+      // Ignore Web Audio state errors
+    }
+  }
+
+  for (const src of session.sources) {
+    try {
+      src.stop();
+    } catch {
+      // Already stopped
+    }
+  }
+}
+
+/**
+ * Classic 8-bit arcade "Game Over / Lose" descending chromatic melody for Draw/Stalemate:
+ * G4 -> F#4 -> F4 -> E4 (final note holds with retro vibrato + downward pitch-bend fade).
+ * Respects mute state and can be cleanly stopped via `stopDrawLose()` on New Game / MENU.
+ */
+export function playDrawLose(): void {
+  stopDrawLose();
+  runSfx('playDrawLose', (ctx) => {
+    const now = ctx.currentTime;
+    const bus = ctx.createGain();
+    bus.gain.setValueAtTime(1, now);
+    bus.connect(ctx.destination);
+
+    const sources: AudioScheduledSourceNode[] = [];
+    const session: ActiveFreezeSession = { bus, sources };
+    activeDrawLoseSession = session;
+
+    // 4-note descending retro "vah-vah-vah-vaaaah" motif: G4 -> F#4 -> F4 -> E4
+    const notes: ReadonlyArray<{
+      freq: number;
+      delay: number;
+      duration: number;
+      isFinal?: boolean;
+    }> = [
+      { freq: 392.0, delay: 0.0, duration: 0.22 }, // G4
+      { freq: 369.99, delay: 0.25, duration: 0.22 }, // F#4
+      { freq: 349.23, delay: 0.5, duration: 0.22 }, // F4
+      { freq: 329.63, delay: 0.76, duration: 0.88, isFinal: true }, // E4 w/ vibrato + droop
+    ];
+
+    for (const n of notes) {
+      const start = now + n.delay;
+      const stop = start + n.duration;
+
+      // Primary 8-bit square lead
+      const lead = ctx.createOscillator();
+      const leadGain = ctx.createGain();
+      lead.type = 'square';
+      lead.frequency.setValueAtTime(n.freq, start);
+
+      // Warm sub-octave triangle backing
+      const bass = ctx.createOscillator();
+      const bassGain = ctx.createGain();
+      bass.type = 'triangle';
+      bass.frequency.setValueAtTime(n.freq * 0.5, start);
+
+      if (n.isFinal) {
+        // Gentle downward pitch-bend + retro vibrato LFO on the final sustained E4
+        lead.frequency.linearRampToValueAtTime(n.freq * 0.91, stop);
+        bass.frequency.linearRampToValueAtTime(n.freq * 0.455, stop);
+
+        const lfo = ctx.createOscillator();
+        const lfoDepth = ctx.createGain();
+        lfo.type = 'sine';
+        lfo.frequency.setValueAtTime(6.2, start);
+        lfoDepth.gain.setValueAtTime(9.5, start);
+        lfo.connect(lfoDepth);
+        lfoDepth.connect(lead.frequency);
+        lfo.start(start);
+        lfo.stop(stop + 0.02);
+        sources.push(lfo);
+
+        leadGain.gain.setValueAtTime(0.24, start);
+        leadGain.gain.exponentialRampToValueAtTime(0.0001, stop);
+        bassGain.gain.setValueAtTime(0.2, start);
+        bassGain.gain.exponentialRampToValueAtTime(0.0001, stop);
+      } else {
+        leadGain.gain.setValueAtTime(0.22, start);
+        leadGain.gain.exponentialRampToValueAtTime(0.0001, stop);
+        bassGain.gain.setValueAtTime(0.18, start);
+        bassGain.gain.exponentialRampToValueAtTime(0.0001, stop);
+      }
+
+      lead.connect(leadGain);
+      leadGain.connect(bus);
+      bass.connect(bassGain);
+      bassGain.connect(bus);
+
+      lead.start(start);
+      lead.stop(stop + 0.02);
+      bass.start(start);
+      bass.stop(stop + 0.02);
+      sources.push(lead, bass);
+    }
+
+    // Clear session reference automatically once final note ends
+    const lastOsc = sources[sources.length - 1];
+    if (lastOsc) {
+      lastOsc.onended = () => {
+        if (activeDrawLoseSession === session) {
+          activeDrawLoseSession = null;
+        }
+      };
+    }
+  });
+}
+
+/**
+ * Bright, sportsmanlike 8-bit "Fair Play / Handshake" major arpeggio for Mutual Draw:
+ * G4 -> C5 -> E5 -> G5 (with a warm C-major shimmer & gentle decay).
+ * Respects mute state and is cleanly interruptible via `stopDrawLose()` on New Game / MENU.
+ */
+export function playMutualDraw(): void {
+  stopDrawLose();
+  runSfx('playMutualDraw', (ctx) => {
+    const now = ctx.currentTime;
+    const bus = ctx.createGain();
+    bus.gain.setValueAtTime(1, now);
+    bus.connect(ctx.destination);
+
+    const sources: AudioScheduledSourceNode[] = [];
+    const session: ActiveFreezeSession = { bus, sources };
+    activeDrawLoseSession = session;
+
+    // Uplifting major arpeggio: G4 -> C5 -> E5 -> G5
+    const arp: ReadonlyArray<{ freq: number; delay: number; duration: number }> = [
+      { freq: 392.0, delay: 0.0, duration: 0.14 }, // G4
+      { freq: 523.25, delay: 0.11, duration: 0.14 }, // C5
+      { freq: 659.25, delay: 0.22, duration: 0.15 }, // E5
+      { freq: 783.99, delay: 0.34, duration: 0.56 }, // G5 warm resolve
+    ];
+
+    for (const note of arp) {
+      const start = now + note.delay;
+      const stop = start + note.duration;
+
+      // Smooth warm triangle lead
+      const tri = ctx.createOscillator();
+      const triGain = ctx.createGain();
+      tri.type = 'triangle';
+      tri.frequency.setValueAtTime(note.freq, start);
+      triGain.gain.setValueAtTime(0.28, start);
+      triGain.gain.exponentialRampToValueAtTime(0.0001, stop);
+      tri.connect(triGain);
+      triGain.connect(bus);
+      tri.start(start);
+      tri.stop(stop + 0.02);
+      sources.push(tri);
+
+      // Gentle soft square shimmer for classic arcade sparkle
+      const sq = ctx.createOscillator();
+      const sqGain = ctx.createGain();
+      sq.type = 'square';
+      sq.frequency.setValueAtTime(note.freq, start);
+      sqGain.gain.setValueAtTime(0.11, start);
+      sqGain.gain.exponentialRampToValueAtTime(0.0001, stop);
+      sq.connect(sqGain);
+      sqGain.connect(bus);
+      sq.start(start);
+      sq.stop(stop + 0.02);
+      sources.push(sq);
+    }
+
+    // Soft C5 + E5 warm chord sustain underneath the final G5
+    const chordStart = now + 0.34;
+    const chordStop = chordStart + 0.54;
+    for (const chordFreq of [523.25, 659.25]) {
+      const pad = ctx.createOscillator();
+      const padGain = ctx.createGain();
+      pad.type = 'triangle';
+      pad.frequency.setValueAtTime(chordFreq, chordStart);
+      padGain.gain.setValueAtTime(0.15, chordStart);
+      padGain.gain.exponentialRampToValueAtTime(0.0001, chordStop);
+      pad.connect(padGain);
+      padGain.connect(bus);
+      pad.start(chordStart);
+      pad.stop(chordStop + 0.02);
+      sources.push(pad);
+    }
+
+    const lastOsc = sources[sources.length - 1];
+    if (lastOsc) {
+      lastOsc.onended = () => {
+        if (activeDrawLoseSession === session) {
+          activeDrawLoseSession = null;
+        }
+      };
+    }
+  });
+}
+
+export function playDrawOffer(): void {
+  runSfx('playDrawOffer', (ctx) => {
+    // Crisp 2-note retro notification chime (E5 -> A5)
+    playOsc(ctx, {
+      type: 'triangle',
+      startFreq: 659.25,
+      duration: 0.08,
+      delay: 0,
+      volume: 0.28,
+    });
+    playOsc(ctx, {
+      type: 'square',
+      startFreq: 880,
+      duration: 0.11,
+      delay: 0.075,
+      volume: 0.22,
+    });
+  });
+}
+
 export function playMenuClick(): void {
   runSfx('playMenuClick', (ctx) => {
     playOsc(ctx, {
@@ -1975,6 +2202,10 @@ export const soundEngine = {
   setMuted: setSoundMuted,
   isMuted: isSoundMuted,
   playTestSfx,
+  playDrawOffer,
+  playMutualDraw,
+  playDrawLose,
+  stopDrawLose,
   playMenuClick,
   playMenuStart,
   playMove,
