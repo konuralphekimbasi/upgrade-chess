@@ -1941,11 +1941,42 @@ export function playDecoyFail(): void {
   });
 }
 
+export function playMenuClick(): void {
+  runSfx('playMenuClick', (ctx) => {
+    playOsc(ctx, {
+      type: 'square',
+      startFreq: 784,
+      endFreq: 988,
+      duration: 0.055,
+      delay: 0,
+      volume: 0.24,
+      rampMode: 'exp',
+    });
+  });
+}
+
+export function playMenuStart(): void {
+  runSfx('playMenuStart', (ctx) => {
+    const notes = [523.25, 659.25, 783.99, 1046.5]; // C5 -> E5 -> G5 -> C6
+    notes.forEach((freq, i) => {
+      playOsc(ctx, {
+        type: 'square',
+        startFreq: freq,
+        duration: i === notes.length - 1 ? 0.16 : 0.065,
+        delay: i * 0.055,
+        volume: 0.26,
+      });
+    });
+  });
+}
+
 export const soundEngine = {
   unlock: unlockAudio,
   setMuted: setSoundMuted,
   isMuted: isSoundMuted,
   playTestSfx,
+  playMenuClick,
+  playMenuStart,
   playMove,
   playCapture,
   playSniperLock,

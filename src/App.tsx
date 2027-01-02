@@ -1,16 +1,16 @@
 import { useCallback, useEffect, useMemo, useReducer, useRef, useState } from 'react';
 import { Chess, type Move, type Square } from 'chess.js';
-import { ArrowUpDown, BookOpen, Palette, RotateCcw } from 'lucide-react';
+import { ArrowUpDown, BookOpen, Home, Palette, RotateCcw } from 'lucide-react';
 import { ChessBoard, type FrozenSquareEntry } from './components/ChessBoard';
 import { MarketPanel } from './components/MarketPanel';
 import { QuickMarketBar } from './components/QuickMarketBar';
 import { PlayerStatusPanel, type CoinGainBadge } from './components/PlayerStatusPanel';
 import { EventLogPanel } from './components/EventLogPanel';
+import { TitleScreen } from './components/TitleScreen';
 import {
   GameOverModal,
   PromotionModal,
   RulesModal,
-  SideSelectionModal,
   type SideChoice,
 } from './components/GameModals';
 import {
@@ -149,9 +149,11 @@ export function App() {
   const [state, dispatch] = useReducer(gameReducer, undefined, () =>
     createInitialGameState(),
   );
+  const [view, setView] = useState<'menu' | 'game'>('menu');
   const [gameMode, setGameMode] = useState<GameMode>('2p');
+  const [lastBotDifficulty, setLastBotDifficulty] =
+    useState<Exclude<GameMode, '2p'>>('bot-medium');
   const [playerColor, setPlayerColor] = useState<Color>('w');
-  const [pendingBotMode, setPendingBotMode] = useState<GameMode | null>(null);
 
   const [selectedSquare, setSelectedSquare] = useState<Square | null>(null);
   const [targetingUpgrade, setTargetingUpgrade] = useState<UpgradeType | null>(null);
@@ -989,39 +991,47 @@ export function App() {
   );
 
   const handleResetGame = useCallback(() => {
+    soundEngine.playMenuClick();
     resetForMode(gameMode, playerColor);
   }, [gameMode, playerColor, resetForMode]);
 
-  const handleSelectGameMode = useCallback(
-    (nextMode: GameMode) => {
-      soundEngine.unlock();
-      if (nextMode === '2p') {
-        setPendingBotMode(null);
-        if (gameMode === '2p') return;
-        setPlayerColor('w');
-        setGameMode('2p');
-        resetForMode('2p', 'w');
-        return;
-      }
-      // For any VS BOT difficulty, open Side Selection modal before starting
-      setPendingBotMode(nextMode);
-    },
-    [gameMode, resetForMode],
-  );
+  const handleStart2PFromMenu = useCallback(() => {
+    soundEngine.unlock();
+    soundEngine.playMenuStart();
+    setPlayerColor('w');
+    setGameMode('2p');
+    resetForMode('2p', 'w');
+    setView('game');
+  }, [resetForMode]);
 
-  const handleConfirmBotSide = useCallback(
-    (choice: SideChoice) => {
-      if (!pendingBotMode) return;
+  const handleStartBotFromMenu = useCallback(
+    (difficulty: Exclude<GameMode, '2p'>, choice: SideChoice) => {
+      soundEngine.unlock();
+      soundEngine.playMenuStart();
       const chosenColor: Color =
         choice === 'random' ? (Math.random() < 0.5 ? 'w' : 'b') : choice;
-      const targetMode = pendingBotMode;
-      setPendingBotMode(null);
+      setLastBotDifficulty(difficulty);
       setPlayerColor(chosenColor);
-      setGameMode(targetMode);
-      resetForMode(targetMode, chosenColor);
+      setGameMode(difficulty);
+      resetForMode(difficulty, chosenColor);
+      setView('game');
     },
-    [pendingBotMode, resetForMode],
+    [resetForMode],
   );
+
+  const handleReturnToMenu = useCallback(() => {
+    soundEngine.unlock();
+    soundEngine.playMenuClick();
+    setView('menu');
+    setPlayerColor('w');
+    setGameMode('2p');
+    resetForMode('2p', 'w');
+  }, [resetForMode]);
+
+  const handleMenuClickSfx = useCallback(() => {
+    soundEngine.unlock();
+    soundEngine.playMenuClick();
+  }, []);
 
   const handleRejectedMarketClick = useCallback(() => {
     soundEngine.unlock();
@@ -1740,7 +1750,7 @@ export function App() {
     if (state.turn !== botColor) {
       botBoughtThisTurnRef.current = false;
     }
-    if (!isBotControllingTurn || isAnimating || pendingPromotion || pendingBotMode) {
+    if (view !== 'game' || !isBotControllingTurn || isAnimating || pendingPromotion) {
       clearBotTimer();
       return;
     }
@@ -1849,10 +1859,10 @@ export function App() {
 
     return clearBotTimer;
   }, [
+    view,
     isBotControllingTurn,
     isAnimating,
     pendingPromotion,
-    pendingBotMode,
     gameMode,
     botColor,
     state,
@@ -1887,6 +1897,7 @@ export function App() {
           ============================================================== */}
       <div
         data-testid="arcade-cabinet"
+        data-view={view}
         data-game-mode={gameMode}
         data-player-color={playerColor}
         data-bot-color={isBotMode ? botColor : 'none'}
@@ -1925,33 +1936,51 @@ export function App() {
           </div>
         </header>
 
-        {/* 1B. COMPACT RETRO ARCADE GAME MODE SELECTOR STRIP (2P / VS BOT DIFFICULTIES) */}
-        <div
-          data-testid="game-mode-bar"
-          className="px-3 sm:px-4 py-1 bg-[#1c1917] border-b-[2px] border-[#3b3530] flex flex-wrap items-center justify-center gap-1.5"
-        >
-          {GAME_MODE_OPTIONS.map((opt) => {
-            const isSelectedMode = gameMode === opt.mode;
-            return (
-              <button
-                key={opt.mode}
-                type="button"
-                data-testid={`mode-btn-${opt.mode}`}
-                data-active={isSelectedMode ? 'true' : 'false'}
-                aria-pressed={isSelectedMode}
-                onClick={() => handleSelectGameMode(opt.mode)}
-                className={[
-                  'px-2.5 py-1 rounded-sm border-2 font-pixel-title text-[7px] sm:text-[8px] tracking-wide arcade-btn cursor-pointer transition-colors',
-                  isSelectedMode
-                    ? 'bg-[#eab308] border-[#fef08a] text-[#1c1917] shadow-[0_0_8px_rgba(234,179,8,0.55)]'
-                    : 'bg-[#292524] border-[#57534e] text-[#d6cfc2] hover:border-[#eab308] hover:text-[#fef9c3]',
-                ].join(' ')}
+        {/* 1B. COMPACT IN-GAME STATUS STRIP (Active Mode Badge + MENU + NEW GAME) */}
+        {view === 'game' && (
+          <div
+            data-testid="in-game-status-bar"
+            className="px-3 sm:px-4 py-1 bg-[#1c1917] border-b-[2px] border-[#3b3530] flex flex-wrap items-center justify-between gap-2"
+          >
+            <div className="flex items-center gap-2">
+              <span
+                data-testid="active-mode-badge"
+                className="px-2.5 py-1 rounded-sm bg-[#292524] border-2 border-[#eab308] text-[#fef08a] font-pixel-title text-[7px] sm:text-[8px] tracking-wide"
               >
-                {opt.label}
+                {gameMode === '2p'
+                  ? '2P VERSUS'
+                  : `${GAME_MODE_OPTIONS.find((o) => o.mode === gameMode)?.label ?? 'VS BOT'} (CPU)`}
+              </span>
+              {isBotMode && (
+                <span className="px-2 py-1 rounded-sm bg-[#171412] border border-[#57534e] text-[#d6cfc2] font-pixel-title text-[7px]">
+                  SEN: {COLOR_NAMES_TR[playerColor].toUpperCase()}
+                </span>
+              )}
+            </div>
+
+            <div className="flex items-center gap-1.5">
+              <button
+                type="button"
+                data-testid="in-game-menu-btn"
+                onClick={handleReturnToMenu}
+                className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-sm bg-[#7f1d1d] hover:bg-[#991b1b] border-2 border-[#eab308] text-[#fef9c3] font-pixel-title text-[7px] sm:text-[8px] arcade-btn cursor-pointer"
+              >
+                <Home className="w-3 h-3 text-[#fef08a]" />
+                <span>MENU</span>
               </button>
-            );
-          })}
-        </div>
+
+              <button
+                type="button"
+                data-testid="in-game-new-game-btn"
+                onClick={handleResetGame}
+                className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-sm bg-[#16a34a] hover:bg-[#22c55e] border-2 border-[#1c1917] text-[#fefce8] font-pixel-title text-[7px] sm:text-[8px] arcade-btn cursor-pointer"
+              >
+                <RotateCcw className="w-3 h-3" />
+                <span>NEW GAME</span>
+              </button>
+            </div>
+          </div>
+        )}
 
         {/* 2. THICK CHARCOAL CRT MONITOR BEZEL & RECESSED PLAYABLE SCREEN */}
         <div className="px-2.5 sm:px-4 py-1.5 bg-[#b91c1c]">
@@ -1982,7 +2011,16 @@ export function App() {
                 className="arcade-crt-vignette absolute inset-0 pointer-events-none z-40"
               />
 
-              {/* Main Game Grid inside CRT Screen */}
+              {/* Main Viewport inside CRT Screen: Vintage Title Screen OR Active Chess Game */}
+              {view === 'menu' ? (
+                <TitleScreen
+                  initialBotDifficulty={lastBotDifficulty}
+                  onStart2P={handleStart2PFromMenu}
+                  onStartBot={handleStartBotFromMenu}
+                  onOpenHowToPlay={() => setShowRules(true)}
+                  onMenuClickSfx={handleMenuClickSfx}
+                />
+              ) : (
               <div className="relative z-10 grid grid-cols-1 lg:grid-cols-12 gap-3.5 items-start">
                 {/* Left / Center: Fork Taunt Button + Chessboard + In-Flow Quick Market + Legend */}
                 <div className="lg:col-span-7 flex flex-col items-center gap-1.5">
@@ -2111,6 +2149,7 @@ export function App() {
                   <EventLogPanel logs={state.logs} />
                 </aside>
               </div>
+              )}
             </main>
           </div>
         </div>
@@ -2137,7 +2176,7 @@ export function App() {
 
           {/* Convex Vintage Arcade Push Buttons (Classic Red / Yellow / Green / Blue / Cream) */}
           <div className="flex flex-wrap items-center justify-center sm:justify-end gap-2 flex-1">
-            {state.gameOver && gameOverDismissed && (
+            {view === 'game' && state.gameOver && gameOverDismissed && (
               <button
                 type="button"
                 onClick={() => setGameOverDismissed(false)}
@@ -2148,38 +2187,42 @@ export function App() {
               </button>
             )}
 
-            <button
-              type="button"
-              onClick={() => setTheme((t) => (t === 'vintage' ? 'emerald' : 'vintage'))}
-              title="Tahta temasını değiştir"
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-[#44403c] hover:bg-[#57534e] border-2 border-[#1c1917] text-[#f5f0e1] text-xs font-bold arcade-btn cursor-pointer"
-            >
-              <Palette className="w-3.5 h-3.5 text-[#facc15]" />
-              <span className="hidden sm:inline">
-                {theme === 'vintage' ? 'Vintage Tahta' : 'Zümrüt Tahta'}
-              </span>
-            </button>
+            {view === 'game' && (
+              <>
+                <button
+                  type="button"
+                  onClick={() => setTheme((t) => (t === 'vintage' ? 'emerald' : 'vintage'))}
+                  title="Tahta temasını değiştir"
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-[#44403c] hover:bg-[#57534e] border-2 border-[#1c1917] text-[#f5f0e1] text-xs font-bold arcade-btn cursor-pointer"
+                >
+                  <Palette className="w-3.5 h-3.5 text-[#facc15]" />
+                  <span className="hidden sm:inline">
+                    {theme === 'vintage' ? 'Vintage Tahta' : 'Zümrüt Tahta'}
+                  </span>
+                </button>
 
-            <button
-              type="button"
-              disabled={isBotMode}
-              onClick={() => {
-                if (!isBotMode) setTwoPFlipped((f) => !f);
-              }}
-              title={
-                isBotMode
-                  ? 'Bot modunda tahta seçtiğin tarafta sabit kalır'
-                  : 'Tahtayı 180° çevir'
-              }
-              className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full border-2 border-[#1c1917] text-xs font-bold arcade-btn ${
-                isBotMode
-                  ? 'bg-[#3b3530] text-[#a8a29e] opacity-60 cursor-not-allowed'
-                  : 'bg-[#2563eb] hover:bg-[#3b82f6] text-[#fefce8] cursor-pointer'
-              }`}
-            >
-              <ArrowUpDown className="w-3.5 h-3.5 text-[#fef08a]" />
-              <span className="hidden sm:inline">Çevir</span>
-            </button>
+                <button
+                  type="button"
+                  disabled={isBotMode}
+                  onClick={() => {
+                    if (!isBotMode) setTwoPFlipped((f) => !f);
+                  }}
+                  title={
+                    isBotMode
+                      ? 'Bot modunda tahta seçtiğin tarafta sabit kalır'
+                      : 'Tahtayı 180° çevir'
+                  }
+                  className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full border-2 border-[#1c1917] text-xs font-bold arcade-btn ${
+                    isBotMode
+                      ? 'bg-[#3b3530] text-[#a8a29e] opacity-60 cursor-not-allowed'
+                      : 'bg-[#2563eb] hover:bg-[#3b82f6] text-[#fefce8] cursor-pointer'
+                  }`}
+                >
+                  <ArrowUpDown className="w-3.5 h-3.5 text-[#fef08a]" />
+                  <span className="hidden sm:inline">Çevir</span>
+                </button>
+              </>
+            )}
 
             <button
               type="button"
@@ -2222,35 +2265,32 @@ export function App() {
 
             <button
               type="button"
-              onClick={() => setShowRules(true)}
+              onClick={() => {
+                handleMenuClickSfx();
+                setShowRules(true);
+              }}
               className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-[#f5f0e1] hover:bg-[#fffbeb] border-2 border-[#1c1917] text-[#1c1917] text-xs font-bold arcade-btn cursor-pointer"
             >
               <BookOpen className="w-3.5 h-3.5 text-[#b91c1c]" />
               <span>Kurallar</span>
             </button>
 
-            <button
-              type="button"
-              onClick={handleResetGame}
-              className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full bg-[#16a34a] hover:bg-[#22c55e] border-2 border-[#1c1917] text-[#fefce8] font-pixel-title text-[8px] sm:text-[9px] arcade-btn cursor-pointer"
-            >
-              <RotateCcw className="w-3.5 h-3.5" />
-              <span>YENİ OYUN</span>
-            </button>
+            {view === 'game' && (
+              <button
+                type="button"
+                onClick={handleResetGame}
+                className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full bg-[#16a34a] hover:bg-[#22c55e] border-2 border-[#1c1917] text-[#fefce8] font-pixel-title text-[8px] sm:text-[9px] arcade-btn cursor-pointer"
+              >
+                <RotateCcw className="w-3.5 h-3.5" />
+                <span>YENİ OYUN</span>
+              </button>
+            )}
           </div>
         </footer>
       </div>
 
       {/* Modals */}
-      {pendingBotMode && (
-        <SideSelectionModal
-          mode={pendingBotMode}
-          onSelect={handleConfirmBotSide}
-          onCancel={() => setPendingBotMode(null)}
-        />
-      )}
-
-      {pendingPromotion && (
+      {view === 'game' && pendingPromotion && (
         <PromotionModal
           color={state.turn}
           onSelect={handlePromotionChoice}
@@ -2258,7 +2298,7 @@ export function App() {
         />
       )}
 
-      {state.gameOver && gameOverModalReady && !gameOverDismissed && (
+      {view === 'game' && state.gameOver && gameOverModalReady && !gameOverDismissed && (
         <GameOverModal
           gameOver={state.gameOver}
           turnNumber={state.turnNumber}

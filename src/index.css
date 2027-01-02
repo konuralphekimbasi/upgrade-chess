@@ -2390,6 +2390,21 @@
   animation: decoyFloatText 1.05s steps(8) forwards;
 }
 
+@keyframes arcadePressStartBlink {
+  0%,
+  54% {
+    opacity: 1;
+  }
+  55%,
+  100% {
+    opacity: 0.22;
+  }
+}
+
+.animate-press-start {
+  animation: arcadePressStartBlink 1.15s steps(2) infinite;
+}
+
 /* Retro square scrollbar (vintage warm charcoal) */
 ::-webkit-scrollbar {
   width: 8px;
